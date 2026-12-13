@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- **Hide app** is now in an app's long-press menu. Hidden apps are left out of the app drawer, search
+  and history, and live in their own **Hidden apps** list, which you can open from the bottom of the
+  drawer and from Settings.
+- **Exclude from history** in the long-press menu now keeps an app out of history for good, until you
+  choose **Include in history**. You can also manage these apps in Settings > History >
+  **Excluded from history**.
+
 ## 1.0.1
 
 - The contact card now shows saved postal addresses, and tapping one opens it in your maps app.
