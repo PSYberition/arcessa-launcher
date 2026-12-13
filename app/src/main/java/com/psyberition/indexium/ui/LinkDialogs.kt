@@ -49,9 +49,9 @@ sealed interface PickEntry {
  * alphabetical.
  */
 fun targetCandidates(dir: Directory, contactKey: String): List<PickRow> =
-    dir.shortcuts.map { PickRow(it.key, it.label, "Shortcut · ${it.appLabel}", it.key) } +
+    dir.shortcuts.filter { !dir.isConcealed(it.key) }.map { PickRow(it.key, it.label, "Shortcut · ${it.appLabel}", it.key) } +
         dir.contacts.filter { it.key != contactKey }.map { PickRow(it.key, it.name, "Contact", it.key) } +
-        dir.apps.map { PickRow(it.linkKey, it.label, "App", it.linkKey) }
+        dir.apps.filter { it.key !in dir.hiddenAppKeys }.map { PickRow(it.linkKey, it.label, "App", it.linkKey) }
 
 /** All contacts a shortcut or app can be linked to. */
 fun contactCandidates(dir: Directory, childKey: String): List<PickRow> =
@@ -186,7 +186,9 @@ fun CustomLinkDialog(
     var openWith by rememberSaveable { mutableStateOf<String?>(null) }
     var pickingApp by remember { mutableStateOf(false) }
 
-    val packages = remember(dir.apps) { dir.apps.distinctBy { it.componentName.packageName } }
+    val packages = remember(dir.apps, dir.hiddenAppKeys) {
+        dir.apps.filter { it.key !in dir.hiddenAppKeys }.distinctBy { it.componentName.packageName }
+    }
     val openWithApp = openWith?.let { pkg -> packages.firstOrNull { it.componentName.packageName == pkg } }
     val valid = label.isNotBlank() && (url.isNotBlank() || openWith != null)
 

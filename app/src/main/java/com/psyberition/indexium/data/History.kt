@@ -127,16 +127,31 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
             val saved = History.decode(prefs.getString(PREF_HISTORY, null))
             synchronized(loadLock) {
                 // A launch recorded before the load finished stays in front; a reset meanwhile wins.
+                // A hide or exclude in that window is remembered in the pending sets, so the saved
+                // list cannot put the app back.
                 if (!clearedBeforeLoad) {
                     val seed = pendingSeed.orEmpty()
+                    val exact = pendingExact.toSet()
+                    val packages = pendingShortcutPackages.toSet()
                     val before = _entries.value
-                    _entries.update { current -> History.mergeLoaded(current, saved, seed) }
-                    if (seed.isNotEmpty() && saved.isEmpty() && before.isEmpty() && _entries.value.isNotEmpty()) {
+                    _entries.update { current ->
+                        History.mergeLoaded(current, saved, seed)
+                            .filter { AppVisibility.keepsAfterPending(it, exact, packages) }
+                    }
+                    // The demo seed is written only when it actually fills an empty history.
+                    // An empty load must not create the preference, or seedIfEmpty would see it and skip.
+                    // A hide or exclude that dropped saved entries is written so they stay gone.
+                    val seeded = seed.isNotEmpty() && saved.isEmpty() && before.isEmpty() && _entries.value.isNotEmpty()
+                    val dropped = (exact.isNotEmpty() || packages.isNotEmpty()) &&
+                        History.mergeLoaded(before, saved, seed).size != _entries.value.size
+                    if (seeded || dropped) {
                         prefs.edit().putString(PREF_HISTORY, History.encode(_entries.value)).apply()
                     }
                 }
                 pendingSeed = null
                 loadedFromDisk = true
+                pendingExact.clear()
+                pendingShortcutPackages.clear()
             }
             _loaded.value = true
         }
@@ -165,23 +180,48 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** Keys removed before the saved history was read. Applied once [start] merges that history. */
+    private val pendingExact = HashSet<String>()
+    private val pendingShortcutPackages = HashSet<String>()
+
     /** Empties the history, also when the saved one hasn't been read yet. */
     fun clear() {
         synchronized(loadLock) {
             if (!loadedFromDisk) clearedBeforeLoad = true
             _entries.value = emptyList()
+            prefs.edit().remove(PREF_HISTORY).apply()
         }
-        prefs.edit().remove(PREF_HISTORY).apply()
     }
 
-    fun record(key: String, links: LinkState) = change { History.record(it, key, links) }
+    fun record(key: String, links: LinkState) = mutate { History.record(it, key, links) }
 
-    fun remove(key: String, links: LinkState) = change { History.remove(it, key, links) }
+    fun remove(key: String, links: LinkState) {
+        val canonical = History.canonicalKey(key, links)
+        mutate(exact = setOf(canonical)) { History.remove(it, key, links) }
+    }
 
-    private fun change(transform: (List<String>) -> List<String>) {
-        val next = _entries.updateAndGet(transform)
-        // apply() updates memory at once and writes the file on its own thread.
-        prefs.edit().putString(PREF_HISTORY, History.encode(next)).apply()
+    /**
+     * Replaces the history with [transform]. [exactDrops] and [shortcutPackages] are also applied if
+     * the saved history has not been read yet, so they are not merged back in.
+     */
+    fun edit(transform: (List<String>) -> List<String>, exactDrops: Set<String>, shortcutPackages: Set<String>) =
+        mutate(exact = exactDrops, packages = shortcutPackages, transform = transform)
+
+    private fun mutate(
+        exact: Set<String> = emptySet(),
+        packages: Set<String> = emptySet(),
+        transform: (List<String>) -> List<String>,
+    ) {
+        synchronized(loadLock) {
+            if (!loadedFromDisk) {
+                pendingExact += exact
+                pendingShortcutPackages += packages
+            }
+            val next = _entries.updateAndGet(transform)
+            // Before the load finishes, [start] writes the merged list. Writing here would replace
+            // the saved history with only what is in memory so far.
+            if (loadedFromDisk) prefs.edit().putString(PREF_HISTORY, History.encode(next)).apply()
+        }
     }
 
     private fun <T> MutableStateFlow<T>.updateAndGet(transform: (T) -> T): T {

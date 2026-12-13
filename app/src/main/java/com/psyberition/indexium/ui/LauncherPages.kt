@@ -1,9 +1,17 @@
 package com.psyberition.indexium.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
@@ -24,8 +32,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
@@ -207,9 +219,9 @@ private fun EmptyHistory(modifier: Modifier, padding: PaddingValues) {
 }
 
 /**
- * The app drawer: every app, alphabetical, bottom-up. The search only looks at apps. The round
- * button (and system Back) returns to the history page; holding the round button opens Settings,
- * like holding the drawer button on the History page.
+ * The app drawer: every visible app, alphabetical, bottom-up. The search only looks at those apps.
+ * Hidden apps are left out; when there is at least one, a row above the search pill opens their list.
+ * The round button (and system Back) returns to the history page; holding it opens Settings.
  */
 @Composable
 fun AppDrawerScreen(
@@ -220,6 +232,7 @@ fun AppDrawerScreen(
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHidden: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -277,27 +290,37 @@ fun AppDrawerScreen(
     val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = !editing && query.isNotBlank() && searchApps.isNotEmpty()
+    val hiddenCount = directory.hiddenCount
+    val showHiddenEntry = !editing && query.isBlank() && hiddenCount > 0
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
-        dockHeight = if (editing) TagBannerHeight else if (showSearchApps) cardHeight(iconSize) else 0.dp,
-        dock = if (!editing && !showSearchApps) null else ({
-            if (editing) {
-                TagEditBanner(editingTag.orEmpty(), pickedKeys.size, onDone = doneEditing)
-            } else SearchAppsBar(
-                apps = searchApps,
-                coloredCards = coloredCards,
-                iconSize = iconSize,
-                capacity = capacity,
-                actions = actions,
-                iconEpoch = iconEpoch,
-                onPick = { app ->
-                    viewModel.runAppSearch(app, query)
-                    query = ""
-                },
-                onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
-            )
-        }),
+        dockHeight = when {
+            editing -> TagBannerHeight
+            showSearchApps -> cardHeight(iconSize)
+            showHiddenEntry -> TagBannerHeight
+            else -> 0.dp
+        },
+        dock = when {
+            editing -> ({ TagEditBanner(editingTag.orEmpty(), pickedKeys.size, onDone = doneEditing) })
+            showSearchApps -> ({
+                SearchAppsBar(
+                    apps = searchApps,
+                    coloredCards = coloredCards,
+                    iconSize = iconSize,
+                    capacity = capacity,
+                    actions = actions,
+                    iconEpoch = iconEpoch,
+                    onPick = { app ->
+                        viewModel.runAppSearch(app, query)
+                        query = ""
+                    },
+                    onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
+                )
+            })
+            showHiddenEntry -> ({ HiddenAppsEntry(hiddenCount, onOpenHidden) })
+            else -> null
+        },
         bottomBar = {
             BottomBar(
                 query = query,
@@ -332,6 +355,142 @@ fun AppDrawerScreen(
             selectedKeys = if (editing) pickedKeys else emptySet(),
             arriveOnOpen = true,
         )
+    }
+}
+
+/**
+ * Hidden apps only. They can be opened from here, and a long-press unhides one or changes whether
+ * it is kept in history. Search filters this list; it is not the launcher's search.
+ */
+@Composable
+fun HiddenAppsScreen(
+    viewModel: AppListViewModel,
+    iconEpoch: Int,
+    iconLarge: Boolean,
+    searchBarHeight: Dp,
+    onBack: () -> Unit,
+) {
+    val directory by viewModel.directory.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val gridState = rememberLazyListState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var overlay by remember { mutableStateOf<Overlay?>(null) }
+    val items = remember(directory, query) { directory.hiddenResults(query) }
+    val singleColumn by viewModel.singleColumn.collectAsState()
+    val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
+
+    val back = {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        onBack()
+    }
+    BackHandler(onBack = back)
+    LaunchedEffect(query) { gridState.scrollToItem(0) }
+
+    val actions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
+
+    ListPageFrame(
+        searchBarHeight = searchBarHeight,
+        bottomBar = {
+            BottomBar(
+                query = query,
+                onQueryChange = { query = it },
+                hint = "Search hidden apps",
+                buttonDescription = "Back",
+                onButton = back,
+                idleIcon = { RoundButtonGlyph(R.drawable.ic_back) },
+                onSearch = { items.firstOrNull()?.let(actions.onClick) },
+                searchDescription = "Open top hidden app",
+            )
+        },
+    ) { frost, padding ->
+        Box(Modifier.fillMaxSize()) {
+            ResultList(
+                items = items,
+                actions = actions,
+                iconEpoch = iconEpoch,
+                iconSize = iconSize,
+                state = gridState,
+                modifier = frost,
+                contentPadding = padding,
+                singleColumn = singleColumn,
+                selectedKey = (overlay as? Overlay.Menu)?.item?.key,
+                arriveOnOpen = true,
+            )
+            if (items.isEmpty()) {
+                Text(
+                    text = if (query.isBlank()) {
+                        "No hidden apps.\nLong-press an app and choose Hide app."
+                    } else {
+                        "No matches."
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 32.dp, end = 32.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                    color = Color.White.copy(alpha = 0.55f),
+                    style = MaterialTheme.typography.bodyMedium.copy(shadow = LabelShadow),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** The drawer's row for the hidden-apps list, shown above the search pill while any app is hidden. */
+@Composable
+private fun HiddenAppsEntry(count: Int, onClick: () -> Unit) {
+    val surface = LocalSurface.current
+    val handedness = LocalHandedness.current
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SearchBarSideMargin)
+            .height(TagBannerHeight)
+            .clip(shape)
+            .background(surface.control)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon: @Composable () -> Unit = {
+            Image(
+                painter = painterResource(R.drawable.ic_visibility_off),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(surface.content),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        val label: @Composable () -> Unit = {
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    "Hidden apps",
+                    Modifier.fillMaxWidth(),
+                    color = surface.content,
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = handedness.textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (count == 1) "1 hidden" else "$count hidden",
+                    Modifier.fillMaxWidth(),
+                    color = surface.contentMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = handedness.textAlign,
+                )
+            }
+        }
+        if (handedness == Handedness.Right) {
+            label()
+            icon()
+        } else {
+            icon()
+            label()
+        }
     }
 }
 

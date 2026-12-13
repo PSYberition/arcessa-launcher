@@ -45,16 +45,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.text.input.ImeAction
 import com.psyberition.indexium.R
+import com.psyberition.indexium.data.AppEntry
 import com.psyberition.indexium.data.History
 import com.psyberition.indexium.data.IconPackInfo
 import com.psyberition.indexium.data.IconShape
 import com.psyberition.indexium.data.SurfaceStyle
 import com.psyberition.indexium.data.WallpaperTarget
+import com.psyberition.indexium.data.filterByLabel
 import com.psyberition.indexium.data.iconShapePath
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp
@@ -241,6 +244,65 @@ fun LauncherDefaultDialog(
             "Used by every contact's ${if (action == com.psyberition.indexium.data.ContactAction.Call) "Call" else "Message"} button. " +
                 "A contact without that app still gets the chooser, or the usual phone or SMS app.",
         )
+    }
+}
+
+/**
+ * Every installed app, with a switch for "exclude from history". The switch is the lasting flag:
+ * hiding an app also keeps it out of history, without turning this on.
+ */
+@Composable
+fun HistoryExcludedDialog(
+    apps: List<AppEntry>,
+    excluded: Set<String>,
+    hidden: Set<String>,
+    vm: AppListViewModel,
+    onToggle: (AppEntry, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(apps, query) { filterByLabel(apps, query, { it.label }, tags = { it.tags }) }
+    LauncherPanel(onDismiss) {
+        DialogTitle("Excluded from history")
+        DialogTextField(
+            value = query,
+            onValueChange = { query = it },
+            hint = "Search apps",
+            modifier = Modifier.padding(horizontal = 16.dp),
+            imeAction = ImeAction.Search,
+        )
+        DialogNote("On means the app never returns to history. Hiding an app keeps it out too, and does not change this switch.")
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            items(shown, key = { it.key }) { app ->
+                val on = app.key in excluded
+                Column {
+                    DialogOptionRow(
+                        label = app.label,
+                        selected = false,
+                        onClick = { onToggle(app, !on) },
+                        trailing = { MiniSwitch(on) },
+                    ) {
+                        Box(Modifier.size(28.dp)) { KeyIcon(app.linkKey, vm, 28.dp) }
+                    }
+                    if (app.key in hidden) {
+                        Text(
+                            "Hidden",
+                            Modifier.padding(start = 60.dp, bottom = 4.dp),
+                            color = LocalSurface.current.contentMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            if (shown.isEmpty()) {
+                item(key = "empty") {
+                    DialogNote(if (query.isBlank()) "No apps installed." else "No matches.")
+                }
+            }
+        }
     }
 }
 

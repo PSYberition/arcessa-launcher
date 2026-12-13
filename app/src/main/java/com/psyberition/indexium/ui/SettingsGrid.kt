@@ -82,6 +82,8 @@ object SettingId {
     const val ColoredCards = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
     const val HistoryMax = "history_max"
+    const val HistoryExcluded = "history_excluded"
+    const val HiddenApps = "hidden_apps"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
@@ -130,6 +132,8 @@ fun buildSettingEntries(
     callDefaultLabel: String = ASK_LABEL,
     messageDefaultLabel: String = ASK_LABEL,
     tagsSummary: String = "None yet",
+    hiddenAppsSummary: String = "None",
+    historyExcludedSummary: String = "None",
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -154,6 +158,13 @@ fun buildSettingEntries(
         description = "Mirror the layout to the left",
         keywords = "left handed right handed hand mirror alignment side layout",
         checked = leftHanded,
+    ),
+    SettingEntry(
+        SettingId.HiddenApps, "Hidden apps", SettingKind.Choice,
+        subtitle = hiddenAppsSummary,
+        description = "Left out of the drawer, search and history. Open this list to launch or unhide them",
+        keywords = "hidden hide apps drawer secret invisible",
+        iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
     SettingEntry(
@@ -192,6 +203,13 @@ fun buildSettingEntries(
         subtitle = historyMax?.toString() ?: historyFit?.let { "Fit to screen ($it)" } ?: "Fit to screen",
         description = "Type a number from 1 to 100, or tap Default for what fits your screen. Scrolls only when more than fits",
         keywords = "history maximum max entries recent limit count scroll length",
+    ),
+    SettingEntry(
+        SettingId.HistoryExcluded, "Excluded from history", SettingKind.Choice,
+        subtitle = historyExcludedSummary,
+        description = "These apps never return to history. Hiding an app also drops its history, and unhiding leaves this on if you set it",
+        keywords = "history exclude hide recent recents forget keep out",
+        iconRes = R.drawable.ic_history,
     ),
     SettingEntry("header_history", "History", SettingKind.Header),
     SettingEntry(

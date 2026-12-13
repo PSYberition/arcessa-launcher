@@ -64,6 +64,8 @@ import com.psyberition.indexium.ui.SearchAppsDialog
 import com.psyberition.indexium.ui.AppInfo
 import com.psyberition.indexium.ui.AppListViewModel
 import com.psyberition.indexium.ui.AppDrawerScreen
+import com.psyberition.indexium.ui.HiddenAppsScreen
+import com.psyberition.indexium.ui.HistoryExcludedDialog
 import com.psyberition.indexium.ui.BottomBar
 import com.psyberition.indexium.ui.HistoryMaxDialog
 import com.psyberition.indexium.ui.LauncherDefaultDialog
@@ -112,7 +114,7 @@ import com.psyberition.indexium.ui.buildSettingEntries
 import com.psyberition.indexium.ui.filterSettings
 import com.psyberition.indexium.ui.rememberIconPacks
 
-private enum class Page { Home, Drawer, Settings, Credits }
+private enum class Page { Home, Drawer, Settings, Credits, Hidden }
 
 /**
  * The HOME activity over the wallpaper: the history page (main screen), the app drawer, Settings
@@ -289,6 +291,7 @@ class MainActivity : ComponentActivity() {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
                 var page by rememberSaveable { mutableStateOf(Page.Home) }
+                var hiddenBack by rememberSaveable { mutableStateOf(Page.Settings) }
                 val iconStyle by viewModel.iconStyle.collectAsState()
                 val iconEpoch by viewModel.iconEpoch.collectAsState()
                 val compactSearchBar by viewModel.compactSearchBar.collectAsState()
@@ -364,6 +367,19 @@ class MainActivity : ComponentActivity() {
                             keyboard?.hide()
                             page = Page.Settings
                         },
+                        onOpenHidden = {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            hiddenBack = Page.Drawer
+                            page = Page.Hidden
+                        },
+                    )
+                    Page.Hidden -> HiddenAppsScreen(
+                        viewModel = viewModel,
+                        iconEpoch = iconEpoch,
+                        iconLarge = iconStyle.large,
+                        searchBarHeight = barHeight,
+                        onBack = { page = hiddenBack },
                     )
                     Page.Settings -> {
                         val resume = resumeTick.intValue
@@ -378,6 +394,10 @@ class MainActivity : ComponentActivity() {
                             onToggleContacts = ::toggleContacts,
                             onToggleShortcuts = ::toggleShortcuts,
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
+                            onOpenHidden = {
+                                hiddenBack = Page.Settings
+                                page = Page.Hidden
+                            },
                             compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
                             surfaceStyle = surfaceStyle,
@@ -477,6 +497,7 @@ private fun SettingsScreen(
     onToggleContacts: () -> Unit,
     onToggleShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
+    onOpenHidden: () -> Unit,
     compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
@@ -523,11 +544,14 @@ private fun SettingsScreen(
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel) {
+    val directory by viewModel.directory.collectAsState()
+    val hiddenSummary = when (val n = directory.hiddenCount) { 0 -> "None"; 1 -> "1 hidden"; else -> "$n hidden" }
+    val excludedSummary = when (val n = directory.historyExcludedCount) { 0 -> "None"; 1 -> "1 app"; else -> "$n apps" }
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
-            historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary,
+            historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -626,6 +650,14 @@ private fun SettingsScreen(
             onToggle = { app, on -> viewModel.setSearchAppEnabled(app.packageName, on) },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.HistoryExcluded -> HistoryExcludedDialog(
+            apps = directory.apps,
+            excluded = directory.historyExcludedAppKeys,
+            hidden = directory.hiddenAppKeys,
+            vm = viewModel,
+            onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.Tags -> TagManagerDialog(
             book = tagBook,
             onCreate = viewModel::createTag,
@@ -701,6 +733,8 @@ private fun SettingsScreen(
                     }
                 }
                 SettingId.ExcludeFavorites -> viewModel.setExcludeFavorites(!excludeFavorites)
+                SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
+                SettingId.HiddenApps -> onOpenHidden()
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
                 SettingId.Shortcuts -> onToggleShortcuts()

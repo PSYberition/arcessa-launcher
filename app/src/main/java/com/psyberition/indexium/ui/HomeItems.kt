@@ -2,6 +2,7 @@ package com.psyberition.indexium.ui
 
 import androidx.compose.runtime.Immutable
 import com.psyberition.indexium.data.AppEntry
+import com.psyberition.indexium.data.AppVisibility
 import com.psyberition.indexium.data.ContactEntry
 import com.psyberition.indexium.data.CustomLink
 import com.psyberition.indexium.data.Favorites
@@ -64,11 +65,35 @@ class Directory(
     val contacts: List<ContactEntry>,
     val shortcuts: List<ShortcutEntry>,
     val links: LinkState,
+    /** [AppEntry.key] values hidden by the user. Absent from the drawer, search, history and dock. */
+    val hiddenAppKeys: Set<String> = emptySet(),
+    /** [AppEntry.key] values excluded from history. They stay in the drawer and in search. */
+    val historyExcludedAppKeys: Set<String> = emptySet(),
 ) {
     private val appsByKey = apps.associateBy { it.linkKey }
     private val contactsByKey = contacts.associateBy { it.key }
     private val shortcutsByKey = shortcuts.associateBy { it.key }
     private val hidden = links.hiddenKeys()
+
+    /** Packages with no launcher activity left visible. Their shortcuts stay out with the app. */
+    val concealedPackages: Set<String> =
+        AppVisibility.fullyHiddenPackages(apps.map { it.componentName.packageName to it.key }, hiddenAppKeys)
+
+    val hiddenCount: Int = AppVisibility.hiddenItems(apps, hiddenAppKeys) { it.key }.size
+    val historyExcludedCount: Int = apps.count { it.key in historyExcludedAppKeys }
+
+    private fun visibleApps(): List<AppEntry> = AppVisibility.visibleItems(apps, hiddenAppKeys) { it.key }
+
+    /** True when [key] is a hidden app, or a shortcut of a package the user has fully hidden. */
+    fun isConcealed(key: String): Boolean {
+        AppVisibility.appKeyOf(key)?.let { return it in hiddenAppKeys }
+        val pkg = AppVisibility.shortcutPackage(key) ?: return false
+        return pkg in concealedPackages
+    }
+
+    /** Children of [primary] that are still shown (a hidden app or its shortcuts drop out until unhidden). */
+    fun shownChildren(primary: String): List<String> =
+        links.childrenOf(primary).filter { labelOf(it) != null && !isConcealed(it) }
 
     /** Every tag the user has given any app, alphabetical: suggestions for the tag editor. */
     val allTags: List<String> = apps.flatMap { it.tags }.distinct().sorted()
@@ -78,7 +103,7 @@ class Directory(
      * original can be added as a tag) or by tag; name matches first.
      */
     private fun matchingApps(query: String): List<AppEntry> =
-        filterByLabel(apps, query, { it.label }, tags = { it.tags })
+        filterByLabel(visibleApps(), query, { it.label }, tags = { it.tags })
 
     fun app(key: String): AppEntry? = appsByKey[key]
     fun contact(key: String): ContactEntry? = contactsByKey[key]
@@ -90,8 +115,8 @@ class Directory(
 
     /** The contact card item for [contact], with its link state resolved. */
     fun contactItem(contact: ContactEntry): ContactItem {
-        val kids = links.childrenOf(contact.key)
-        val choice = links.photoChoice[contact.key]?.takeIf { labelOf(it) != null }
+        val kids = links.childrenOf(contact.key).filterNot(::isConcealed)
+        val choice = links.photoChoice[contact.key]?.takeIf { it in kids && labelOf(it) != null }
         return ContactItem(contact, kids.size, choice)
     }
 
@@ -104,39 +129,59 @@ class Directory(
         stored: List<String>,
         favorites: List<String> = emptyList(),
         showFavorites: Boolean = true,
-    ): List<HomeItem> = itemsFor(History.historyPageKeys(stored, links, favorites, showFavorites))
+    ): List<HomeItem> = itemsFor(
+        AppVisibility.historyKeys(
+            History.historyPageKeys(stored, links, favorites, showFavorites),
+            hiddenAppKeys,
+            historyExcludedAppKeys,
+            concealedPackages,
+        ),
+    )
 
-    /** The favorites dock: [stored] keys in dock order, resolved like [history]. */
-    fun favorites(stored: List<String>): List<HomeItem> = itemsFor(Favorites.normalize(stored, links))
+    /** The favorites dock: [stored] keys in dock order, resolved like [history]. Hidden apps stay stored. */
+    fun favorites(stored: List<String>): List<HomeItem> =
+        itemsFor(AppVisibility.dockKeys(Favorites.normalize(stored, links), hiddenAppKeys, concealedPackages))
 
     private fun itemsFor(keys: List<String>): List<HomeItem> =
         keys.mapNotNull { key ->
             when {
                 ItemKeys.isContact(key) -> contact(key)?.let(::contactItem)
-                ItemKeys.isShortcut(key) -> shortcut(key)?.let(::ShortcutItem)
+                ItemKeys.isShortcut(key) -> shortcut(key)?.takeUnless { it.packageName in concealedPackages }?.let(::ShortcutItem)
                 else -> app(key)?.let(::AppItem)
             }
         }
 
-    /** Apps only, for the app drawer: a blank query lists them all. */
-    fun appResults(query: String): List<HomeItem> =
-        if (query.isBlank()) apps.map(::AppItem) else matchingApps(query).map(::AppItem)
+    /** Apps only, for the app drawer: a blank query lists the visible ones. Hidden apps are not here. */
+    fun appResults(query: String): List<HomeItem> = cards(visibleApps(), query)
+
+    /** The hidden-apps list. A query filters that list only; it is not the launcher search. */
+    fun hiddenResults(query: String): List<HomeItem> =
+        cards(AppVisibility.hiddenItems(apps, hiddenAppKeys) { it.key }, query)
+
+    private fun cards(apps: List<AppEntry>, query: String): List<HomeItem> =
+        (if (query.isBlank()) apps else filterByLabel(apps, query, { it.label }, tags = { it.tags })).map(::AppItem)
 
     /**
-     * The results for [query]. A blank query shows just the apps. Otherwise apps, then contacts,
-     * then shortcuts. Linked shortcuts and linked secondary contacts are hidden (they live on
-     * their primary contact's card), and a contact also matches the names of what is linked to it.
+     * The results for [query]. A blank query shows just the visible apps. Otherwise apps, then
+     * contacts, then shortcuts. Hidden apps are left out, including when the query names them.
+     * Linked shortcuts and linked secondary contacts are hidden (they live on their primary
+     * contact's card), and a contact also matches the names of what is linked to it, except a
+     * hidden app's name.
      */
     fun results(query: String): List<HomeItem> {
-        if (query.isBlank()) return apps.map(::AppItem)
+        if (query.isBlank()) return visibleApps().map(::AppItem)
         val out = ArrayList<HomeItem>()
         matchingApps(query).mapTo(out, ::AppItem)
         val visibleContacts = contacts.filter { it.key !in hidden }
         filterByLabel(
             visibleContacts, query, { it.name },
-            { c -> links.childrenOf(c.key).mapNotNull(::labelOf) },
+            { c -> links.childrenOf(c.key).filterNot(::isConcealed).mapNotNull(::labelOf) },
         ).mapTo(out) { contactItem(it) }
-        filterByLabel(shortcuts.filter { it.key !in hidden }, query, { it.label }).mapTo(out, ::ShortcutItem)
+        filterByLabel(
+            shortcuts.filter { it.key !in hidden && it.packageName !in concealedPackages },
+            query,
+            { it.label },
+        ).mapTo(out, ::ShortcutItem)
         return out
     }
 }
