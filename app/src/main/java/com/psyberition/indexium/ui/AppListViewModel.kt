@@ -280,6 +280,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** Call when the launcher returns to the front: re-reads shortcuts (the home role may have changed). */
     fun refreshSources() {
+        // Fallback for "Add new apps to history": a package callback can be missed while Indexium is in
+        // the background, so the app list (and the new-install check) is reloaded every time it returns.
+        repository.reload()
         search.refresh()
         viewModelScope.launch(Dispatchers.IO) {
             val apps = DemoMode.filterSearchApps(SearchAppLauncher.installedApps(getApplication()))

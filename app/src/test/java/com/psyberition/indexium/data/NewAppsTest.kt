@@ -54,4 +54,18 @@ class NewAppsTest {
         assertEquals(false, AppVisibility.recordsHistory("app:com.chat/.Main#0", hidden, excluded))
         assertEquals(true, AppVisibility.recordsHistory("app:com.mail/.Main#0", hidden, excluded))
     }
+
+    @Test fun anAppListedLateIsStillNewOnTheNextReload() {
+        // The install callback can arrive before the launcher activity is listed: the first reload
+        // sees nothing new, and the follow-up reload (or the one on resume) finds it.
+        val seen = setOf(mail, chat)
+        val firstReload = NewApps.nextSeen(seen, setOf(mail, chat))
+        assertTrue(NewApps.newPackageIds(seen, setOf(mail, chat)).isEmpty())
+        assertEquals(listOf(maps), NewApps.newPackageIds(firstReload, setOf(mail, chat, maps)))
+    }
+
+    @Test fun aReloadOnResumeDoesNotAddAppsAlreadySeen() {
+        val seen = setOf(mail, chat, maps)
+        assertTrue(NewApps.newPackageIds(seen, setOf(mail, chat, maps)).isEmpty())
+    }
 }
