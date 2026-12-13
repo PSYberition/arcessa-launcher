@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
@@ -113,6 +114,8 @@ import com.psyberition.indexium.ui.SettingsList
 import com.psyberition.indexium.ui.buildSettingEntries
 import com.psyberition.indexium.ui.filterSettings
 import com.psyberition.indexium.ui.rememberIconPacks
+import com.psyberition.indexium.data.DeviceProfile
+import com.psyberition.indexium.data.SettingAvailability
 
 private enum class Page { Home, Drawer, Settings, Credits, Hidden }
 
@@ -547,11 +550,20 @@ private fun SettingsScreen(
     val directory by viewModel.directory.collectAsState()
     val hiddenSummary = when (val n = directory.hiddenCount) { 0 -> "None"; 1 -> "1 hidden"; else -> "$n hidden" }
     val excludedSummary = when (val n = directory.historyExcludedCount) { 0 -> "None"; 1 -> "1 app"; else -> "$n apps" }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary) {
+    // Device capabilities that decide whether a setting can work. LocalConfiguration changes when the
+    // screen changes (a foldable folds or unfolds, the window is resized), so this is recomputed then.
+    val smallestWidthDp = LocalConfiguration.current.smallestScreenWidthDp
+    val forcePortraitUnavailable = remember(smallestWidthDp) {
+        SettingAvailability.forcePortraitUnavailableReason(
+            DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
+        )
+    }
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
+            forcePortraitUnavailable,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -713,7 +725,8 @@ private fun SettingsScreen(
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
                 SettingId.ColoredCards -> viewModel.setColoredCards(!style.coloredCards)
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
-                SettingId.ForcePortrait -> viewModel.setForcePortrait(!forcePortrait)
+                // Ignored while the device can't support it (the row is shown disabled).
+                SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
                 SettingId.SingleColumn -> viewModel.setSingleColumn(!singleColumn)
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
                 SettingId.ChangeWallpaper -> {

@@ -55,6 +55,9 @@ import com.psyberition.indexium.data.SurfaceStyle
 import com.psyberition.indexium.data.WallpaperTarget
 import com.psyberition.indexium.data.filterByLabel
 import com.psyberition.indexium.data.iconShapePath
+import com.psyberition.indexium.data.SettingAvailability
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
 enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded }
@@ -343,8 +346,20 @@ fun SurfaceStyleDialog(
     onDismiss: () -> Unit,
 ) {
     SettingsDialogFrame(title = "Surface style", onDismiss = onDismiss) {
-        for (style in SurfaceStyle.available(Build.VERSION.SDK_INT)) {
-            DialogOptionRow(style.label, style == selected, { onSelect(style) }) { SurfacePreview(style) }
+        // Every style is listed. One this device can't support (For you below Android 12) is shown
+        // faded and struck through, can't be picked, and says why underneath.
+        for (style in SurfaceStyle.entries) {
+            val unavailable = if (style == SurfaceStyle.ForYou) {
+                SettingAvailability.forYouStyleUnavailableReason(Build.VERSION.SDK_INT)
+            } else {
+                null
+            }
+            DialogOptionRow(
+                style.label,
+                style == selected,
+                { if (unavailable == null) onSelect(style) },
+                unavailableReason = unavailable,
+            ) { SurfacePreview(style) }
         }
     }
 }
@@ -406,30 +421,44 @@ internal fun DialogOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    unavailableReason: String? = null,
     leading: @Composable () -> Unit,
 ) {
+    val unavailable = unavailableReason != null
     val rowShape = RoundedCornerShape(CardCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
             .then(if (selected) Modifier.background(LocalSurface.current.selected) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !unavailable, onClick = onClick)
+            .alpha(if (unavailable) 0.4f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
         Spacer(Modifier.width(16.dp))
-        Text(
+        Column(Modifier.weight(1f)) {
+            Text(
             text = label,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             color = LocalSurface.current.content,
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                textDecoration = if (unavailable) TextDecoration.LineThrough else null,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (unavailable) {
+            Text(
+                text = SettingAvailability.DISABLED_PREFIX + ". " + unavailableReason,
+                modifier = Modifier.fillMaxWidth(),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        }
         if (trailing != null) {
             trailing()
         } else if (selected) {

@@ -33,17 +33,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.psyberition.indexium.R
 import com.psyberition.indexium.data.IconStyle
+import com.psyberition.indexium.data.SettingAvailability
 
 /** The Launcher defaults value when no app is saved: the card asks whenever there is a choice. */
 const val ASK_LABEL = "Ask when there's a choice"
@@ -55,6 +60,9 @@ enum class SettingKind { Header, Action, Toggle, Choice, About }
  * [subtitle] is a short dynamic value line shown under the title (for example the installed version
  * or the chosen option). [description] is static explanatory text, shown behind the row's info
  * button instead of on the card. The search matches both.
+ * [unavailableReason] is set when this device can't support the setting (see SettingAvailability):
+ * the row is shown faded with its title struck through, can't be tapped, and its info panel starts
+ * with "Disabled for your device" and the reason. The stored value stays as it is.
  */
 @Immutable
 data class SettingEntry(
@@ -66,7 +74,10 @@ data class SettingEntry(
     val keywords: String = "",
     val iconRes: Int? = null,
     val checked: Boolean = false,
-)
+    val unavailableReason: String? = null,
+) {
+    val unavailable: Boolean get() = unavailableReason != null
+}
 
 object SettingId {
     const val Reload = "reload"
@@ -134,6 +145,7 @@ fun buildSettingEntries(
     tagsSummary: String = "None yet",
     hiddenAppsSummary: String = "None",
     historyExcludedSummary: String = "None",
+    forcePortraitUnavailableReason: String? = null,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -146,6 +158,7 @@ fun buildSettingEntries(
         description = "Lock to portrait",
         keywords = "orientation rotate rotation landscape lock screen",
         checked = forcePortrait,
+        unavailableReason = forcePortraitUnavailableReason,
     ),
     SettingEntry(
         SettingId.SingleColumn, "Single column", SettingKind.Toggle,
@@ -370,7 +383,7 @@ fun SettingsList(
             else -> SettingCard(entry, iconOnRight, corners, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) })
         }
     }
-    val info = infoId?.let { id -> entries.firstOrNull { it.id == id && it.description != null } }
+    val info = infoId?.let { id -> entries.firstOrNull { it.id == id && (it.description != null || it.unavailable) } }
     if (info != null) SettingInfoDialog(info) { infoId = null }
 }
 
@@ -405,18 +418,21 @@ private fun SettingCard(
 ) {
     val surface = LocalSurface.current
     val shape = remember(corners) { corners.toShape() }
+    val unavailable = entry.unavailable
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight(CardIconSize))
             .clip(shape)
             .surfaceFill(surface, shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = !unavailable, onClick = onClick)
+            .semantics(mergeDescendants = false) { if (unavailable) disabled() }
+            .alpha(if (unavailable) DisabledAlpha else 1f)
             .padding(horizontal = CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val text: @Composable (Modifier, TextAlign) -> Unit = { m, align -> SettingText(entry, align, m) }
-        val info: @Composable () -> Unit = { if (entry.description != null) InfoButton(entry.title, onInfo) }
+        val info: @Composable () -> Unit = { if (entry.description != null || unavailable) InfoButton(entry.title, onInfo) }
         // Opposite the glyph/switch, so mirrored two-column cards mirror their info buttons too.
         val infoOnLeft = infoButtonOnLeft(glyphOnRight)
         if (infoOnLeft) info()
@@ -461,12 +477,21 @@ private fun InfoButton(title: String, onClick: () -> Unit) {
 }
 
 /** Shows a setting's title and full description, in the style of the other dialogs. */
+/** How much a setting is faded when this device can't support it. */
+private const val DisabledAlpha = 0.4f
+
+/** The text of a setting's info panel: the description, preceded by the "disabled" note when the device can't support it. */
+internal fun settingInfoText(description: String?, unavailableReason: String?): String {
+    val note = unavailableReason?.let { SettingAvailability.DISABLED_PREFIX + ".\n" + it }
+    return listOfNotNull(note, description?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
+}
+
 @Composable
 private fun SettingInfoDialog(entry: SettingEntry, onDismiss: () -> Unit) {
     LauncherDialog(onDismiss) {
         DialogTitle(entry.title)
         Text(
-            text = entry.description.orEmpty(),
+            text = settingInfoText(entry.description, entry.unavailableReason),
             modifier = Modifier.padding(horizontal = 24.dp),
             color = LocalSurface.current.contentMuted,
             style = MaterialTheme.typography.bodyMedium,
@@ -489,7 +514,10 @@ private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifie
             text = entry.title,
             modifier = Modifier.fillMaxWidth(),
             color = surface.content,
-            style = MaterialTheme.typography.bodyLarge.copy(shadow = surface.contentShadow),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                shadow = surface.contentShadow,
+                textDecoration = if (entry.unavailable) TextDecoration.LineThrough else null,
+            ),
             textAlign = align,
             // A row with a value line keeps the title on one line so both fit the card height.
             maxLines = if (value == null) 2 else 1,
