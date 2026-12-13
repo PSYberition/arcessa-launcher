@@ -17,7 +17,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -284,6 +287,39 @@ class AppRepository(
         ) = reload()
     }
 
+    /**
+     * "Add new apps to history": on by default. Newly installed launchable apps are put at the front
+     * of the history (see [NewApps]).
+     */
+    private val _addNewAppsToHistory = MutableStateFlow(prefs.getBoolean(PREF_ADD_NEW_APPS, true))
+    val addNewAppsToHistory: StateFlow<Boolean> = _addNewAppsToHistory.asStateFlow()
+
+    fun setAddNewAppsToHistory(on: Boolean) {
+        _addNewAppsToHistory.value = on
+        prefs.edit().putBoolean(PREF_ADD_NEW_APPS, on).apply()
+    }
+
+    private val _newInstalls = MutableSharedFlow<List<AppEntry>>(extraBufferCapacity = 16)
+
+    /** Batches of newly installed launchable apps, oldest first, found when the app list reloads. */
+    val newInstalls: SharedFlow<List<AppEntry>> = _newInstalls.asSharedFlow()
+
+    /** Compares the loaded apps with the packages seen before, and reports the new ones. Runs under [reloadMutex]. */
+    private fun detectNewInstalls(loaded: List<AppEntry>) {
+        val seen = if (prefs.contains(PREF_SEEN_PACKAGES)) NewApps.decode(prefs.getString(PREF_SEEN_PACKAGES, null)) else null
+        val current = loaded.map(NewApps::packageId).toSet()
+        if (current.isNotEmpty() && (seen == null || current != seen)) {
+            prefs.edit().putString(PREF_SEEN_PACKAGES, NewApps.encode(NewApps.nextSeen(seen, current))).apply()
+        }
+        if (!_addNewAppsToHistory.value) return
+        val freshIds = NewApps.newPackageIds(seen, current).toSet()
+        if (freshIds.isEmpty()) return
+        // Oldest-looking first is not known, so use a stable order; each one is put at the front in turn.
+        val fresh = loaded.filter { NewApps.packageId(it) in freshIds }
+            .sortedWith(compareBy<AppEntry> { it.componentName.packageName }.thenBy { it.key })
+        _newInstalls.tryEmit(fresh)
+    }
+
     /** Starts watching for package changes and loads the list. */
     fun start() {
         if (started) return
@@ -407,6 +443,7 @@ class AppRepository(
                 // Icons may have changed with the package; reload them lazily.
                 iconCache.evictAll()
                 rawApps.value = loaded
+                detectNewInstalls(loaded)
             }
         }
     }
@@ -650,6 +687,8 @@ class AppRepository(
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"
+        const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
+        const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
         const val PREF_DEFAULT_SEARCH = "default_search"
         const val PREF_ENABLED_SEARCH_APPS = "search_apps_enabled"
         const val PREF_SEARCH_MUSIC_MIGRATION_073 = "search_music_migration_073"

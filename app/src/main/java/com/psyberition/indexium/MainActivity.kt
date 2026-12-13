@@ -536,6 +536,7 @@ private fun SettingsScreen(
     val packs = rememberIconPacks(resumeTick, viewModel::cachedIconPacks) { viewModel.installedIconPacks() }
 
     val excludeFavorites by viewModel.excludeFavorites.collectAsState()
+    val addNewAppsToHistory by viewModel.addNewAppsToHistory.collectAsState()
     val historyMax by viewModel.historyMax.collectAsState()
     val historyFit by viewModel.historyFit.collectAsState()
     val launcherDefaults by viewModel.launcherDefaults.collectAsState()
@@ -558,12 +559,13 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
+            addNewAppsToHistory,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -746,6 +748,7 @@ private fun SettingsScreen(
                     }
                 }
                 SettingId.ExcludeFavorites -> viewModel.setExcludeFavorites(!excludeFavorites)
+                SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
