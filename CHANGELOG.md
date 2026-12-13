@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- **Add new apps to history** now puts a newly installed app in your history right away, without
+  reloading or restarting Indexium.
+
 ## 1.2.0
 
 - **Add new apps to history**: when you install an app, it is put at the front of your history so you
