@@ -1,0 +1,5 @@
+Newly installed apps are now put at the front of your history, so you can open them right away. Turn this off in Settings > History > Add new apps to history.
+
+The Credits page now links to the source code and the license.
+
+The app is much smaller, and it can now be installed on Wi-Fi-only tablets and Chromebooks from Google Play.

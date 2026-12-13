@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- **Add new apps to history**: when you install an app, it is put at the front of your history so you
+  can open it right away. On by default; turn it off in Settings > History. Hidden apps and apps
+  excluded from history are never added.
+- The **Credits** page now links to the **source code** and the **license**, and shows a copyright line.
+- The app is much smaller (about 1.5 MB instead of about 9.5 MB).
+- Indexium can now be installed on Wi-Fi-only tablets and Chromebooks from Google Play.
+- Android backups no longer include the icon pack cache or the update checker's state.
+
 ## 1.1.1
 
 - **Settings your device can't support** are now shown faded and can't be switched. Open one and the
