@@ -148,7 +148,7 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 | Android version | Android 8.0 (API 26) or newer |
 | Package | `com.psyberition.indexium` |
 | Current version | 1.1.0 (versionCode 33) |
-| Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 35 |
+| Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 36 |
 | Material You ("For you" style) | Android 12 (API 31) or newer; older versions default to the Dark style |
 | App shortcuts | Need Indexium set as the default launcher (an Android restriction) |
 
