@@ -106,7 +106,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: shrink, optimize and obfuscate the code, and drop unused resources. Keep rules are in
+            // proguard-rules.pro. F-Droid builds this too, and the output is reproducible (same toolchain,
+            // no paths or VCS data in the APK).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Keep the git commit and repository URL out of the APK, so builds from different
             // checkouts (yours, F-Droid's) come out byte for byte the same.
             vcsInfo.include = false
