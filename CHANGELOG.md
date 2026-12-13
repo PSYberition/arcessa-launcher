@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- The contact card now shows saved postal addresses, and tapping one opens it in your maps app.
+
 ## 1.0.0
 
 - First stable release. No changes from 0.9.8 beyond the version.
