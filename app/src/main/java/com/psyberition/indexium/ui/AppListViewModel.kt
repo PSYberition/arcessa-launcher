@@ -9,6 +9,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.psyberition.indexium.data.AppEntry
+import com.psyberition.indexium.data.AppVisibility
+import com.psyberition.indexium.data.AppVisibilityStore
 import com.psyberition.indexium.data.ActionOption
 import com.psyberition.indexium.data.ActionShortcut
 import com.psyberition.indexium.data.AppRepository
@@ -60,6 +62,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     private val historyStore = HistoryStore(application, viewModelScope)
     private val favoriteStore = FavoritesStore(application)
+    private val visibility = AppVisibilityStore(application)
     private val tutorials = TutorialStore(application)
 
     private val _tutorial = MutableStateFlow<String?>(null)
@@ -95,11 +98,22 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val shortcutsEnabled: StateFlow<Boolean> = search.shortcutsEnabled
     val shortcutsAccess: StateFlow<Boolean> = search.shortcutsAccess
 
+    /** [AppEntry.key] values the user has hidden. */
+    val hiddenAppKeys: StateFlow<Set<String>> = visibility.hidden
+
+    /** [AppEntry.key] values excluded from history, separate from [hiddenAppKeys]. */
+    val historyExcludedAppKeys: StateFlow<Set<String>> = visibility.historyExcluded
+
     /** All searchable things plus the links between them, as one snapshot. */
     val directory: StateFlow<Directory> = combine(
-        repository.apps, search.contacts, search.shortcuts, search.links,
-    ) { apps, contacts, shortcuts, links -> Directory(apps, contacts, shortcuts, links) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
+        combine(repository.apps, search.contacts, search.shortcuts, search.links) { apps, contacts, shortcuts, links ->
+            Catalog(apps, contacts, shortcuts, links)
+        },
+        visibility.hidden,
+        visibility.historyExcluded,
+    ) { catalog, hidden, excluded ->
+        Directory(catalog.apps, catalog.contacts, catalog.shortcuts, catalog.links, hidden, excluded)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
 
     /** The history page: recent launches as cards, built off the main thread whenever something changes. */
     val history: StateFlow<HistoryState> = combine(
@@ -312,10 +326,61 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (search.startShortcut(entry)) recordLaunch(entry.key) else toast("Couldn't open ${entry.label}")
     }
 
-    /** Puts [key] (an app, shortcut or contact) at the front of the history; linked items count as their contact. */
-    fun recordLaunch(key: String) = historyStore.record(key, directory.value.links)
+    /**
+     * Puts [key] (an app, shortcut or contact) at the front of the history; linked items count as
+     * their contact. A hidden app, an app excluded from history, and a shortcut of a fully hidden
+     * package are not recorded.
+     */
+    fun recordLaunch(key: String) {
+        val dir = directory.value
+        val links = dir.links
+        val canonical = History.canonicalKey(key, links)
+        val hidden = visibility.hidden.value
+        val concealed = AppVisibility.fullyHiddenPackages(dir.apps.map { it.componentName.packageName to it.key }, hidden)
+        if (!AppVisibility.recordsHistory(canonical, hidden, visibility.historyExcluded.value, concealed)) return
+        historyStore.record(key, links)
+    }
 
     fun removeFromHistory(key: String) = historyStore.remove(key, directory.value.links)
+
+    fun isAppHidden(app: AppEntry): Boolean = app.key in visibility.hidden.value
+
+    fun isHistoryExcluded(app: AppEntry): Boolean = app.key in visibility.historyExcluded.value
+
+    /** Hides [app] and drops its history. Does not set exclude-from-history. */
+    fun hideApp(app: AppEntry) {
+        visibility.setHidden(app.key, true)
+        purgeLaunch(app, hiding = true)
+    }
+
+    /** Shows [app] in the drawer and search again. A separate history exclusion stays on. */
+    fun unhideApp(app: AppEntry) {
+        visibility.setHidden(app.key, false)
+    }
+
+    /** [excluded] keeps [app] out of history for good, and drops the entries it already has. */
+    fun setHistoryExcluded(app: AppEntry, excluded: Boolean) {
+        visibility.setHistoryExcluded(app.key, excluded)
+        if (excluded) purgeLaunch(app, hiding = false)
+    }
+
+    private fun purgeLaunch(app: AppEntry, hiding: Boolean) {
+        val dir = directory.value
+        val hidden = visibility.hidden.value
+        val pkg = app.componentName.packageName
+        val fullyHidden = hiding && pkg in AppVisibility.fullyHiddenPackages(
+            dir.apps.map { it.componentName.packageName to it.key },
+            hidden,
+        )
+        historyStore.edit(
+            transform = {
+                if (hiding) AppVisibility.purgeOnHide(it, app.linkKey, pkg, fullyHidden, dir.links)
+                else History.remove(it, app.linkKey, dir.links)
+            },
+            exactDrops = setOf(History.canonicalKey(app.linkKey, dir.links)),
+            shortcutPackages = if (fullyHidden) setOf(pkg) else emptySet(),
+        )
+    }
 
     /** True when CALL_PHONE is granted, so the contact card's call button can place the call directly. */
     fun hasCallPermission(): Boolean =
@@ -578,3 +643,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         search.stop()
     }
 }
+
+/** Apps, contacts, shortcuts and links, grouped so they can be combined with the visibility sets. */
+private data class Catalog(
+    val apps: List<AppEntry>,
+    val contacts: List<ContactEntry>,
+    val shortcuts: List<ShortcutEntry>,
+    val links: LinkState,
+)

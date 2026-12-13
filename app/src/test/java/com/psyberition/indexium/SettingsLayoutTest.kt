@@ -59,6 +59,27 @@ class SettingsLayoutTest {
         assertEquals("30", subtitle(30, 12))
     }
 
+    @Test fun hiddenAppsAndHistoryExcludeRowsAreSearchable() {
+        val all = buildSettingEntries(
+            true, "System icons", IconStyle(), app,
+            hiddenAppsSummary = "2 hidden",
+            historyExcludedSummary = "1 app",
+        )
+        val hidden = all.first { it.id == SettingId.HiddenApps }
+        val excluded = all.first { it.id == SettingId.HistoryExcluded }
+        assertEquals("Hidden apps", hidden.title)
+        assertEquals("2 hidden", hidden.subtitle)
+        assertEquals("1 app", excluded.subtitle)
+        assertEquals(SettingKind.Choice, hidden.kind)
+        assertTrue(filterSettings(all, "hidden").any { it.id == SettingId.HiddenApps })
+        assertTrue(filterSettings(all, "exclude history").any { it.id == SettingId.HistoryExcluded })
+        // They sit in General and History, not in the System block at the top of the screen.
+        val ids = all.map { it.id }
+        assertTrue(ids.indexOf(SettingId.HiddenApps) < ids.indexOf("header_general"))
+        assertTrue(ids.indexOf(SettingId.HistoryExcluded) < ids.indexOf("header_history"))
+        assertFalse(ids.takeLast(6).contains(SettingId.HiddenApps))
+    }
+
     @Test fun settingsSearchFindsTheSystemRows() {
         val all = entries()
         assertTrue(filterSettings(all, "factory reset").any { it.id == SettingId.FactoryReset })

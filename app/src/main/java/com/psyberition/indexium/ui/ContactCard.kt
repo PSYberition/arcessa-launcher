@@ -69,7 +69,7 @@ fun ContactCardDialog(
     onLink: () -> Unit,
     onChoosePhoto: () -> Unit,
 ) {
-    val linked = dir.links.childrenOf(contact.key).filter { dir.labelOf(it) != null }
+    val linked = dir.shownChildren(contact.key)
     val choice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
 
     // The contact's own numbers, emails and addresses, plus those of contacts linked to it, without repeats.
@@ -350,7 +350,7 @@ fun PhotoChooserDialog(
     onChoose: (linkedKey: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val linked = dir.links.childrenOf(contact.key).filter { dir.labelOf(it) != null }
+    val linked = dir.shownChildren(contact.key)
     val choice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
     SettingsDialogFrame(title = "Contact picture", onDismiss = onDismiss) {
         DialogOptionRow("Contact photo", choice == null, { onChoose(null) }) {

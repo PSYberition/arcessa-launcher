@@ -43,7 +43,10 @@ fun DefaultSearchDialog(
 @Composable
 fun rememberSearchApps(vm: AppListViewModel): List<SearchApp> {
     val apps by vm.searchApps.collectAsState()
-    return apps
+    val directory by vm.directory.collectAsState()
+    val concealed = directory.concealedPackages
+    // A package with no visible launcher activity stays out of every search-app list until unhidden.
+    return remember(apps, concealed) { apps.filter { it.packageName !in concealed } }
 }
 
 /** The enabled packages, or empty while the first-setup defaults aren't stored yet. */
@@ -58,7 +61,12 @@ fun rememberEnabledSearchApps(vm: AppListViewModel): Set<String> {
 fun rememberEnabledSearchAppList(vm: AppListViewModel): List<SearchApp> {
     val apps = rememberSearchApps(vm)
     val enabled = rememberEnabledSearchApps(vm)
-    return remember(apps, enabled) { SearchApps.enabledOnly(apps, enabled) }
+    val directory by vm.directory.collectAsState()
+    val concealed = directory.concealedPackages
+    // A fully hidden package stays out of the bar and the default search until it is unhidden.
+    return remember(apps, enabled, concealed) {
+        SearchApps.enabledOnly(apps, enabled).filter { it.packageName !in concealed }
+    }
 }
 
 /** Installed search apps with the default first, for the search apps bar. */

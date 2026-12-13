@@ -196,6 +196,8 @@ private fun ItemMenuDialog(
 ) {
     val dismiss = { setOverlay(null) }
     val links = dir.links
+    val hiddenKeys by vm.hiddenAppKeys.collectAsState()
+    val excludedKeys by vm.historyExcludedAppKeys.collectAsState()
     LauncherDialog(dismiss) {
         DialogTitle(item.label, alignEnd = true)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
@@ -251,6 +253,16 @@ private fun ItemMenuDialog(
                     }
                 }
                 is AppItem -> {
+                    val hidden = item.app.key in hiddenKeys
+                    val excluded = item.app.key in excludedKeys
+                    ActionRow(R.drawable.ic_visibility_off, if (hidden) "Unhide app" else "Hide app") {
+                        if (hidden) vm.unhideApp(item.app) else vm.hideApp(item.app)
+                        dismiss()
+                    }
+                    ActionRow(R.drawable.ic_history, if (excluded) "Include in history" else "Exclude from history") {
+                        vm.setHistoryExcluded(item.app, !excluded)
+                        dismiss()
+                    }
                     ActionRow(R.drawable.ic_info, "App info") {
                         vm.openAppInfo(item.app)
                         dismiss()
