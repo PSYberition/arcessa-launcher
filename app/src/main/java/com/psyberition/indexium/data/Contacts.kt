@@ -30,8 +30,45 @@ data class ContactEntry(
 @Immutable
 data class ContactPhone(val number: String, val label: String)
 
+/**
+ * A postal address saved on a contact. [formatted] is the text the card shows and opens in maps;
+ * [label] is Home, Work, or a custom type. A contacts source fills both directly.
+ */
 @Immutable
-data class ContactDetails(val phones: List<ContactPhone>, val emails: List<String>)
+data class ContactAddress(val formatted: String, val label: String)
+
+@Immutable
+data class ContactDetails(
+    val phones: List<ContactPhone>,
+    val emails: List<String>,
+    /** Empty when the contact has no postal address, so the card shows no address row. */
+    val addresses: List<ContactAddress> = emptyList(),
+)
+
+/**
+ * Phone numbers, emails and postal addresses of several contacts (one contact plus anything linked
+ * to it), without repeats. Phones match on their digits, emails and addresses on the text.
+ */
+fun mergeContactDetails(parts: Iterable<ContactDetails>): ContactDetails {
+    val phones = ArrayList<ContactPhone>()
+    val emails = ArrayList<String>()
+    val addresses = ArrayList<ContactAddress>()
+    for (part in parts) {
+        for (phone in part.phones) {
+            if (phones.none { it.number.filter(Char::isDigit) == phone.number.filter(Char::isDigit) }) phones += phone
+        }
+        for (email in part.emails) {
+            if (emails.none { it.equals(email, ignoreCase = true) }) emails += email
+        }
+        for (address in part.addresses) {
+            if (ContactAddresses.searchQuery(address.formatted).isEmpty()) continue
+            if (addresses.none { ContactAddresses.same(it.formatted, address.formatted) }) {
+                addresses += address.copy(label = ContactAddresses.labelOrDefault(address.label))
+            }
+        }
+    }
+    return ContactDetails(phones, emails, addresses)
+}
 
 /** Reads the address book. Every function blocks, so call them off the main thread. */
 class ContactsSource(private val context: Context) {
@@ -67,11 +104,12 @@ class ContactsSource(private val context: Context) {
         return out.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
-    /** Phone numbers and emails of one contact. */
+    /** Phone numbers, emails and postal addresses of one contact. */
     fun details(contact: ContactEntry): ContactDetails {
         if (!hasPermission()) return ContactDetails(emptyList(), emptyList())
         val phones = ArrayList<ContactPhone>()
         val emails = ArrayList<String>()
+        val addresses = ArrayList<ContactAddress>()
         runCatching {
             val phone = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
             resolver.query(
@@ -104,7 +142,49 @@ class ContactsSource(private val context: Context) {
                 }
             }
         }
-        return ContactDetails(phones, emails)
+        // StructuredPostal is part of the contacts provider, so READ_CONTACTS already covers it.
+        runCatching {
+            val postal = ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_URI
+            resolver.query(
+                postal,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
+                    ContactsContract.CommonDataKinds.StructuredPostal.TYPE,
+                    ContactsContract.CommonDataKinds.StructuredPostal.LABEL,
+                    ContactsContract.CommonDataKinds.StructuredPostal.STREET,
+                    ContactsContract.CommonDataKinds.StructuredPostal.POBOX,
+                    ContactsContract.CommonDataKinds.StructuredPostal.NEIGHBORHOOD,
+                    ContactsContract.CommonDataKinds.StructuredPostal.CITY,
+                    ContactsContract.CommonDataKinds.StructuredPostal.REGION,
+                    ContactsContract.CommonDataKinds.StructuredPostal.POSTCODE,
+                    ContactsContract.CommonDataKinds.StructuredPostal.COUNTRY,
+                ),
+                "${ContactsContract.CommonDataKinds.StructuredPostal.CONTACT_ID}=?",
+                arrayOf(contact.id.toString()),
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val shown = ContactAddresses.display(
+                        formatted = c.getString(0),
+                        street = c.getString(3),
+                        poBox = c.getString(4),
+                        neighborhood = c.getString(5),
+                        city = c.getString(6),
+                        region = c.getString(7),
+                        postcode = c.getString(8),
+                        country = c.getString(9),
+                    ) ?: continue
+                    if (addresses.any { ContactAddresses.same(it.formatted, shown) }) continue
+                    val typeLabel = runCatching {
+                        ContactsContract.CommonDataKinds.StructuredPostal
+                            .getTypeLabel(context.resources, c.getInt(1), c.getString(2))
+                            .toString()
+                    }.getOrDefault("")
+                    addresses += ContactAddress(shown, ContactAddresses.labelOrDefault(typeLabel))
+                }
+            }
+        }
+        return ContactDetails(phones, emails, addresses)
     }
 
     /**
