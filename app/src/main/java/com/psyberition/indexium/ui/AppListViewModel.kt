@@ -18,6 +18,7 @@ import com.psyberition.indexium.data.LauncherDefaultApps
 import com.psyberition.indexium.data.LauncherDefaultsStore
 import com.psyberition.indexium.data.ShortcutFolding
 import kotlinx.coroutines.withContext
+import com.psyberition.indexium.data.ContactAddresses
 import com.psyberition.indexium.data.ContactDetails
 import com.psyberition.indexium.data.ContactEntry
 import com.psyberition.indexium.data.Favorites
@@ -330,6 +331,18 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Starts [intent] for [contact] (call, message, email, open in Contacts) and records the launch if it worked. */
     fun launchContactAction(contact: ContactEntry, intent: Intent): Boolean =
         startActivity(intent).also { if (it) recordLaunch(contact.key) }
+
+    /**
+     * Opens [address] in the user's maps app (`geo:0,0?q=`). If nothing handles that, opens the same
+     * search in the browser. False, with a toast, when neither works.
+     */
+    fun openContactAddress(contact: ContactEntry, address: String): Boolean {
+        if (ContactAddresses.searchQuery(address).isEmpty()) return false
+        val opened = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ContactAddresses.geoUri(address)))) ||
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ContactAddresses.webFallbackUri(address))))
+        if (opened) recordLaunch(contact.key) else toast("Couldn't open maps")
+        return opened
+    }
 
     /** Opens the system App info screen; coming back keeps the current page and scroll position. */
     fun openAppInfo(entry: AppEntry) {

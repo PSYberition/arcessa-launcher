@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.indexium.R
 import com.psyberition.indexium.data.ContactDetails
 import com.psyberition.indexium.data.ContactEntry
-import com.psyberition.indexium.data.ContactPhone
+import com.psyberition.indexium.data.mergeContactDetails
 import com.psyberition.indexium.data.ActionOption
 import com.psyberition.indexium.data.ActionStep
 import com.psyberition.indexium.data.ContactAction
@@ -56,8 +56,8 @@ import com.psyberition.indexium.data.ContactActionOptions
 
 /**
  * The mini contact card: a big picture and name, a call and a message button per number, the
- * email, everything linked to the contact as chips (tap to open, x to unlink), and Open in
- * Contacts / Link / photo-chooser actions.
+ * email, postal addresses (tap the address to open it in maps), everything linked to the contact
+ * as chips (tap to open, x to unlink), and Open in Contacts / Link / photo-chooser actions.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,17 +72,12 @@ fun ContactCardDialog(
     val linked = dir.links.childrenOf(contact.key).filter { dir.labelOf(it) != null }
     val choice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
 
-    // The contact's own numbers and emails, plus those of contacts linked to it, without repeats.
+    // The contact's own numbers, emails and addresses, plus those of contacts linked to it, without repeats.
     val details by produceState(ContactDetails(emptyList(), emptyList()), contact.key, linked) {
         val all = listOf(contact) + linked.mapNotNull { dir.contact(it) }
-        val phones = ArrayList<ContactPhone>()
-        val emails = ArrayList<String>()
-        for (c in all) {
-            val d = vm.contactDetails(c)
-            for (p in d.phones) if (phones.none { it.number.filter(Char::isDigit) == p.number.filter(Char::isDigit) }) phones += p
-            for (e in d.emails) if (emails.none { it.equals(e, ignoreCase = true) }) emails += e
-        }
-        value = ContactDetails(phones, emails)
+        val parts = ArrayList<ContactDetails>()
+        for (c in all) parts += vm.contactDetails(c)
+        value = mergeContactDetails(parts)
     }
 
     // Direct calling: ACTION_CALL when CALL_PHONE is granted; otherwise ask once, and fall back to
@@ -210,6 +205,20 @@ fun ContactCardDialog(
                     },
                 )
             }
+            for (address in details.addresses) {
+                val open = {
+                    if (vm.openContactAddress(contact, address.formatted)) onDismiss()
+                }
+                ContactLine(
+                    title = address.formatted,
+                    subtitle = address.label,
+                    titleMaxLines = 4,
+                    onClick = open,
+                    actions = {
+                        RoundIconButton(R.drawable.ic_place, "Open ${address.label} address in maps", open)
+                    },
+                )
+            }
 
             if (linked.isNotEmpty()) {
                 Spacer(Modifier.size(14.dp))
@@ -267,13 +276,36 @@ private fun BigPicture(contact: ContactEntry, choice: String?, vm: AppListViewMo
 }
 
 @Composable
-private fun ContactLine(title: String, subtitle: String, actions: @Composable () -> Unit) {
+private fun ContactLine(
+    title: String,
+    subtitle: String,
+    titleMaxLines: Int = 1,
+    onClick: (() -> Unit)? = null,
+    actions: @Composable () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, color = LocalSurface.current.content, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 2.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Text(
+                title,
+                color = LocalSurface.current.content,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = titleMaxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(subtitle, color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
