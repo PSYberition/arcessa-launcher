@@ -1,128 +1,267 @@
-# Indexium Launcher
+<p align="center">
+  <img src="docs/images/indexium-composite.png" alt="Indexium Launcher: the app drawer, the home page with history, a contact card and Settings" width="100%">
+</p>
 
-Indexium is a minimal Android home-screen launcher built around search. Everything is laid out
-bottom-up, so the things you use most sit under your thumb: the newest history entry is at the
-bottom, the app drawer starts at A at the bottom, and a search bar with a round button is always at
-the bottom of the screen. It is written from scratch in Kotlin with Jetpack Compose (Material 3).
+<h1 align="center">Indexium Launcher</h1>
 
-Package: `com.psyberition.indexium` · Android 8.0 (API 26) or newer.
+<p align="center">
+  <b>A minimal Android launcher built around search, with everything under your thumb.</b>
+</p>
 
-## Pages
+<p align="center">
+  <a href="https://github.com/PSYberition/indexium-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PSYberition/indexium-launcher?label=latest%20release&color=2ea8a0" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license"></a>
+</p>
 
-| Page | What it is | Round button |
-|---|---|---|
-| **History** (home) | Recently launched apps, contacts and shortcuts, newest at the bottom. Typing searches everything (apps, plus contacts and shortcuts when enabled). | Tap: app drawer. Hold: Settings |
-| **App drawer** | Every installed app, A to Z. Typing searches apps. | Back to History |
-| **Settings** | Everything below, with its own search. | Back to History |
-| **Credits & Info** | Version, package and open-source credits. | Back to Settings |
+<p align="center">
+  Indexium is a home screen built from the bottom up. Your newest apps and contacts sit at the
+  bottom of the screen, the app drawer starts at A right above the search bar, and that search bar
+  is always within easy reach. Type a few letters and go: to an app, a person, or a search in your
+  browser, YouTube, Maps or Spotify. No pages of icons to swipe through, and nothing you don't need.
+</p>
 
-Pressing Home returns to History and clears the search.
+<p align="center">
+  <a href="https://github.com/PSYberition/indexium-launcher/releases/latest"><b>⬇ Download the latest release</b></a>
+  &nbsp;·&nbsp;
+  <a href="#technical-details"><b>Technical details</b></a>
+  &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
+</p>
 
-## Features
+---
 
-**Search**
-- One search bar on every page; matches app names, your own tags and (optionally) contacts and app
-  shortcuts. Name matches rank above tag-only matches.
-  Make and manage tags in Settings > Search > Tags, and tap apps in the drawer to add them to a tag.
-- A **search apps bar** replaces the favorites dock while you type: tap a browser, YouTube, the Play
-  Store, Maps, Spotify and so on to run your query there. You choose which apps appear and which one
-  is the default search. The magnifier opens the top result, or searches in the default app when
-  nothing matches.
+## Everything starts at the bottom
 
-**Favorites dock**
-- Pin apps, contacts and shortcuts above the search bar. Choose an icon-only look or equal-width cards,
-  reorder with Move left / Move right, and optionally hide favorites from History.
+<table>
+<tr>
+<td width="62%" valign="middle">
 
-**History**
-- Records launches from search, the drawer and contact actions: newest first, de-duplicated, capped
-  at 50 entries, stored only on the device. Reset it or remove single entries any time.
+The home page is your history: the apps, contacts and shortcuts you opened recently, with the
+newest at the bottom, closest to your thumb. The app drawer lists every app A to Z, starting
+at the bottom too, and a single round button beside the search bar opens the drawer. Hold it
+to open Settings.
 
-**Contacts and shortcuts** (both off by default)
-- Contacts ask for the contacts permission only when you switch them on. A tap opens a small contact
-  card with call (direct call or dialer), message, email and Open in Contacts. Cards take a pastel
-  color from the contact's photo.
-- App shortcuts (for example chats inside an app) work when Indexium is your default launcher, which
-  is an Android restriction.
-- **Links** merge an app, shortcut or custom URL into a contact until you unlink it.
+</td>
+<td width="38%" align="center" valign="middle">
+<img src="docs/images/home.png" alt="The Indexium home page with recent apps and contacts stacked from the bottom" width="280">
+</td>
+</tr>
+</table>
 
-**Apps**
-- Long-press menu: rename (kept per app and profile), edit tags, add to favorites, App info and
-  Uninstall.
-- Indexium hides itself from its own lists.
+## Search that finds more than apps
 
-**Look and layout**
-- **Icon packs** (ADW, Nova, Apex and Go style packs), icon shapes (circle, square, squircle, rounded,
-  teardrop, random), a force-shape option, large icons and colored cards.
-- **Surface styles**: For you (Material You colors from your wallpaper, following system dark mode;
-  Android 12+ only, and the default there), Amoled, Dark (the default on older Android), Transparent, Light and Flashbang, applied to the search bar, Settings
-  cards, dialogs and menus. Optional compact search bar.
-- **Single column** mode: one card per row everywhere, including Settings. It starts on when the
-  screen's smallest width divided by the font size is under 400 (so small screens, or larger text on
-  a wider screen, start with one column) and off otherwise, until you choose. In two-column mode a card with no
-  neighbor stretches to full width.
-- **Left-handed** mode mirrors the layout; right-handed is the default.
-- **Force portrait** (on by default).
-- **Wallpaper** section in Settings: open the system wallpaper picker, or choose a photo from your
-  gallery and set it on Home, Lock or both.
-- **System** section in Settings: set the default launcher, **Reload app** (fully restart Indexium,
-  handy for debugging), **Factory reset** (erase all customization, history, favorites, tags and
-  settings, after a confirmation) and Info and Credits.
-- Each settings row with a description has a small info button, on the side opposite its switch or icon.
+<table>
+<tr>
+<td width="38%" align="center" valign="middle">
+<img src="docs/images/drawer.png" alt="The Indexium app drawer, filled from the bottom with apps in alphabetical order" width="280">
+</td>
+<td width="62%" valign="middle">
 
-**Updates (GitHub build)**
-- The GitHub build checks this repository's releases and links to the download. See below.
+One search bar works on every page. It matches app names and your own tags, and, if you turn
+them on, your contacts and app shortcuts too. While you type, the favorites dock turns into a
+row of search apps, so a tap sends your query straight to a browser, YouTube, the Play Store,
+Maps, Spotify and more. The magnifier opens the top result, or searches in your default search
+app when nothing matches.
 
-## Install
+</td>
+</tr>
+</table>
 
-1. Download `indexium-X.Y.Z.apk` from the [latest release](https://github.com/PSYberition/indexium-launcher/releases/latest).
-2. Open it on your phone and allow installs from your browser or file manager if Android asks.
+## Your people, one tap away
+
+<table>
+<tr>
+<td width="62%" valign="middle">
+
+Turn on Contacts and search for a name to open a small contact card. It shows every saved
+number with call and message buttons, email addresses, and postal addresses that open in your
+maps app. With Colored cards on, a contact with a photo gets a light pastel color taken from it. You can also link an app,
+a shortcut or a custom link to a person, so everything about them lives in one place.
+
+</td>
+<td width="38%" align="center" valign="middle">
+<img src="docs/images/contact.png" alt="A contact card in Indexium showing phone numbers, an email address and a postal address" width="280">
+</td>
+</tr>
+</table>
+
+## Make it look like yours
+
+<table>
+<tr>
+<td width="38%" align="center" valign="middle">
+<img src="docs/images/settings.png" alt="Indexium Settings with Search, Icons, History and Wallpaper sections" width="280">
+</td>
+<td width="62%" valign="middle">
+
+Use an icon pack, pick an icon shape, switch on large icons or colored cards, and choose a
+surface style, including **For you**, which takes Material You colors from your wallpaper.
+Go single column, mirror the layout for left-handed use, or set a new wallpaper right from
+Settings. Settings has its own search, so any option is a few letters away.
+
+</td>
+</tr>
+</table>
+
+## Private by design, tidy by choice
+
+- **Stays on your phone.** Your history, favorites, tags and settings are stored only on the device. Indexium has no analytics or tracking.
+- **Hidden apps.** Long-press an app and choose **Hide app**. It leaves the drawer, search, history and favorites dock, and lives in its own **Hidden apps** list, where you can still open it.
+- **Exclude from history.** Keep an app out of history for good, until you choose to include it again.
+- **Permissions only when needed.** Contacts are off by default, and Indexium asks for access only when you turn them on.
+- **Free and open source.** Licensed under GPL-3.0 and written from scratch in Kotlin with Jetpack Compose.
+
+## More to explore
+
+| | |
+|---|---|
+| **Favorites dock** | Pin apps, contacts and shortcuts above the search bar, and reorder them with Move left / Move right. |
+| **Tags** | Give apps your own names to search by, and manage them in a tag editor. |
+| **Long-press menu** | Rename an app, edit its tags, add it to favorites, hide it, open App info or uninstall it. |
+| **Quick tutorial** | A short basics tutorial on first launch. Every card has a **Skip** button. |
+| **Easy updates** | The GitHub build tells you when a new release is out and links to the download. |
+
+## Download
+
+1. Get **indexium-1.1.0.apk** from the [latest release](https://github.com/PSYberition/indexium-launcher/releases/latest). Only the latest release is supported.
+2. Open the APK on your phone and allow installs from your browser or file manager if Android asks.
 3. Press Home and choose **Indexium Launcher**, or set it under Settings > Apps > Default apps > Home app.
 
 To go back to your old launcher, change the Home app there again, then uninstall Indexium.
 
-### Updating
+**Updating.** The GitHub build checks for a new release at most once a day while you use the
+launcher, and you can check by hand with **Check for updates** in Settings > System. When a newer
+release exists, a small card shows the version and release notes. **Download** opens the new APK in
+your browser, and you install it from there. Indexium never downloads or installs updates itself
+and doesn't ask for permission to install apps. Turn automatic checks off under Settings >
+**Auto-check for updates**.
 
-The GitHub build checks for a new release at most once a day while you use the launcher (turn this off
-under Settings > **Auto-check for updates**), and you can check by hand with **Check for updates** in
-Settings, which also shows the installed version. When a newer release exists, a small card appears
-with the version and release notes. **Download** opens the new APK in your browser; download it and
-install it from there, the same way as the first install. **Later** hides that version until a newer
-one appears. Indexium never downloads or installs updates itself and doesn't ask for permission to
-install apps.
+---
 
-Updates only install over the same signing key. An APK you build yourself is signed with your own
-key, so it cannot update over a release build (uninstall first, and the other way round).
+## Technical details
 
-A future Play Store build is built without the update check: it has no update code and no update
-screens, and Play delivers its updates.
+### Requirements
 
-## Build from source
+| | |
+|---|---|
+| Android version | Android 8.0 (API 26) or newer |
+| Package | `com.psyberition.indexium` |
+| Current version | 1.1.0 (versionCode 33) |
+| Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 35 |
+| Material You ("For you" style) | Android 12 (API 31) or newer; older versions default to the Dark style |
+| App shortcuts | Need Indexium set as the default launcher (an Android restriction) |
+
+### Pages
+
+| Page | What it is | Round button |
+|---|---|---|
+| **History** (home) | Recently launched apps, contacts and shortcuts, newest at the bottom. Typing searches everything (apps, plus contacts and shortcuts when enabled). | Tap: app drawer. Hold: Settings |
+| **App drawer** | Every visible installed app, A to Z, starting at the bottom. Typing searches apps. A **Hidden apps** row appears above the search bar when you have hidden apps. | Back to History. Hold: Settings |
+| **Settings** | All options, grouped in sections, with its own search. | Back to History |
+| **Credits & Info** | Version, package, open-source credits and a Support / Donate link. | Back to Settings |
+
+Pressing Home returns to History and clears the search.
+
+### Features in detail
+
+**Search**
+- Matches app names, your own tags and (optionally) contacts and app shortcuts. Name matches rank above tag-only matches.
+- Make and manage tags in Settings > Search > Tags. Tap a tag to open the drawer in edit mode, then tap apps to add or remove them.
+- Choose which apps appear in the search apps bar and which one is the default search.
+
+**Favorites dock**
+- Pin apps, contacts and shortcuts above the search bar. Optionally hide favorites from History with **Exclude favorites**.
+
+**History**
+- Records launches from search, the drawer and contact actions, newest first and de-duplicated. By default it shows as many entries as fit on your screen. **Max history** accepts 1 to 100.
+- Reset it or remove single entries any time.
+- **Exclude from history** in an app's long-press menu keeps that app out of history until you choose **Include in history**. Manage these apps in Settings > History > **Excluded from history**.
+
+**Hidden apps**
+- Hidden apps are left out of the drawer, search (even an exact name), history and the favorites dock. They appear only in the **Hidden apps** list, opened from the bottom of the drawer or from Settings > General, where they can still be launched and unhidden.
+- Hiding an app clears its history. Exclude from history is a separate setting that stays on after unhiding.
+- A hidden app stays hidden after the app updates or is reinstalled.
+
+**Contacts and shortcuts** (both off by default)
+- A contact card offers call (direct call, or the dialer if phone permission is declined), message, email, postal addresses and Open in Contacts. If a person can be called or messaged in more than one app, a sheet lets you pick one with **Just once** or **Always**.
+- Tapping an address opens it in your maps app, or in a browser maps search if no maps app handles it.
+- App shortcuts (for example chats inside an app) work when Indexium is your default launcher. Calling and messaging shortcuts that apps publish for a person are folded into that person's contact card when the name clearly matches.
+- **Links** merge an app, shortcut or custom URL into a contact until you unlink it.
+
+**Apps**
+- Long-press menu: rename (kept per app and profile), edit tags, add to or remove from favorites, link, hide, exclude from history, App info and Uninstall.
+- Indexium hides itself from its own lists.
+
+**Look and layout**
+- **Icon packs** (ADW, Nova, Apex and Go style packs), icon shapes (system default, circle, square, squircle, rounded square, teardrop, random teardrop), **Force shape**, **Large icons** and **Colored cards**. Tablets and unfolded foldables start with Large icons on.
+- **Surface styles**: For you, Amoled, Dark, Transparent, Light and Flashbang, applied to the search bar, Settings cards, dialogs and menus. Optional **Compact search bar**.
+- **Single column** mode: one card per row everywhere, including Settings. It starts on when the screen's smallest width divided by the font size is under 400, and off otherwise, until you choose. In two-column mode a card with no neighbor stretches to full width.
+- **Left-handed** mode mirrors the layout; right-handed is the default.
+- **Force portrait** (on by default).
+- **Wallpaper**: open the system wallpaper picker, or choose a photo from your gallery and set it on Home, Lock or both.
+- **System**: Default launcher, **Reload app** (fully restarts Indexium), **Replay tutorial**, Updates, **Factory reset** (erases all customization, history, favorites, tags and settings after a confirmation) and Info and Credits.
+- Each settings row with a description has a small info button.
+
+**Tutorials**
+- A basics tutorial on first launch, and a tag editor tutorial the first time the tag editor opens. Every card has **Skip**, and Back closes them too. Replay the basics with **Replay tutorial** in Settings > System.
+
+### Permissions
+
+| Permission | Why Indexium has it |
+|---|---|
+| `READ_CONTACTS` | Search contacts and show contact cards. Asked for only when you turn on Contacts in Settings. |
+| `CALL_PHONE` | Call directly from a contact card. Asked for on first use; if declined, the dialer opens with the number filled in. |
+| `REQUEST_DELETE_PACKAGES` | Lets the **Uninstall** item in an app's long-press menu open Android's uninstall prompt. |
+| `SET_WALLPAPER` | Set a wallpaper from Settings > Wallpaper. Granted at install. |
+| `INTERNET` (GitHub build only) | Check GitHub Releases for a newer version. The update check never downloads or installs anything itself. |
+
+### Privacy
+
+- Settings, history, favorites, tags, renames, links, hidden apps and history exclusions are stored in Indexium's own app storage on the device.
+- Contacts are read from your phone only while Contacts is turned on, and are not copied anywhere by Indexium.
+- There are no analytics, tracking or crash-reporting services.
+- The only network request is the GitHub build's update check, which reads this repository's latest release from the GitHub API.
+- Android backup is enabled (`allowBackup="true"`), so Android's own backup may include Indexium's data.
+- **Factory reset** in Settings > System erases Indexium's stored data.
+
+### Build from source
 
 Needs JDK 17 or newer and the Android SDK (compile SDK 37).
 
-```
- app/build/outputs/apk/github/debug/
-./gradlew assemblePlayDebug        # APK without the update check
+```sh
+./gradlew assembleGithubDebug      # GitHub build, with the update check: app/build/outputs/apk/github/debug/
+./gradlew assemblePlayDebug        # Play build, without the update check
 ./gradlew testGithubDebugUnitTest  # unit tests
 ```
 
-There are two product flavors in a `distribution` dimension. `github` includes the update check
-(`app/src/github`); `play` has a no-op stub behind the `AppUpdater` interface (`app/src/play`), so
-shared code never touches updater classes. Both use the same application id.
+The `distribution` flavor dimension has `github` (with the update check, in `app/src/github`) and `play` (a no-op stub behind the `AppUpdater` interface, in `app/src/play`), which share the same application id. A third flavor, `demo`, builds a separate screenshot app with fictional data that installs beside Indexium; see [docs/demo-mode.md](docs/demo-mode.md).
 
 Release builds of the `github` flavor are signed with a keystore whose path comes from
 `sideload.keystore` in `local.properties` or the `INDEXIUM_SIDELOAD_KEYSTORE` environment variable;
-without one they fall back to debug signing.
+without one they fall back to debug signing. An APK signed with a different key cannot update over
+an official release.
 
-## Credits
+### Project structure
+
+| Path | Contents |
+|---|---|
+| `app/src/main/` | Shared launcher code: `data/` (apps, search, history, contacts, settings) and `ui/` (Compose screens) |
+| `app/src/github/` | Update check for the GitHub build |
+| `app/src/play/` | No-op updater for the Play build |
+| `app/src/demo/` | Screenshot demo build |
+| `app/src/test/` | Unit tests |
+| `docs/` | Demo build notes and README images |
+
+### Credits
 
 Made by PSYberition. Indexium uses these open-source libraries:
 
 - AndroidX Jetpack Compose (UI, Foundation, Material 3), Apache License 2.0
-- AndroidX Core KTX, Activity, Lifecycle, Apache License 2.0
+- AndroidX Core KTX, Activity, Lifecycle, Palette, Apache License 2.0
 - Kotlin and kotlinx.coroutines, Apache License 2.0
 - Material Symbols icons (search, menu, back), Apache License 2.0
 
-## License
+### License
 
 Indexium Launcher is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
