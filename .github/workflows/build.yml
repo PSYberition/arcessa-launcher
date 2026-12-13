@@ -41,10 +41,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew test${{ matrix.flavor }}DebugUnitTest
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew test${{ matrix.flavor }}DebugUnitTest || { echo "Retrying"; sleep 20; ./gradlew test${{ matrix.flavor }}DebugUnitTest; }
 
       - name: Lint
-        run: ./gradlew lint${{ matrix.flavor }}Release
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew lint${{ matrix.flavor }}Release || { echo "Retrying"; sleep 20; ./gradlew lint${{ matrix.flavor }}Release; }
 
       # A fresh runner has no debug keystore, and the github and play builds fall back to debug signing
       # when no release keystore is configured. Create the standard one (this is not a secret).
@@ -56,7 +60,9 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Release build
-        run: ./gradlew assemble${{ matrix.flavor }}Release
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew assemble${{ matrix.flavor }}Release || { echo "Retrying"; sleep 20; ./gradlew assemble${{ matrix.flavor }}Release; }
 
       - name: Upload reports
         if: failure()
