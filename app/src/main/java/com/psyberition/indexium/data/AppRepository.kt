@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -277,11 +278,11 @@ class AppRepository(
 
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) = reload()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = reloadAfterInstall()
         override fun onPackageChanged(packageName: String, user: UserHandle) = reload()
         override fun onPackagesAvailable(
             packageNames: Array<out String>, user: UserHandle, replacing: Boolean,
-        ) = reload()
+        ) = if (replacing) reload() else reloadAfterInstall()
         override fun onPackagesUnavailable(
             packageNames: Array<out String>, user: UserHandle, replacing: Boolean,
         ) = reload()
@@ -433,6 +434,24 @@ class AppRepository(
         if (!started) return
         started = false
         launcherApps.unregisterCallback(callback)
+    }
+
+    private var recheckJob: Job? = null
+
+    /**
+     * A package was just installed. The launcher activity is not always listed yet when the callback
+     * arrives, so the list is reloaded now and again a moment later, which also catches the new app
+     * for "Add new apps to history" without waiting for the next reload.
+     */
+    private fun reloadAfterInstall() {
+        reload()
+        recheckJob?.cancel()
+        recheckJob = scope.launch {
+            for (delayMs in INSTALL_RECHECK_DELAYS_MS) {
+                delay(delayMs)
+                reload()
+            }
+        }
     }
 
     fun reload() {
@@ -689,6 +708,9 @@ class AppRepository(
         const val PREF_SURFACE_STYLE = "surface_style"
         const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
         const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
+
+        /** Extra reloads after an install, in case the new app is listed a little late. */
+        val INSTALL_RECHECK_DELAYS_MS = listOf(1500L, 4000L)
         const val PREF_DEFAULT_SEARCH = "default_search"
         const val PREF_ENABLED_SEARCH_APPS = "search_apps_enabled"
         const val PREF_SEARCH_MUSIC_MIGRATION_073 = "search_music_migration_073"
