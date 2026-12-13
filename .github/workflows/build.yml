@@ -32,7 +32,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # The runner image ships the Android SDK; accept its licenses so Gradle can download any missing
+      # platform or build-tools package (compileSdk 37.1).
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       # Also verifies the Gradle wrapper jar against Gradle's published checksums.
       - uses: gradle/actions/setup-gradle@v4
