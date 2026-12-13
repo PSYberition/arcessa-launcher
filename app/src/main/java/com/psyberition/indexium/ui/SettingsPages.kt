@@ -145,6 +145,35 @@ private const val SPONSORS_URL = "https://github.com/sponsors/PSYberition"
 
 private const val PRIVACY_POLICY_URL = "https://github.com/PSYberition/indexium-launcher/blob/main/PRIVACY.md"
 
+private const val SOURCE_URL = "https://github.com/PSYberition/indexium-launcher"
+
+private const val LICENSE_URL = "https://github.com/PSYberition/indexium-launcher/blob/main/LICENSE"
+
+/** A Credits row that opens [url] in the browser, with the open-in-new icon. */
+@Composable
+private fun LinkRow(title: String, subtitle: String, url: String) {
+    val context = LocalContext.current
+    Row2(
+        title,
+        subtitle,
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        },
+        trailing = {
+            Image(
+                painter = painterResource(R.drawable.ic_open_in_new),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier.size(20.dp),
+            )
+        },
+    )
+}
+
 private val Libraries = listOf(
     "AndroidX Jetpack Compose (UI, Foundation, Material 3)" to "Apache License 2.0",
     "AndroidX Core KTX, Activity, Lifecycle" to "Apache License 2.0",
@@ -154,59 +183,25 @@ private val Libraries = listOf(
 
 @Composable
 fun CreditsPage(app: AppInfo, onBack: () -> Unit) {
-    val context = LocalContext.current
     PageScaffold(title = "Credits & Info", onBack = onBack) {
         item {
             NavyCard {
                 Row2(app.name, "Version ${app.versionName} (build ${app.versionCode})")
                 Row2("Package", app.packageName)
                 Row2("Made by PSYberition")
+                Row2("© 2026 PSYberition")
             }
         }
         if (Distribution.SHOW_DONATE_LINK) item {
-            NavyCard {
-                Row2(
-                    "Support / Donate",
-                    "github.com/sponsors/PSYberition",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(SPONSORS_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    },
-                    trailing = {
-                        Image(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(Color.White),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                )
-            }
+            NavyCard { LinkRow("Support / Donate", "github.com/sponsors/PSYberition", SPONSORS_URL) }
+        }
+        item {
+            NavyCard { LinkRow("Privacy policy", "Everything stays on your device", PRIVACY_POLICY_URL) }
         }
         item {
             NavyCard {
-                Row2(
-                    "Privacy policy",
-                    "Everything stays on your device",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    },
-                    trailing = {
-                        Image(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(Color.White),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                )
+                LinkRow("Source code", "github.com/PSYberition/indexium-launcher", SOURCE_URL)
+                LinkRow("License", "GNU General Public License v3.0", LICENSE_URL)
             }
         }
         item {

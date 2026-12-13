@@ -13,6 +13,10 @@
     <!-- Direct calling from the contact card's call button (ACTION_CALL); asked for on first use. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
 
+    <!-- CALL_PHONE would otherwise mark the app as requiring telephony hardware, hiding it from Wi-Fi-only
+         tablets and Chromebooks on Google Play. The call button just falls back to the dialer there. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- Lets the launcher see MAIN/LAUNCHER activities on Android 11+ even before
          it is chosen as the default home app. -->
     <queries>
@@ -76,6 +80,8 @@
 
     <application
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"

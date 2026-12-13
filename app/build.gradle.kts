@@ -117,9 +117,10 @@ android {
         compose = true
     }
 
-    // No Google "dependency info" block in APKs: F-Droid rejects it, and it keeps APK builds reproducible.
+    // No Google "dependency info" block in APKs or bundles: F-Droid rejects it, and it keeps APK builds reproducible.
     dependenciesInfo {
         includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
