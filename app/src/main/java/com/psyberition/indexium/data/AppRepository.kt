@@ -426,6 +426,7 @@ class AppRepository(
                     }
             }
             .sortedAlphabetically()
+            .let { DemoMode.curateApps(it, appContext.packageManager) }
 
     /** Replaces the tags of [entry] with [tags] (cleaned; an empty list removes them). */
     fun setAppTags(entry: AppEntry, tagList: List<String>) {

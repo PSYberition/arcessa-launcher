@@ -20,6 +20,7 @@ import com.psyberition.indexium.data.ShortcutFolding
 import kotlinx.coroutines.withContext
 import com.psyberition.indexium.data.ContactAddresses
 import com.psyberition.indexium.data.ContactDetails
+import com.psyberition.indexium.data.DemoMode
 import com.psyberition.indexium.data.ContactEntry
 import com.psyberition.indexium.data.Favorites
 import com.psyberition.indexium.data.FavoritesStore
@@ -263,17 +264,20 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun refreshSources() {
         search.refresh()
         viewModelScope.launch(Dispatchers.IO) {
-            val apps = SearchAppLauncher.installedApps(getApplication())
+            val apps = DemoMode.filterSearchApps(SearchAppLauncher.installedApps(getApplication()))
             // First setup: enable only the default roles (an empty scan waits for the next one).
             if (apps.isNotEmpty()) {
                 val context = getApplication<Application>()
                 val packages = apps.map { it.packageName }
                 if (repository.enabledSearchApps.value == null) {
                     repository.initEnabledSearchApps(
-                        SearchApps.defaultEnabled(
+                        DemoMode.initialSearchPackages(
                             packages,
-                            SearchAppLauncher.defaultBrowserPackage(context),
-                            SearchAppLauncher.defaultMusicPackage(context, packages),
+                            SearchApps.defaultEnabled(
+                                packages,
+                                SearchAppLauncher.defaultBrowserPackage(context),
+                                SearchAppLauncher.defaultMusicPackage(context, packages),
+                            ),
                         ),
                     )
                 } else if (!repository.searchMusicMigrationDone) {
