@@ -46,6 +46,15 @@ jobs:
       - name: Lint
         run: ./gradlew lint${{ matrix.flavor }}Release
 
+      # A fresh runner has no debug keystore, and the github and play builds fall back to debug signing
+      # when no release keystore is configured. Create the standard one (this is not a secret).
+      - name: Create debug keystore
+        run: |
+          mkdir -p "$HOME/.config/.android"
+          keytool -genkeypair -keystore "$HOME/.config/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Release build
         run: ./gradlew assemble${{ matrix.flavor }}Release
 
