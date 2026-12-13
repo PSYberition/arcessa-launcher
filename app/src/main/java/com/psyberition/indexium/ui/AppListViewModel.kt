@@ -37,6 +37,7 @@ import com.psyberition.indexium.data.SearchRepository
 import com.psyberition.indexium.data.ShortcutEntry
 import com.psyberition.indexium.data.TagBook
 import com.psyberition.indexium.data.TutorialStore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import com.psyberition.indexium.data.SEARCH_APP_ICON_PREFIX
 import com.psyberition.indexium.data.SearchApp
@@ -228,6 +229,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val historyFit: StateFlow<Int?> = _historyFit.asStateFlow()
     fun reportHistoryFit(fit: Int) { _historyFit.value = fit }
 
+    val addNewAppsToHistory: StateFlow<Boolean> = repository.addNewAppsToHistory
+    fun setAddNewAppsToHistory(on: Boolean) = repository.setAddNewAppsToHistory(on)
+
     val excludeFavorites: StateFlow<Boolean> = repository.excludeFavorites
     fun setExcludeFavorites(on: Boolean) = repository.setExcludeFavorites(on)
 
@@ -308,6 +312,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        // "Add new apps to history": put each newly installed app at the front of the history, through
+        // the same rules as a launch, so hidden and excluded apps stay out.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.newInstalls.collect { fresh -> fresh.forEach { recordLaunch(it.linkKey) } }
+        }
         tutorials.settleBasics()
         historyStore.start()
         repository.start()

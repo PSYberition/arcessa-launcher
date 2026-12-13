@@ -94,6 +94,7 @@ object SettingId {
     const val ExcludeFavorites = "exclude_favorites"
     const val HistoryMax = "history_max"
     const val HistoryExcluded = "history_excluded"
+    const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
@@ -146,6 +147,7 @@ fun buildSettingEntries(
     hiddenAppsSummary: String = "None",
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
+    addNewAppsToHistory: Boolean = true,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -223,6 +225,12 @@ fun buildSettingEntries(
         description = "These apps never return to history. Hiding an app also drops its history, and unhiding leaves this on if you set it",
         keywords = "history exclude hide recent recents forget keep out",
         iconRes = R.drawable.ic_history,
+    ),
+    SettingEntry(
+        SettingId.AddNewApps, "Add new apps to history", SettingKind.Toggle,
+        description = "When you install an app, it is put at the front of your history so you can open it right away. Updating or reinstalling an app that is already installed does not count. Hidden apps and apps excluded from history are never added",
+        keywords = "history new apps installed install recent recents add",
+        checked = addNewAppsToHistory,
     ),
     SettingEntry("header_history", "History", SettingKind.Header),
     SettingEntry(
