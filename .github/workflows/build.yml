@@ -1,0 +1,75 @@
+name: Build
+
+# Unit tests, lint and a release build for each distribution flavor. No signing secrets are used:
+# without a keystore the github and play builds fall back to debug signing, and the fdroid build is
+# unsigned, which is fine for CI. Releases are cut with release.sh, not from here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.flavor }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [Github, Play, Fdroid]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # The runner image ships the Android SDK; accept its licenses so Gradle can download any missing
+      # platform or build-tools package (compileSdk 37.1).
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      # Also verifies the Gradle wrapper jar against Gradle's published checksums.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew test${{ matrix.flavor }}DebugUnitTest || { echo "Retrying"; sleep 20; ./gradlew test${{ matrix.flavor }}DebugUnitTest; }
+
+      - name: Lint
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew lint${{ matrix.flavor }}Release || { echo "Retrying"; sleep 20; ./gradlew lint${{ matrix.flavor }}Release; }
+
+      # A fresh runner has no debug keystore, and the github and play builds fall back to debug signing
+      # when no release keystore is configured. Create the standard one (this is not a secret).
+      - name: Create debug keystore
+        run: |
+          mkdir -p "$HOME/.config/.android"
+          keytool -genkeypair -keystore "$HOME/.config/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Release build
+        run: |
+          # Retry once: a plugin download can fail now and then.
+          ./gradlew assemble${{ matrix.flavor }}Release || { echo "Retrying"; sleep 20; ./gradlew assemble${{ matrix.flavor }}Release; }
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.flavor }}
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
