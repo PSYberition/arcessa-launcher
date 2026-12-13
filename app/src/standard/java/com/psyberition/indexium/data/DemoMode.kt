@@ -3,6 +3,8 @@ package com.psyberition.indexium.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Pass-through for the github and play builds. The demo flavor replaces this file, so none of the
@@ -30,4 +32,12 @@ object DemoMode {
 
     @Suppress("UNUSED_PARAMETER")
     fun initialSearchPackages(available: Collection<String>, suggested: Set<String>): Set<String> = suggested
+
+    @Suppress("UNUSED_PARAMETER")
+    fun installHistorySeed(
+        scope: CoroutineScope,
+        apps: StateFlow<List<AppEntry>>,
+        contacts: StateFlow<List<ContactEntry>>,
+        history: HistoryStore,
+    ) = Unit
 }

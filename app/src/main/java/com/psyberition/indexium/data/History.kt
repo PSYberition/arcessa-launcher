@@ -93,6 +93,16 @@ object History {
     fun resolveExcludeFavorites(excludeSaved: Boolean?, legacyShowSaved: Boolean?): Boolean =
         excludeSaved ?: legacyShowSaved?.let { !it } ?: true
 
+    /**
+     * History after the saved list has been read. [current] is anything recorded before the read
+     * finished (it stays in front). [seed] is used only when both sides are empty, so a demo build
+     * can show a first-run history and a real build (empty seed) keeps the old merge.
+     */
+    fun mergeLoaded(current: List<String>, saved: List<String>, seed: List<String> = emptyList()): List<String> {
+        val extra = if (current.isEmpty() && saved.isEmpty()) seed else emptyList()
+        return (current + extra + saved).distinct().take(MAX_ENTRIES)
+    }
+
     fun encode(history: List<String>): String = history.joinToString("\n")
 
     fun decode(text: String?, max: Int = MAX_ENTRIES): List<String> =
@@ -118,8 +128,14 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
             synchronized(loadLock) {
                 // A launch recorded before the load finished stays in front; a reset meanwhile wins.
                 if (!clearedBeforeLoad) {
-                    _entries.update { current -> (current + saved).distinct().take(History.MAX_ENTRIES) }
+                    val seed = pendingSeed.orEmpty()
+                    val before = _entries.value
+                    _entries.update { current -> History.mergeLoaded(current, saved, seed) }
+                    if (seed.isNotEmpty() && saved.isEmpty() && before.isEmpty() && _entries.value.isNotEmpty()) {
+                        prefs.edit().putString(PREF_HISTORY, History.encode(_entries.value)).apply()
+                    }
                 }
+                pendingSeed = null
                 loadedFromDisk = true
             }
             _loaded.value = true
@@ -129,6 +145,25 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
     private val loadLock = Any()
     private var loadedFromDisk = false
     private var clearedBeforeLoad = false
+    private var pendingSeed: List<String>? = null
+
+    /**
+     * Fills an empty history once. A saved history, a launch that already happened, or a clear
+     * before the load finished all win. Used by the demo flavor; other builds never call it.
+     */
+    fun seedIfEmpty(keys: List<String>) {
+        if (keys.isEmpty()) return
+        synchronized(loadLock) {
+            if (clearedBeforeLoad || _entries.value.isNotEmpty() || prefs.contains(PREF_HISTORY)) return
+            val distinct = keys.distinct().take(History.MAX_ENTRIES)
+            if (!loadedFromDisk) {
+                pendingSeed = distinct
+                return
+            }
+            _entries.value = distinct
+            prefs.edit().putString(PREF_HISTORY, History.encode(distinct)).apply()
+        }
+    }
 
     /** Empties the history, also when the saved one hasn't been read yet. */
     fun clear() {

@@ -298,6 +298,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         historyStore.start()
         repository.start()
         search.start()
+        DemoMode.installHistorySeed(viewModelScope, repository.apps, search.contacts, historyStore)
     }
 
     // ---- Launching ----

@@ -37,29 +37,35 @@ Output: `app/build/outputs/apk/demo/debug/app-demo-debug.apk`
   `com.psyberition.indexium.demo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. Neither id is shared
   with the real app.
 - **Apps** still use the icons of what is installed, including an icon pack chosen in Settings
-  (Pix Expressive shows up in the icon-pack list). The drawer, history and search only show one
-  standard app per slot when it is installed: Phone, Messages, Camera, Photos, Chrome, Gmail, Maps,
-  YouTube, Calendar, Clock, Settings, Play Store, Spotify, Calculator, Files, Contacts, Drive, Keep.
-  Each slot falls back to the usual AOSP or Samsung package. Other packages, the real Indexium, and
-  work-profile copies are hidden.
-- **Search targets** are that same allowlist. On a fresh demo install every curated app that can
-  take a query is enabled, so the search bar does not fill up with other browsers.
+  (Pix Expressive shows up in the icon-pack list). The allowlist and denylist live in
+  `app/src/demo/java/com/psyberition/indexium/data/DemoApps.kt`. The allowlist is a broad set of
+  mainstream packages (Google and Pixel apps, Samsung and AOSP equivalents, and popular social,
+  media, shopping, travel, and productivity apps). Every installed one is shown, one icon per
+  package. If fewer than 36 are installed, other launchable apps fill the drawer up to 36.
+  Always hidden: banking, brokerage, crypto, password managers, Indexium itself (release, debug,
+  or demo), work-profile copies, dev and test packages, and anything whose package or label
+  contains psy, berition, vibliminal, or demiarch. On a 1344×2992 phone one drawer screen is
+  about 20 apps, so 36 is about 1.8 screens.
+- **Search targets** are allowlisted apps only (fallback fillers are not added to the search bar).
+  Which of those start enabled is the same default as a normal install.
 - **Shortcuts** are not read. Their labels are private chats. The setting can still be toggled; it
   never loads any.
-- **History, favorites, tags, renames and links** start empty because this application id has its
-  own data. History only resolves apps and contacts that are still in that curated set. Backup is
-  off, and autofill is off, so a screenshot session does not restore or suggest old data.
+- **History** is seeded once, when this install has none. Most recent first, which the home page
+  draws with the newest card at the bottom: Messages, Marisol Quinn Ellery, Chrome, Spotify, Maps,
+  Theo Marsh, Camera, YouTube, Calendar, Photos, Phone, Gmail, Instagram, Settings. A missing app
+  is skipped. The launcher does not store a time on a history row, so that order is the recency.
+  Searches are not history cards. Favorites, tags, renames, and links still start empty. Backup
+  is off, and autofill is off. Nothing here is written into the real Indexium install.
 - **Tutorials** start dismissed. Settings > Replay tutorial still opens the basics tour, and every
   step still has Skip.
 - **Updates** are the no-op used by the play flavor, so no update card appears.
 - **Wallpaper** is still the system wallpaper. The demo build does not set one: that would change
   the wallpaper for every launcher on the phone. Set a non-personal wallpaper before shooting.
-- The **status bar** is the system's. Use the commands below; the app cannot clear it.
+## Optional: status bar
 
-## Clean status bar
-
-Android's system UI demo mode. These commands affect the whole device until you exit. On a
-production build the broadcasts are ignored until demo mode is allowed.
+The status bar is the system's, and screenshots are usually cleaned up in post. These commands
+are here if you want a clean bar on the device instead. They affect the whole phone until you
+exit, and a production build ignores them until demo mode is allowed.
 
 ```
 adb shell settings put global sysui_demo_allowed 1

@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Process
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Screenshot build. Contacts are [DemoContacts], the drawer is [DemoApps], and launcher shortcuts
@@ -31,19 +36,19 @@ object DemoMode {
     }
 
     /**
-     * One launcher activity per allowlisted package, from this user only (no work-profile copy).
-     * Prefers the activity [PackageManager.getLaunchIntentForPackage] would open.
+     * This user only (no work-profile copy). Every installed allowlisted app that is not denied,
+     * and if that is under [DemoApps.MIN_DRAWER_APPS], other installed apps that are not denied.
+     * One activity per package, preferring the launch intent.
      */
     fun curateApps(apps: List<AppEntry>, packageManager: PackageManager): List<AppEntry> {
         val mine = Process.myUserHandle()
-        val byPackage = HashMap<String, MutableList<AppEntry>>()
-        for (app in apps) {
-            val pkg = app.componentName.packageName
-            if (app.user != mine || pkg !in DemoApps.allowedPackages) continue
-            byPackage.getOrPut(pkg) { ArrayList() }.add(app)
-        }
-        return DemoApps.pickPackages(byPackage.keys).mapNotNull { pkg ->
-            val group = byPackage[pkg].orEmpty()
+        val primary = apps.filter { it.user == mine }
+        val listed = primary
+            .groupBy { it.componentName.packageName }
+            .map { (pkg, group) -> DemoApps.Listed(pkg, group.first().label) }
+        val chosen = DemoApps.choose(listed).toSet()
+        return chosen.mapNotNull { pkg ->
+            val group = primary.filter { it.componentName.packageName == pkg }
             val preferred = runCatching {
                 packageManager.getLaunchIntentForPackage(pkg)?.component?.className
             }.getOrNull()
@@ -52,10 +57,31 @@ object DemoMode {
     }
 
     fun filterSearchApps(apps: List<SearchApp>): List<SearchApp> =
-        apps.filter { it.packageName in DemoApps.allowedPackages }
+        apps.filter { it.packageName in DemoApps.allowPackages && !DemoApps.isDenied(it.packageName, it.label) }
 
-    /** The search bar shows every curated app that can take a query, not only the role defaults. */
-    @Suppress("UNUSED_PARAMETER")
+    /** Same defaults as a normal install, limited to apps the drawer is allowed to show. */
     fun initialSearchPackages(available: Collection<String>, suggested: Set<String>): Set<String> =
-        available.toSet()
+        suggested.filter { it in available }.toSet()
+
+    /** Writes the fake history once apps and the fictional contacts are both loaded. */
+    fun installHistorySeed(
+        scope: CoroutineScope,
+        apps: StateFlow<List<AppEntry>>,
+        contacts: StateFlow<List<ContactEntry>>,
+        history: HistoryStore,
+    ) {
+        scope.launch {
+            val (readyApps, readyContacts) = combine(apps, contacts) { a, c -> a to c }
+                .first { (a, c) -> a.isNotEmpty() && c.isNotEmpty() }
+            val byPackage = readyApps.associateBy { it.componentName.packageName }
+            val byName = readyContacts.associateBy { it.name }
+            val keys = DemoHistory.plan(byPackage.keys, byName.keys).mapNotNull { item ->
+                when (item) {
+                    is DemoHistory.Item.App -> byPackage[item.packageName]?.linkKey
+                    is DemoHistory.Item.Contact -> byName[item.name]?.key
+                }
+            }
+            history.seedIfEmpty(keys)
+        }
+    }
 }
