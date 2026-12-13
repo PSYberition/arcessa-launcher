@@ -1,0 +1,49 @@
+Indexium is a minimal Android launcher built around search, with everything under your thumb.
+
+Your newest apps and contacts sit at the bottom of the screen, the app drawer starts at A right above the search bar, and the search bar is always within easy reach. Type a few letters and go: to an app, a person, or a search in your browser, YouTube, Maps or Spotify. No pages of icons to swipe through, and nothing you don't need.
+
+EVERYTHING STARTS AT THE BOTTOM
+- The home page is your history: the apps, contacts and shortcuts you opened recently, with the newest at the bottom, closest to your thumb.
+- The app drawer lists every app from A to Z, also starting at the bottom.
+- One round button beside the search bar opens the drawer. Hold it to open Settings.
+
+SEARCH THAT FINDS MORE THAN APPS
+- One search bar works on every page. It matches app names and your own tags, and, if you turn them on, your contacts and app shortcuts.
+- While you type, the favorites dock turns into a row of search apps, so one tap sends your query straight to your browser, YouTube, Maps, Spotify and more.
+- The magnifier opens the top result, or searches in your default search app when nothing matches.
+- Settings has its own search, so any option is a few letters away.
+
+YOUR PEOPLE, ONE TAP AWAY
+- Turn on Contacts in Settings and search for a name to open a small contact card.
+- The card shows every saved number with call and message buttons, email addresses, and postal addresses that open in your maps app.
+- Link an app, a shortcut or a custom link to a person, so everything about them lives in one place.
+- Contacts are off by default. Indexium asks for access only when you turn them on.
+
+MAKE IT LOOK LIKE YOURS
+- Use an icon pack, pick an icon shape, switch on large icons or colored cards.
+- Choose a surface style, including For you, which takes Material You colors from your wallpaper on Android 12 and newer.
+- Go single column, mirror the layout for left-handed use, or set a new wallpaper from Settings.
+
+TIDY BY CHOICE
+- Favorites dock: pin apps, contacts and shortcuts above the search bar.
+- Tags: give apps your own names to search by.
+- Hide app: hidden apps leave the drawer, search, history and the dock, and live in their own Hidden apps list.
+- Exclude from history: keep an app out of history for good, until you include it again.
+- Long-press an app to rename it, edit its tags, add it to favorites, hide it, open App info or uninstall it.
+- A short tutorial on first launch. Every card has a Skip button.
+
+YOUR DATA STAYS ON YOUR PHONE
+- Your history, favorites, tags and settings are stored only on your device.
+- No ads, no analytics, no tracking, and no accounts.
+- This version has no internet permission.
+- Factory reset in Settings erases everything Indexium has stored.
+
+PERMISSIONS, AND WHY
+- Contacts: to search contacts and show contact cards, only after you turn Contacts on.
+- Phone: to call straight from a contact card. If you decline, the dialer opens with the number filled in.
+- Uninstall apps: so Uninstall in an app's long-press menu can open Android's uninstall prompt.
+- Wallpaper: to set a wallpaper from Settings.
+
+Indexium needs to be set as your Home app to work as a launcher, and app shortcuts need it to be your default launcher. To go back to your old launcher, choose it again under Settings > Apps > Default apps > Home app.
+
+Indexium is free and open source software, licensed under GPL-3.0. Source code and changelog: https://github.com/PSYberition/indexium-launcher

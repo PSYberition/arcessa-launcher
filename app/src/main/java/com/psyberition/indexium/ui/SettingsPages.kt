@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.psyberition.indexium.R
 import com.psyberition.indexium.data.IconPackInfo
+import com.psyberition.indexium.update.Distribution
 
 // Settings palette: deep navy over the wallpaper.
 private val PageBackground = Color(0xFF060B1F).copy(alpha = 0.86f)
@@ -142,8 +143,7 @@ private fun Row2(
 
 private const val SPONSORS_URL = "https://github.com/sponsors/PSYberition"
 
-// Shows the Support / Donate row on the Credits page, linking to GitHub Sponsors.
-private const val SPONSORS_ENABLED = true
+private const val PRIVACY_POLICY_URL = "https://github.com/PSYberition/indexium-launcher/blob/main/PRIVACY.md"
 
 private val Libraries = listOf(
     "AndroidX Jetpack Compose (UI, Foundation, Material 3)" to "Apache License 2.0",
@@ -163,7 +163,7 @@ fun CreditsPage(app: AppInfo, onBack: () -> Unit) {
                 Row2("Made by PSYberition")
             }
         }
-        if (SPONSORS_ENABLED) item {
+        if (Distribution.SHOW_DONATE_LINK) item {
             NavyCard {
                 Row2(
                     "Support / Donate",
@@ -172,6 +172,29 @@ fun CreditsPage(app: AppInfo, onBack: () -> Unit) {
                         runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(SPONSORS_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    trailing = {
+                        Image(
+                            painter = painterResource(R.drawable.ic_open_in_new),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(Color.White),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                )
+            }
+        }
+        item {
+            NavyCard {
+                Row2(
+                    "Privacy policy",
+                    "Everything stays on your device",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }
                     },

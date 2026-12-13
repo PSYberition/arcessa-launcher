@@ -7,8 +7,8 @@ import com.psyberition.indexium.ui.SettingEntry
 
 /**
  * The only thing shared code knows about app updates. The GitHub flavor implements it with a real
- * updater (src/github); the Play flavor ships a no-op (src/play), so no updater code, permission or
- * UI exists in a Play build. Each flavor provides its own `Updaters` object that returns the instance.
+ * updater (src/github); the Play and F-Droid flavors ship a no-op (src/play, src/fdroid), so no updater code, permission or
+ * UI exists in a Play or F-Droid build. Each flavor provides its own `Updaters` object that returns the instance.
  */
 interface AppUpdater {
     /** Called whenever the launcher comes to the foreground; may start a throttled background check. */

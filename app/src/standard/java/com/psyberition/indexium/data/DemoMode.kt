@@ -7,7 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Pass-through for the github and play builds. The demo flavor replaces this file, so none of the
+ * Pass-through for the github, play and fdroid builds. The demo flavor replaces this file, so none of the
  * screenshot behaviour is compiled into a normal build. Every function here returns its input.
  */
 object DemoMode {

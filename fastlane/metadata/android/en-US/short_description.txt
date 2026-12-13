@@ -1,0 +1,1 @@
+A minimal launcher built around search, with everything under your thumb

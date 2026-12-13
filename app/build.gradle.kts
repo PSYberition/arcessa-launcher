@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId = "com.psyberition.indexium"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 33
         versionName = "1.1.0"
     }
@@ -40,14 +40,45 @@ android {
         }
     }
 
-    // The GitHub build checks GitHub Releases and links to the download; the Play build has no update code.
+    // Upload key for the Play bundle (Play App Signing re-signs what Play delivers). Same pattern as the
+    // sideload key: path and passwords come from local.properties (play.keystore=...) or the
+    // INDEXIUM_PLAY_KEYSTORE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD environment variables.
+    // Without a keystore the play build falls back to debug signing.
+    signingConfigs {
+        create("playUpload") {
+            val local = Properties().apply {
+                rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+            }
+            fun setting(key: String, env: String): String? =
+                local.getProperty(key) ?: System.getenv(env)
+            val path = setting("play.keystore", "INDEXIUM_PLAY_KEYSTORE")
+            if (path != null && file(path).exists()) {
+                storeFile = file(path)
+                storePassword = setting("play.storePassword", "INDEXIUM_PLAY_STORE_PASSWORD")
+                keyAlias = setting("play.keyAlias", "INDEXIUM_PLAY_KEY_ALIAS") ?: "indexium-play-upload"
+                keyPassword = setting("play.keyPassword", "INDEXIUM_PLAY_KEY_PASSWORD")
+            } else {
+                initWith(signingConfigs.getByName("debug"))
+            }
+        }
+    }
+
+    // The GitHub build checks GitHub Releases and links to the download; the Play and F-Droid builds have no update code.
     flavorDimensions += "distribution"
     productFlavors {
         create("github") {
             dimension = "distribution"
             signingConfig = signingConfigs.getByName("githubRelease")
         }
+        // Play build. No INTERNET permission, no update code. Signed with the Play upload key when
+        // one is configured (see playUpload above).
         create("play") {
+            dimension = "distribution"
+            signingConfig = signingConfigs.getByName("playUpload")
+        }
+        // F-Droid build: no update code, no INTERNET permission, no signingConfig (F-Droid signs it, or
+        // you sign the unsigned release APK yourself with apksigner for a reproducible-build reference).
+        create("fdroid") {
             dimension = "distribution"
         }
         // Screenshot build. Its own application id, so it installs beside the real launcher and
@@ -68,16 +99,27 @@ android {
         getByName("play") {
             kotlin.directories.add("src/standard/java")
         }
+        getByName("fdroid") {
+            kotlin.directories.add("src/standard/java")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Keep the git commit and repository URL out of the APK, so builds from different
+            // checkouts (yours, F-Droid's) come out byte for byte the same.
+            vcsInfo.include = false
         }
     }
 
     buildFeatures {
         compose = true
+    }
+
+    // No Google "dependency info" block in APKs: F-Droid rejects it, and it keeps APK builds reproducible.
+    dependenciesInfo {
+        includeInApk = false
     }
 
     compileOptions {
@@ -86,7 +128,7 @@ android {
     }
 }
 
-// Keep assembleRelease and the release script on github and play. The demo APK is debug-signed.
+// Keep assembleRelease and the release script on github, play and fdroid. The demo APK is debug-signed.
 androidComponents {
     beforeVariants { builder ->
         if (builder.name == "demoRelease") builder.enable = false

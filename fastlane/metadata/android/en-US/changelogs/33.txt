@@ -1,0 +1,5 @@
+Hide app and Exclude from history are now in an app's long-press menu.
+
+Hidden apps are left out of the app drawer, search and history, and live in their own Hidden apps list, which you can open from the bottom of the drawer or from Settings.
+
+Exclude from history keeps an app out of history for good, until you choose Include in history. Manage these apps in Settings > History > Excluded from history.
