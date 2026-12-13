@@ -18,6 +18,8 @@ class TutorialStore(context: Context) {
      * tour. A fresh install (or one after Factory reset) leaves it unseen.
      */
     fun settleBasics() {
+        // Demo builds mark the tours seen on a fresh start. Real builds do nothing here.
+        DemoMode.onFreshStart(prefs)
         if (prefs.contains(seenKey(BASICS))) return
         prefs.edit().putBoolean(seenKey(BASICS), hasExistingData(File(app.applicationInfo.dataDir))).apply()
     }

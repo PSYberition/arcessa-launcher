@@ -31,10 +31,10 @@ class SearchRepository(
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("indexium", Context.MODE_PRIVATE)
     private val launcherApps = appContext.getSystemService(LauncherApps::class.java)
-    private val contactsSource = ContactsSource(appContext)
+    private val contactsSource = DemoMode.contactsSource(appContext)
     private val shortcutsSource = ShortcutsSource(appContext)
 
-    private val _contactsEnabled = MutableStateFlow(prefs.getBoolean(PREF_CONTACTS, false))
+    private val _contactsEnabled = MutableStateFlow(prefs.getBoolean(PREF_CONTACTS, DemoMode.contactsOnByDefault))
     val contactsEnabled: StateFlow<Boolean> = _contactsEnabled.asStateFlow()
 
     private val _shortcutsEnabled = MutableStateFlow(prefs.getBoolean(PREF_SHORTCUTS, false))
@@ -76,7 +76,7 @@ class SearchRepository(
     fun start() {
         if (started) return
         started = true
-        launcherApps.registerCallback(shortcutCallback)
+        if (!DemoMode.blocksShortcuts) launcherApps.registerCallback(shortcutCallback)
         scope.launch { apps.collect { if (_shortcutsEnabled.value) reloadShortcuts(delayMs = 0) } }
         if (_contactsEnabled.value) watchContacts()
         refresh()
@@ -85,7 +85,7 @@ class SearchRepository(
     fun stop() {
         if (!started) return
         started = false
-        launcherApps.unregisterCallback(shortcutCallback)
+        if (!DemoMode.blocksShortcuts) launcherApps.unregisterCallback(shortcutCallback)
         appContext.contentResolver.unregisterContentObserver(contactsObserver)
     }
 
@@ -132,6 +132,7 @@ class SearchRepository(
 
     private fun watchContacts() {
         appContext.contentResolver.unregisterContentObserver(contactsObserver)
+        if (!DemoMode.readsDeviceContacts) return
         runCatching {
             appContext.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contactsObserver)
         }
@@ -153,7 +154,10 @@ class SearchRepository(
         shortcutsJob?.cancel()
         shortcutsJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
-            val loaded = withContext(Dispatchers.IO) { shortcutsSource.loadAll(apps.value) }
+            val loaded = withContext(Dispatchers.IO) {
+                // Demo builds never ask for shortcuts: their labels are private chats and actions.
+                if (DemoMode.blocksShortcuts) emptyList() else shortcutsSource.loadAll(apps.value)
+            }
             if (!_shortcutsEnabled.value) return@launch
             _shortcutsAccess.value = loaded != null
             lastShortcutLoad = System.currentTimeMillis()

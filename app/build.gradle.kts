@@ -50,6 +50,24 @@ android {
         create("play") {
             dimension = "distribution"
         }
+        // Screenshot build. Its own application id, so it installs beside the real launcher and
+        // does not share its settings. No signingConfig: debug uses the debug keystore. Release
+        // signing of the github flavor is unchanged, and this flavor has no release variant.
+        create("demo") {
+            dimension = "distribution"
+            applicationIdSuffix = ".demo"
+        }
+    }
+
+    // Pass-through demo hooks for the real flavors. Kotlin compiles kotlin.directories;
+    // the demo flavor has its own DemoMode and does not see this directory.
+    sourceSets {
+        getByName("github") {
+            kotlin.directories.add("src/standard/java")
+        }
+        getByName("play") {
+            kotlin.directories.add("src/standard/java")
+        }
     }
 
     buildTypes {
@@ -65,6 +83,13 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// Keep assembleRelease and the release script on github and play. The demo APK is debug-signed.
+androidComponents {
+    beforeVariants { builder ->
+        if (builder.name == "demoRelease") builder.enable = false
     }
 }
 

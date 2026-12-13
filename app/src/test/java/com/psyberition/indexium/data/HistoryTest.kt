@@ -11,6 +11,16 @@ class HistoryTest {
     private val mail = "app:com.mail/.Main#0"
     private val none = LinkState()
 
+    @Test fun loadKeepsAnEarlyLaunchInFrontOfTheSavedList() {
+        assertEquals(listOf("a", "b"), History.mergeLoaded(listOf("a"), listOf("b")))
+    }
+
+    @Test fun emptyHistoryCanTakeASeedAndASavedHistoryWins() {
+        assertEquals(listOf("seed"), History.mergeLoaded(emptyList(), emptyList(), listOf("seed")))
+        assertEquals(listOf("saved"), History.mergeLoaded(emptyList(), listOf("saved"), listOf("seed")))
+        assertEquals(listOf("now"), History.mergeLoaded(listOf("now"), emptyList(), listOf("seed")))
+    }
+
     @Test fun recordPutsNewestFirst() {
         val h = History.record(History.record(emptyList(), discord, none), mail, none)
         assertEquals(listOf(mail, discord), h)

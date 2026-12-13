@@ -70,16 +70,19 @@ fun mergeContactDetails(parts: Iterable<ContactDetails>): ContactDetails {
     return ContactDetails(phones, emails, addresses)
 }
 
-/** Reads the address book. Every function blocks, so call them off the main thread. */
-class ContactsSource(private val context: Context) {
+/**
+ * Reads the address book. Every function blocks, so call them off the main thread.
+ * The demo flavor subclasses this and overrides every read; those overrides must not call super.
+ */
+open class ContactsSource(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
-    fun hasPermission(): Boolean =
+    open fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
 
     /** All visible contacts with a name, sorted alphabetically. */
-    fun loadAll(): List<ContactEntry> {
+    open fun loadAll(): List<ContactEntry> {
         if (!hasPermission()) return emptyList()
         val projection = arrayOf(
             ContactsContract.Contacts._ID,
@@ -105,7 +108,7 @@ class ContactsSource(private val context: Context) {
     }
 
     /** Phone numbers, emails and postal addresses of one contact. */
-    fun details(contact: ContactEntry): ContactDetails {
+    open fun details(contact: ContactEntry): ContactDetails {
         if (!hasPermission()) return ContactDetails(emptyList(), emptyList())
         val phones = ArrayList<ContactPhone>()
         val emails = ArrayList<String>()
@@ -191,14 +194,14 @@ class ContactsSource(private val context: Context) {
      * The contact's picture as a square bitmap of [sizePx] (circle cropping is left to the UI),
      * or an initial on a colour when the contact has none.
      */
-    fun avatar(contact: ContactEntry, sizePx: Int, highRes: Boolean = false): Bitmap {
+    open fun avatar(contact: ContactEntry, sizePx: Int, highRes: Boolean = false): Bitmap {
         val photo = photo(contact, highRes)
         if (photo != null) return circleCrop(photo, sizePx)
         return initialAvatar(contact.name, sizePx)
     }
 
     /** The contact's own photo, or null when it has none (the avatar then shows an initial). */
-    fun photo(contact: ContactEntry, highRes: Boolean = false): Bitmap? = runCatching {
+    open fun photo(contact: ContactEntry, highRes: Boolean = false): Bitmap? = runCatching {
         ContactsContract.Contacts.openContactPhotoInputStream(resolver, contact.lookupUri, highRes)?.use {
             BitmapFactory.decodeStream(it)
         }
