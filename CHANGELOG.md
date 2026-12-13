@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+- **Settings your device can't support** are now shown faded and can't be switched. Open one and the
+  info panel says **Disabled for your device**, followed by the reason. This applies to **Force
+  portrait** on Android 16 and newer tablets and unfolded foldables, which no longer let apps lock
+  the screen orientation, and to the **For you** style on Android 11 and older.
+- A **Privacy policy** link on the Credits page.
+- Updated for Android 16.
+
 ## 1.1.0
 
 - **Hide app** is now in an app's long-press menu. Hidden apps are left out of the app drawer, search

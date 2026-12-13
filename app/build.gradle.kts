@@ -14,8 +14,8 @@ android {
         applicationId = "com.psyberition.indexium"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.1.0"
+        versionCode = 34
+        versionName = "1.1.1"
     }
 
     // Release signing for the GitHub build. The keystore lives outside the repo; its path comes from
