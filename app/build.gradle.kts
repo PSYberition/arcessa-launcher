@@ -14,8 +14,8 @@ android {
         applicationId = "com.psyberition.arcessa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.3.1"
+        versionCode = 39
+        versionName = "1.3.2"
     }
 
     // Release signing for the GitHub build (and, through release.sh, the F-Droid build). The Arcessa release
@@ -116,6 +116,11 @@ android {
             // Keep the git commit and repository URL out of the APK, so builds from different
             // checkouts (yours, F-Droid's) come out byte for byte the same.
             vcsInfo.include = false
+            // Include native debug symbols in the Play bundle, so Play Console can symbolicate native
+            // crashes and stops warning that the bundle has native code without debug symbols.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
         }
     }
 

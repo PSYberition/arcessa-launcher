@@ -1,0 +1,3 @@
+- New app icon: the summoning circle.
+- The Linked section of the contact card lines up on your handedness side, and contact rows mirror in Left-handed mode.
+- Choose which photo Arcessa shows for a contact made of several linked contacts with different photos.

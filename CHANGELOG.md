@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2
+
+- New app icon: the summoning circle.
+- The **Linked** section of the contact card now lines up on your handedness side, and the contact's
+  number, email and address rows mirror in **Left-handed** mode.
+- **Contact picture**: when a contact is made of several linked contacts (for example Google and
+  WhatsApp) with different photos, tap its picture on the contact card to choose which photo Arcessa
+  shows. The choice stays in Arcessa; your contacts aren't changed.
+
 ## 1.3.1
 
 - Arcessa is now signed with a new release key. If you installed Arcessa 1.3.0, uninstall it and install
