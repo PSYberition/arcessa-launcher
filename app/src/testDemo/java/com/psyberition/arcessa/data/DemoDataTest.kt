@@ -32,6 +32,20 @@ class DemoDataTest {
         assertTrue(people.count { it.addresses.isNotEmpty() } >= 2)
     }
 
+    @Test fun oneDemoContactHasTwoDifferentPhotosForThePicker() {
+        val withChoice = DemoContacts.people.filter { ContactPhotos.hasChoice(DemoContacts.photoOptions(it.id)) }
+        assertEquals(listOf("Priya Raman"), withChoice.map { it.name })
+        // The README's contact card (Marisol) must not grow a picker button.
+        val marisol = DemoContacts.people.first { it.name == "Marisol Quinn Ellery" }
+        assertTrue(DemoContacts.photoOptions(marisol.id).isEmpty())
+        val priya = withChoice.single()
+        val options = DemoContacts.photoOptions(priya.id)
+        assertEquals(options.size, options.map { it.source.rawContactId }.distinct().size)
+        // A saved pick finds its photo again, and the demo source never reads the real address book.
+        val pick = options.last().source
+        assertEquals(options.last(), ContactPhotos.resolve(pick, options))
+    }
+
     @Test fun drawerKeepsMainstreamAppsAndDropsSensitiveOnes() {
         assertTrue(DemoApps.allowPackages.size > 100)
         assertTrue("com.whatsapp" in DemoApps.allowPackages)

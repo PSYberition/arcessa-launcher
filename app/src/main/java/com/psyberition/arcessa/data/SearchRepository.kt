@@ -53,6 +53,10 @@ class SearchRepository(
     private val _links = MutableStateFlow(loadLinks())
     val links: StateFlow<LinkState> = _links.asStateFlow()
 
+    /** The photo the user picked for contacts that have several (see [PhotoPicks]). Kept in the app only. */
+    private val _photoPicks = MutableStateFlow(PhotoPicks.decode(prefs.getString(PREF_PHOTO_PICKS, null)))
+    val photoPicks: StateFlow<PhotoPicks> = _photoPicks.asStateFlow()
+
     private var contactsJob: Job? = null
     private var shortcutsJob: Job? = null
     private var started = false
@@ -174,14 +178,34 @@ class SearchRepository(
     suspend fun contactDetails(contact: ContactEntry): ContactDetails =
         withContext(Dispatchers.IO) { contactsSource.details(contact) }
 
-    /** A large avatar for the contact card. */
+    /** A large avatar for the contact card: the picked photo, if there is one, else the default. */
     suspend fun contactBigAvatar(contact: ContactEntry): android.graphics.Bitmap =
-        withContext(Dispatchers.IO) { contactsSource.avatar(contact, 384, highRes = true) }
+        withContext(Dispatchers.IO) {
+            _photoPicks.value.picks[contact.key]?.let { contactsSource.avatarOf(contact, it, 384, highRes = true) }
+                ?: contactsSource.avatar(contact, 384, highRes = true)
+        }
 
-    fun contactAvatar(contact: ContactEntry, sizePx: Int) = contactsSource.avatar(contact, sizePx)
+    /** The avatar every list, history, dock and card shows: the picked photo, if there is one, else the default. */
+    fun contactAvatar(contact: ContactEntry, sizePx: Int) =
+        _photoPicks.value.picks[contact.key]?.let { contactsSource.avatarOf(contact, it, sizePx) }
+            ?: contactsSource.avatar(contact, sizePx)
 
-    /** The contact's own photo, or null when it has none. */
-    fun contactPhoto(contact: ContactEntry): android.graphics.Bitmap? = contactsSource.photo(contact)
+    /** The contact's shown photo (the picked one, else its own), or null when it has none. */
+    fun contactPhoto(contact: ContactEntry): android.graphics.Bitmap? =
+        _photoPicks.value.picks[contact.key]?.let { contactsSource.photoOf(contact, it) }
+            ?: contactsSource.photo(contact)
+
+    /** The avatar Android picks for the contact, whatever the user picked (the picker's Default row). */
+    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int): android.graphics.Bitmap =
+        withContext(Dispatchers.IO) { contactsSource.avatar(contact, sizePx) }
+
+    /** One raw contact's photo as an avatar, for the picker. */
+    suspend fun contactSourceAvatar(contact: ContactEntry, source: PhotoSource, sizePx: Int): android.graphics.Bitmap =
+        withContext(Dispatchers.IO) { contactsSource.avatarOf(contact, source, sizePx) }
+
+    /** All the photos the contact has, one per raw contact. See [ContactPhotos.distinct]. */
+    suspend fun contactPhotoOptions(contact: ContactEntry): List<ContactPhotoOption> =
+        withContext(Dispatchers.IO) { contactsSource.photoOptions(contact) }
 
     fun shortcutIcon(entry: ShortcutEntry) = shortcutsSource.icon(entry)
 
@@ -192,7 +216,17 @@ class SearchRepository(
     fun link(primary: String, child: String) = updateLinks { it.link(primary, child) }
     fun unlink(child: String) = updateLinks { it.unlink(child) }
     fun unlinkAll(primary: String) = updateLinks { it.unlinkAll(primary) }
-    fun setPhotoChoice(primary: String, child: String?) = updateLinks { it.withPhotoChoice(primary, child) }
+
+    /** Applies a choice in the contact card's picture dialog: a photo, a linked icon, or Default. */
+    fun choosePicture(contactKey: String, choice: PictureChoice) {
+        val (links, picks) = ContactPhotos.choose(_links.value, _photoPicks.value, contactKey, choice)
+        if (picks != _photoPicks.value) {
+            // The pick is in place before the caller refreshes the icon, so the refresh reads the new photo.
+            _photoPicks.value = picks
+            prefs.edit().putString(PREF_PHOTO_PICKS, picks.encode()).apply()
+        }
+        updateLinks { links }
+    }
 
     /**
      * Links calling and messaging shortcuts, and Contacts app shortcuts, to the contact they are named after (see [ShortcutFolding]).
@@ -233,6 +267,7 @@ class SearchRepository(
         const val PREF_CONTACTS = "search_contacts"
         const val PREF_SHORTCUTS = "search_shortcuts"
         const val PREF_LINKS = "links_json"
+        const val PREF_PHOTO_PICKS = "contact_photo_picks"
         const val SHORTCUT_REFRESH_MS = 30_000L
 
         fun encode(state: LinkState): String {

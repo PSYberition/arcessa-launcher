@@ -32,6 +32,9 @@ import com.psyberition.arcessa.data.IconShape
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.ItemKeys
 import com.psyberition.arcessa.data.LinkState
+import com.psyberition.arcessa.data.PhotoPicks
+import com.psyberition.arcessa.data.PhotoSource
+import com.psyberition.arcessa.data.PictureChoice
 import com.psyberition.arcessa.data.RenderedIcon
 import com.psyberition.arcessa.data.SearchRepository
 import com.psyberition.arcessa.data.ShortcutEntry
@@ -641,12 +644,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun contactBigAvatar(contact: ContactEntry) = search.contactBigAvatar(contact)
 
+    /** The photo the user picked per contact (see [PhotoPicks]). */
+    val photoPicks: StateFlow<PhotoPicks> = search.photoPicks
+
+    suspend fun contactPhotoOptions(contact: ContactEntry) = search.contactPhotoOptions(contact)
+    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int) = search.contactDefaultAvatar(contact, sizePx)
+    suspend fun contactSourceAvatar(contact: ContactEntry, source: PhotoSource, sizePx: Int) =
+        search.contactSourceAvatar(contact, source, sizePx)
+
+    /** Applies a choice from the picture dialog and reloads the contact's picture everywhere it shows. */
+    fun choosePicture(contact: ContactEntry, choice: PictureChoice) {
+        search.choosePicture(contact.key, choice)
+        repository.refreshIcon(contact.key)
+    }
+
     // ---- Links ----
 
     fun link(primary: String, child: String) = search.link(primary, child)
     fun unlink(child: String) = search.unlink(child)
     fun unlinkAll(primary: String) = search.unlinkAll(primary)
-    fun setPhotoChoice(primary: String, child: String?) = search.setPhotoChoice(primary, child)
     fun addCustomLink(primary: String, label: String, url: String, openWithPackage: String?) =
         search.addCustomLink(primary, label, url, openWithPackage)
 

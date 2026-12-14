@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.ContactDetails
 import com.psyberition.arcessa.data.ContactEntry
+import com.psyberition.arcessa.data.ContactPhotoOption
+import com.psyberition.arcessa.data.ContactPhotos
+import com.psyberition.arcessa.data.PhotoSource
+import com.psyberition.arcessa.data.PictureChoice
 import com.psyberition.arcessa.data.mergeContactDetails
 import com.psyberition.arcessa.data.ActionOption
 import com.psyberition.arcessa.data.ActionStep
@@ -58,6 +63,9 @@ import com.psyberition.arcessa.data.ContactActionOptions
  * The mini contact card: a big picture and name, a call and a message button per number, the
  * email, postal addresses (tap the address to open it in maps), everything linked to the contact
  * as chips (tap to open, x to unlink), and Open in Contacts / Link / photo-chooser actions.
+ * Rows and the linked chips lean to the preferred side like the rest of the launcher (see [Handedness]).
+ * When the contact has linked items or several different photos, tapping the picture (or the small
+ * button on it) opens [PhotoChooserDialog].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,6 +79,11 @@ fun ContactCardDialog(
 ) {
     val linked = dir.shownChildren(contact.key)
     val choice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
+    val picks by vm.photoPicks.collectAsState()
+    val pick = picks.picks[contact.key]
+    // The photos of the contact's raw contacts (Google, WhatsApp, Signal...): with two different ones there is something to choose.
+    val photoOptions by produceState(emptyList<ContactPhotoOption>(), contact.key) { value = vm.contactPhotoOptions(contact) }
+    val canChoosePicture = linked.isNotEmpty() || ContactPhotos.hasChoice(photoOptions)
 
     // The contact's own numbers, emails and addresses, plus those of contacts linked to it, without repeats.
     val details by produceState(ContactDetails(emptyList(), emptyList()), contact.key, linked) {
@@ -156,11 +169,17 @@ fun ContactCardDialog(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
-                BigPicture(contact, choice, vm)
-                if (linked.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .clip(if (choice == null) CircleShape else RoundedCornerShape(24.dp))
+                        .then(if (canChoosePicture) Modifier.clickable(onClickLabel = "Choose picture", onClick = onChoosePhoto) else Modifier),
+                ) {
+                    BigPicture(contact, choice, pick, vm)
+                }
+                if (canChoosePicture) {
                     RoundIconButton(
                         iconRes = R.drawable.ic_image,
-                        description = "Choose photo",
+                        description = "Choose picture",
                         onClick = onChoosePhoto,
                         modifier = Modifier.align(Alignment.BottomEnd),
                         size = 34.dp,
@@ -222,11 +241,18 @@ fun ContactCardDialog(
 
             if (linked.isNotEmpty()) {
                 Spacer(Modifier.size(14.dp))
-                Text("Linked", Modifier.fillMaxWidth(), color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.labelLarge)
+                val handedness = LocalHandedness.current
+                Text(
+                    "Linked",
+                    Modifier.fillMaxWidth(),
+                    color = LocalSurface.current.contentMuted,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = handedness.textAlign,
+                )
                 Spacer(Modifier.size(6.dp))
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, handedness.horizontalAlignment),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (key in linked) {
@@ -259,12 +285,12 @@ fun ContactCardDialog(
 private data class PendingChoice(val action: ContactAction, val number: String, val options: List<ActionOption>)
 
 @Composable
-private fun BigPicture(contact: ContactEntry, choice: String?, vm: AppListViewModel) {
+private fun BigPicture(contact: ContactEntry, choice: String?, pick: PhotoSource?, vm: AppListViewModel) {
     if (choice != null) {
         KeyIcon(choice, vm, 96.dp, fallbackRes = R.drawable.ic_link)
         return
     }
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, contact.key) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, contact.key, pick) {
         value = vm.contactBigAvatar(contact).asImageBitmap()
     }
     val shown = bitmap
@@ -275,6 +301,10 @@ private fun BigPicture(contact: ContactEntry, choice: String?, vm: AppListViewMo
     }
 }
 
+/**
+ * A number, email or address with its buttons. Right-handed: text first, buttons on the right edge.
+ * Left-handed: mirrored, buttons on the left edge, so they are under the thumb either way.
+ */
 @Composable
 private fun ContactLine(
     title: String,
@@ -283,14 +313,16 @@ private fun ContactLine(
     onClick: (() -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
+    val rightHanded = LocalHandedness.current == Handedness.Right
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (!rightHanded) actions()
         Column(
             Modifier
                 .weight(1f)
-                .padding(end = 8.dp)
+                .padding(start = if (rightHanded) 0.dp else 8.dp, end = if (rightHanded) 8.dp else 0.dp)
                 .then(
                     if (onClick != null) {
                         Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 2.dp)
@@ -308,7 +340,7 @@ private fun ContactLine(
             )
             Text(subtitle, color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        actions()
+        if (rightHanded) actions()
     }
 }
 
@@ -341,25 +373,54 @@ private fun LinkedChip(key: String, label: String, vm: AppListViewModel, onOpen:
     }
 }
 
-/** Chooses the picture a contact shows: its own photo or the icon of something linked to it. */
+/**
+ * Chooses the picture a contact shows: Default (the one Android picks), one of the contact's photos
+ * when it has two or more different ones (one per account: Google, WhatsApp, Signal...), or the icon
+ * of something linked to it. The choice is kept in the app only; the system contacts are not touched.
+ */
 @Composable
 fun PhotoChooserDialog(
     contact: ContactEntry,
     dir: Directory,
     vm: AppListViewModel,
-    onChoose: (linkedKey: String?) -> Unit,
+    onChoose: (PictureChoice) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val linked = dir.shownChildren(contact.key)
-    val choice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
+    val linkedChoice = dir.links.photoChoice[contact.key]?.takeIf { it in linked }
+    val picks by vm.photoPicks.collectAsState()
+    // null until the contacts provider has answered.
+    val options by produceState<List<ContactPhotoOption>?>(null, contact.key) { value = vm.contactPhotoOptions(contact) }
+    val photos = options?.let(ContactPhotos::distinct).orEmpty().takeIf { it.size >= 2 }.orEmpty()
+    val pickedPhoto = ContactPhotos.selectedIn(
+        photos,
+        picks.picks[contact.key]?.let { pick -> options?.let { ContactPhotos.resolve(pick, it) } },
+    )
     SettingsDialogFrame(title = "Contact picture", onDismiss = onDismiss) {
-        DialogOptionRow("Contact photo", choice == null, { onChoose(null) }) {
-            KeyIcon(contact.key, vm, 32.dp)
+        DialogOptionRow("Default", linkedChoice == null && pickedPhoto == null, { onChoose(PictureChoice.Default) }) {
+            AvatarImage(contact.key + "default") { vm.contactDefaultAvatar(contact, 96) }
+        }
+        for (photo in photos) {
+            DialogOptionRow(ContactPhotos.accountLabel(photo.source), linkedChoice == null && photo === pickedPhoto, { onChoose(PictureChoice.Photo(photo.source)) }) {
+                AvatarImage(contact.key + photo.source) { vm.contactSourceAvatar(contact, photo.source, 96) }
+            }
         }
         for (key in linked) {
-            DialogOptionRow(dir.labelOf(key).orEmpty(), choice == key, { onChoose(key) }) {
+            DialogOptionRow(dir.labelOf(key).orEmpty(), linkedChoice == key, { onChoose(PictureChoice.Linked(key)) }) {
                 KeyIcon(key, vm, 32.dp, fallbackRes = R.drawable.ic_link)
             }
         }
+    }
+}
+
+/** A round avatar bitmap from [load] (off the main thread), shown at the size of a picker row's icon. */
+@Composable
+private fun AvatarImage(key: Any, load: suspend () -> android.graphics.Bitmap) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, key) { value = load().asImageBitmap() }
+    val shown = bitmap
+    if (shown != null) {
+        Image(shown, contentDescription = null, modifier = Modifier.size(32.dp).clip(CircleShape))
+    } else {
+        Spacer(Modifier.size(32.dp))
     }
 }
