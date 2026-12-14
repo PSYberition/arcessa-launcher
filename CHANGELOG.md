@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Arcessa is now signed with a new release key. If you installed Arcessa 1.3.0, uninstall it and install
+  1.3.1 (one time only).
+
 ## 1.3.0
 
 - The app is now called **Arcessa Launcher**, with a new package name and download name

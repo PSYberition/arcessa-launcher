@@ -9,7 +9,7 @@ signing config and has no release variant. `versionCode` and `versionName` are u
 
 ## Build
 
-Debug-signed APK (the debug keystore, not the sideload key):
+Debug-signed APK (the debug keystore, not the release key):
 
 ```
 ./gradlew assembleDemoDebug
