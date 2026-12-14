@@ -1,28 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Arcessa mark: two round-capped lambdas (ii / x / m) with yin-yang dots. -->
+<!-- Arcessa mark: summoning circle. Two ripple rings open toward the bottom right, with a dot rising from the gap, rotated 30 degrees to the right for thumb reach. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M36.42,67.64 L46.97,40.36 L57.52,67.64"
+        android:pathData="M57.62,79.75 A26.00,26.00 0 1,1 74.49,70.01"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.08"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M53.42,70.49 A16.50,16.50 0 1,1 68.57,61.75"
         android:strokeAlpha="0.42"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="4.08"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M58.50,58.36 a2.53,2.53 0 1,0 5.06,0 a2.53,2.53 0 1,0 -5.06,0"
-        android:fillAlpha="0.42"
-        android:fillColor="#FFFFFFFF" />
-    <path
-        android:pathData="M50.48,67.64 L61.03,40.36 L71.58,67.64"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.08"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M44.44,58.36 a2.53,2.53 0 1,0 5.06,0 a2.53,2.53 0 1,0 -5.06,0"
+        android:pathData="M55.80,64.39 A4.20,4.20 0 1,0 64.20,64.39 A4.20,4.20 0 1,0 55.80,64.39 Z"
         android:fillColor="#FFFFFFFF" />
 </vector>
