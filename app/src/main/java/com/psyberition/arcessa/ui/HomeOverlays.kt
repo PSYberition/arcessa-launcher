@@ -176,7 +176,7 @@ fun HomeOverlays(
                 dir = dir,
                 vm = vm,
                 onChoose = {
-                    vm.setPhotoChoice(contact.key, it)
+                    vm.choosePicture(contact, it)
                     setOverlay(Overlay.Card(contact.key))
                 },
                 onDismiss = { setOverlay(Overlay.Card(contact.key)) },

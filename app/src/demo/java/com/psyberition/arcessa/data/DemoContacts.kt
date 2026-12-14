@@ -73,6 +73,22 @@ object DemoContacts {
         ContactEntry(person.id, person.lookupKey, person.name, photoThumbUri = null)
     }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
+    /**
+     * Priya has two photos (Google and WhatsApp), so the demo shows the picture picker. The other
+     * contacts have none, and the README contact card (Marisol) shows no picker button.
+     */
+    fun photoOptions(id: Long): List<ContactPhotoOption> =
+        if (id == PRIYA_ID) {
+            listOf(
+                ContactPhotoOption(PhotoSource("com.google", "priya.raman@example.com", "g-priya", 301), 0x00FF_00FF_00FF_00FFL),
+                ContactPhotoOption(PhotoSource("com.whatsapp", "(312) 555-0103", "w-priya", 302), 0x0F0F_0F0F_0F0F_0F0FL.inv()),
+            )
+        } else {
+            emptyList()
+        }
+
+    private const val PRIYA_ID = 3L
+
     fun details(id: Long): ContactDetails {
         val person = people.firstOrNull { it.id == id } ?: return ContactDetails(emptyList(), emptyList())
         return ContactDetails(person.phones, person.emails, person.addresses)

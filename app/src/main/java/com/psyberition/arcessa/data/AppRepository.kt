@@ -531,6 +531,12 @@ class AppRepository(
 
     fun cachedIconByKey(key: String): RenderedIcon? = iconCache.get(key)
 
+    /** Forgets the cached picture of [key] and tells the lists to load it again (a contact's photo changed). */
+    fun refreshIcon(key: String) {
+        iconCache.remove(key)
+        _iconEpoch.value++
+    }
+
     /** Icon size in pixels at the current "Large icons" setting. */
     val iconSizePx: Int get() = config.sizePx
 

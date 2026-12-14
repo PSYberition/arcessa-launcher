@@ -1,6 +1,7 @@
 package com.psyberition.arcessa.data
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -206,6 +207,105 @@ open class ContactsSource(private val context: Context) {
             BitmapFactory.decodeStream(it)
         }
     }.getOrNull()
+
+    /**
+     * Every photo the contact has, one per raw contact (Google, WhatsApp, Signal...), each with an
+     * account and a fingerprint to tell copies of one picture apart. Empty without permission.
+     * Pass the result through [ContactPhotos.distinct] to see what there is to choose between.
+     */
+    open fun photoOptions(contact: ContactEntry): List<ContactPhotoOption> {
+        if (!hasPermission()) return emptyList()
+        val rawContacts = HashMap<Long, PhotoSource>()
+        runCatching {
+            resolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.RawContacts._ID,
+                    ContactsContract.RawContacts.ACCOUNT_TYPE,
+                    ContactsContract.RawContacts.ACCOUNT_NAME,
+                    ContactsContract.RawContacts.SOURCE_ID,
+                ),
+                "${ContactsContract.RawContacts.CONTACT_ID}=? AND ${ContactsContract.RawContacts.DELETED}=0",
+                arrayOf(contact.id.toString()),
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    rawContacts[id] = PhotoSource(c.getString(1).orEmpty(), c.getString(2).orEmpty(), c.getString(3), id)
+                }
+            }
+        }
+        val out = ArrayList<ContactPhotoOption>()
+        runCatching {
+            resolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.Data.RAW_CONTACT_ID, ContactsContract.CommonDataKinds.Photo.PHOTO),
+                "${ContactsContract.Data.CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(contact.id.toString(), ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE),
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val source = rawContacts[c.getLong(0)] ?: continue
+                    val bytes = c.getBlob(1) ?: continue
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+                    out += ContactPhotoOption(source, fingerprint(bitmap))
+                    bitmap.recycle()
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * The photo of the raw contact [source] names, or null when it is gone (callers then fall back
+     * to the default photo). [highRes] reads the full photo instead of the thumbnail.
+     */
+    open fun photoOf(contact: ContactEntry, source: PhotoSource, highRes: Boolean = false): Bitmap? {
+        val option = ContactPhotos.resolve(source, photoOptions(contact)) ?: return null
+        val rawId = option.source.rawContactId
+        if (highRes) {
+            val full = runCatching {
+                val uri = Uri.withAppendedPath(
+                    ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, rawId),
+                    ContactsContract.RawContacts.DisplayPhoto.CONTENT_DIRECTORY,
+                )
+                resolver.openAssetFileDescriptor(uri, "r")?.use { fd ->
+                    fd.createInputStream().use { BitmapFactory.decodeStream(it) }
+                }
+            }.getOrNull()
+            if (full != null) return full
+        }
+        return runCatching {
+            resolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Photo.PHOTO),
+                "${ContactsContract.Data.RAW_CONTACT_ID}=? AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(rawId.toString(), ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) c.getBlob(0)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
+            }
+        }.getOrNull()
+    }
+
+    /** [photoOf] as a round avatar of [sizePx], or the contact's default avatar when that photo is gone. */
+    fun avatarOf(contact: ContactEntry, source: PhotoSource, sizePx: Int, highRes: Boolean = false): Bitmap {
+        val photo = photoOf(contact, source, highRes) ?: return avatar(contact, sizePx, highRes)
+        return circleCrop(photo, sizePx)
+    }
+
+    private fun fingerprint(bitmap: Bitmap): Long {
+        val small = Bitmap.createScaledBitmap(bitmap, 8, 8, true)
+        val pixels = IntArray(64)
+        small.getPixels(pixels, 0, 8, 0, 0, 8, 8)
+        if (small !== bitmap) small.recycle()
+        return ContactPhotos.averageHash(
+            IntArray(64) { i ->
+                val p = pixels[i]
+                (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+            },
+        )
+    }
 
     private fun circleCrop(src: Bitmap, sizePx: Int): Bitmap {
         val side = minOf(src.width, src.height)
