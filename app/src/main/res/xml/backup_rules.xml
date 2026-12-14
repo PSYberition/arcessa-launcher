@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Auto Backup rules for Android 11 and older (android:fullBackupContent).
-  Indexium's settings, history, favorites, tags and renames live in shared preferences and are worth
+  Arcessa's settings, history, favorites, tags and renames live in shared preferences and are worth
   restoring. Left out: the icon pack cache (files/iconpacks, rebuilt on demand from the installed icon
   packs) and the update checker's state (github flavor only, tied to the installed version).
 -->

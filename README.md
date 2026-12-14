@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="docs/images/indexium-composite.png" alt="Indexium Launcher: the app drawer, the home page with history, a contact card and Settings" width="100%">
+  <img src="docs/images/arcessa-composite.png" alt="Arcessa Launcher: the app drawer, the home page with history, a contact card and Settings" width="100%">
 </p>
 
-<h1 align="center">Indexium Launcher</h1>
+<h1 align="center">Arcessa Launcher</h1>
 
 <p align="center">
   <b>A minimal Android launcher built around search, with everything under your thumb.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/PSYberition/indexium-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PSYberition/indexium-launcher?label=latest%20release&color=2ea8a0" alt="Latest release"></a>
+  <a href="https://github.com/PSYberition/arcessa-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PSYberition/arcessa-launcher?label=latest%20release&color=2ea8a0" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license"></a>
 </p>
 
 <p align="center">
-  Indexium is a home screen built from the bottom up. Your newest apps and contacts sit at the
+  Arcessa Launcher is a home screen built from the bottom up. Your newest apps and contacts sit at the
   bottom of the screen, the app drawer starts at A right above the search bar, and that search bar
   is always within easy reach. Type a few letters and go: to an app, a person, or a search in your
   browser, YouTube, Maps or Spotify. No pages of icons to swipe through, and nothing you don't need.
 </p>
 
 <p align="center">
-  <a href="https://github.com/PSYberition/indexium-launcher/releases/latest"><b>⬇ Download the latest release</b></a>
+  <a href="https://github.com/PSYberition/arcessa-launcher/releases/latest"><b>⬇ Download the latest release</b></a>
   &nbsp;·&nbsp;
   <a href="#technical-details"><b>Technical details</b></a>
   &nbsp;·&nbsp;
@@ -44,7 +44,7 @@ to open Settings.
 
 </td>
 <td width="38%" align="center" valign="middle">
-<img src="docs/images/home.png" alt="The Indexium home page with recent apps and contacts stacked from the bottom" width="280">
+<img src="docs/images/home.png" alt="The Arcessa home page with recent apps and contacts stacked from the bottom" width="280">
 </td>
 </tr>
 </table>
@@ -54,7 +54,7 @@ to open Settings.
 <table>
 <tr>
 <td width="38%" align="center" valign="middle">
-<img src="docs/images/drawer.png" alt="The Indexium app drawer, filled from the bottom with apps in alphabetical order" width="280">
+<img src="docs/images/drawer.png" alt="The Arcessa app drawer, filled from the bottom with apps in alphabetical order" width="280">
 </td>
 <td width="62%" valign="middle">
 
@@ -81,7 +81,7 @@ a shortcut or a custom link to a person, so everything about them lives in one p
 
 </td>
 <td width="38%" align="center" valign="middle">
-<img src="docs/images/contact.png" alt="A contact card in Indexium showing phone numbers, an email address and a postal address" width="280">
+<img src="docs/images/contact.png" alt="A contact card in Arcessa showing phone numbers, an email address and a postal address" width="280">
 </td>
 </tr>
 </table>
@@ -91,7 +91,7 @@ a shortcut or a custom link to a person, so everything about them lives in one p
 <table>
 <tr>
 <td width="38%" align="center" valign="middle">
-<img src="docs/images/settings.png" alt="Indexium Settings with Search, Icons, History and Wallpaper sections" width="280">
+<img src="docs/images/settings.png" alt="Arcessa Settings with Search, Icons, History and Wallpaper sections" width="280">
 </td>
 <td width="62%" valign="middle">
 
@@ -106,10 +106,11 @@ Settings. Settings has its own search, so any option is a few letters away.
 
 ## Private by design, tidy by choice
 
-- **Stays on your phone.** Your history, favorites, tags and settings are stored only on the device. Indexium has no analytics or tracking.
+- **Small and quiet.** About 1.5 MB, with no ads, no analytics and no tracking.
+- **Stays on your phone.** Your history, favorites, tags and settings are stored only on the device. Arcessa has no analytics or tracking.
 - **Hidden apps.** Long-press an app and choose **Hide app**. It leaves the drawer, search, history and favorites dock, and lives in its own **Hidden apps** list, where you can still open it.
 - **Exclude from history.** Keep an app out of history for good, until you choose to include it again.
-- **Permissions only when needed.** Contacts are off by default, and Indexium asks for access only when you turn them on.
+- **Permissions only when needed.** Contacts are off by default, and Arcessa asks for access only when you turn them on.
 - **Free and open source.** Licensed under GPL-3.0 and written from scratch in Kotlin with Jetpack Compose.
 
 ## More to explore
@@ -124,16 +125,16 @@ Settings. Settings has its own search, so any option is a few letters away.
 
 ## Download
 
-1. Get **indexium-1.1.0.apk** from the [latest release](https://github.com/PSYberition/indexium-launcher/releases/latest). Only the latest release is supported.
+1. Get **arcessa-x.y.z.apk** (the version number is in the file name) from the [latest release](https://github.com/PSYberition/arcessa-launcher/releases/latest). Only the latest release is supported.
 2. Open the APK on your phone and allow installs from your browser or file manager if Android asks.
-3. Press Home and choose **Indexium Launcher**, or set it under Settings > Apps > Default apps > Home app.
+3. Press Home and choose **Arcessa Launcher**, or set it under Settings > Apps > Default apps > Home app.
 
-To go back to your old launcher, change the Home app there again, then uninstall Indexium.
+To go back to your old launcher, change the Home app there again, then uninstall Arcessa.
 
 **Updating.** The GitHub build checks for a new release at most once a day while you use the
 launcher, and you can check by hand with **Check for updates** in Settings > System. When a newer
 release exists, a small card shows the version and release notes. **Download** opens the new APK in
-your browser, and you install it from there. Indexium never downloads or installs updates itself
+your browser, and you install it from there. Arcessa never downloads or installs updates itself
 and doesn't ask for permission to install apps. Turn automatic checks off under Settings >
 **Auto-check for updates**.
 
@@ -146,11 +147,12 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 | | |
 |---|---|
 | Android version | Android 8.0 (API 26) or newer |
-| Package | `com.psyberition.indexium` |
-| Current version | 1.1.0 (versionCode 33) |
+| Package | `com.psyberition.arcessa` |
+| Current version | 1.3.0 (versionCode 37) |
+| Devices | Phones, plus Wi-Fi-only tablets and Chromebooks (telephony is not required) |
 | Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 36 |
 | Material You ("For you" style) | Android 12 (API 31) or newer; older versions default to the Dark style |
-| App shortcuts | Need Indexium set as the default launcher (an Android restriction) |
+| App shortcuts | Need Arcessa set as the default launcher (an Android restriction) |
 
 ### Pages
 
@@ -175,6 +177,7 @@ Pressing Home returns to History and clears the search.
 
 **History**
 - Records launches from search, the drawer and contact actions, newest first and de-duplicated. By default it shows as many entries as fit on your screen. **Max history** accepts 1 to 100.
+- **Add new apps to history** (on by default, in Settings > History) puts a newly installed app at the front of history right away. Hidden apps and apps excluded from history are never added.
 - Reset it or remove single entries any time.
 - **Exclude from history** in an app's long-press menu keeps that app out of history until you choose **Include in history**. Manage these apps in Settings > History > **Excluded from history**.
 
@@ -186,12 +189,12 @@ Pressing Home returns to History and clears the search.
 **Contacts and shortcuts** (both off by default)
 - A contact card offers call (direct call, or the dialer if phone permission is declined), message, email, postal addresses and Open in Contacts. If a person can be called or messaged in more than one app, a sheet lets you pick one with **Just once** or **Always**.
 - Tapping an address opens it in your maps app, or in a browser maps search if no maps app handles it.
-- App shortcuts (for example chats inside an app) work when Indexium is your default launcher. Calling and messaging shortcuts that apps publish for a person are folded into that person's contact card when the name clearly matches.
+- App shortcuts (for example chats inside an app) work when Arcessa is your default launcher. Calling and messaging shortcuts that apps publish for a person are folded into that person's contact card when the name clearly matches.
 - **Links** merge an app, shortcut or custom URL into a contact until you unlink it.
 
 **Apps**
 - Long-press menu: rename (kept per app and profile), edit tags, add to or remove from favorites, link, hide, exclude from history, App info and Uninstall.
-- Indexium hides itself from its own lists.
+- Arcessa hides itself from its own lists.
 
 **Look and layout**
 - **Icon packs** (ADW, Nova, Apex and Go style packs), icon shapes (system default, circle, square, squircle, rounded square, teardrop, random teardrop), **Force shape**, **Large icons** and **Colored cards**. Tablets and unfolded foldables start with Large icons on.
@@ -200,7 +203,7 @@ Pressing Home returns to History and clears the search.
 - **Left-handed** mode mirrors the layout; right-handed is the default.
 - **Force portrait** (on by default).
 - **Wallpaper**: open the system wallpaper picker, or choose a photo from your gallery and set it on Home, Lock or both.
-- **System**: Default launcher, **Reload app** (fully restarts Indexium), **Replay tutorial**, Updates, **Factory reset** (erases all customization, history, favorites, tags and settings after a confirmation) and Info and Credits.
+- **System**: Default launcher, **Reload app** (fully restarts Arcessa), **Replay tutorial**, Updates, **Factory reset** (erases all customization, history, favorites, tags and settings after a confirmation) and Info and Credits.
 - Each settings row with a description has a small info button.
 
 **Tutorials**
@@ -208,7 +211,7 @@ Pressing Home returns to History and clears the search.
 
 ### Permissions
 
-| Permission | Why Indexium has it |
+| Permission | Why Arcessa has it |
 |---|---|
 | `READ_CONTACTS` | Search contacts and show contact cards. Asked for only when you turn on Contacts in Settings. |
 | `CALL_PHONE` | Call directly from a contact card. Asked for on first use; if declined, the dialer opens with the number filled in. |
@@ -218,12 +221,12 @@ Pressing Home returns to History and clears the search.
 
 ### Privacy
 
-- Settings, history, favorites, tags, renames, links, hidden apps and history exclusions are stored in Indexium's own app storage on the device.
-- Contacts are read from your phone only while Contacts is turned on, and are not copied anywhere by Indexium.
+- Settings, history, favorites, tags, renames, links, hidden apps and history exclusions are stored in Arcessa's own app storage on the device.
+- Contacts are read from your phone only while Contacts is turned on, and are not copied anywhere by Arcessa.
 - There are no analytics, tracking or crash-reporting services.
 - The only network request is the GitHub build's update check, which reads this repository's latest release from the GitHub API.
-- Android backup is enabled (`allowBackup="true"`), so Android's own backup may include Indexium's data.
-- **Factory reset** in Settings > System erases Indexium's stored data.
+- Android backup is enabled (`allowBackup="true"`), so Android's own backup may include Arcessa's data.
+- **Factory reset** in Settings > System erases Arcessa's stored data.
 
 ### Build from source
 
@@ -235,10 +238,10 @@ Needs JDK 17 or newer and the Android SDK (compile SDK 37).
 ./gradlew testGithubDebugUnitTest  # unit tests
 ```
 
-The `distribution` flavor dimension has `github` (with the update check, in `app/src/github`) and `play` (a no-op stub behind the `AppUpdater` interface, in `app/src/play`), which share the same application id. A third flavor, `demo`, builds a separate screenshot app with fictional data that installs beside Indexium; see [docs/demo-mode.md](docs/demo-mode.md).
+The `distribution` flavor dimension has `github` (with the update check, in `app/src/github`) and `play` (a no-op stub behind the `AppUpdater` interface, in `app/src/play`), which share the same application id. A third flavor, `demo`, builds a separate screenshot app with fictional data that installs beside Arcessa; see [docs/demo-mode.md](docs/demo-mode.md).
 
 Release builds of the `github` flavor are signed with a keystore whose path comes from
-`sideload.keystore` in `local.properties` or the `INDEXIUM_SIDELOAD_KEYSTORE` environment variable;
+`sideload.keystore` in `local.properties` or the `ARCESSA_SIDELOAD_KEYSTORE` environment variable;
 without one they fall back to debug signing. An APK signed with a different key cannot update over
 an official release.
 
@@ -255,7 +258,7 @@ an official release.
 
 ### Credits
 
-Made by PSYberition. Indexium uses these open-source libraries:
+Made by PSYberition. Arcessa uses these open-source libraries:
 
 - AndroidX Jetpack Compose (UI, Foundation, Material 3), Apache License 2.0
 - AndroidX Core KTX, Activity, Lifecycle, Palette, Apache License 2.0
@@ -264,4 +267,4 @@ Made by PSYberition. Indexium uses these open-source libraries:
 
 ### License
 
-Indexium Launcher is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).
+Arcessa Launcher is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only).

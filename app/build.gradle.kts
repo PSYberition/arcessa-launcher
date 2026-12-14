@@ -6,20 +6,20 @@ plugins {
 }
 
 android {
-    namespace = "com.psyberition.indexium"
+    namespace = "com.psyberition.arcessa"
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.psyberition.indexium"
+        applicationId = "com.psyberition.arcessa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.2.1"
+        versionCode = 37
+        versionName = "1.3.0"
     }
 
     // Release signing for the GitHub build. The keystore lives outside the repo; its path comes from
-    // local.properties (sideload.keystore=...) or the INDEXIUM_SIDELOAD_KEYSTORE environment variable.
+    // local.properties (sideload.keystore=...) or the ARCESSA_SIDELOAD_KEYSTORE environment variable.
     // Without it the build falls back to debug signing. Only debug-style keystores are expected here.
     signingConfigs {
         create("githubRelease") {
@@ -28,12 +28,12 @@ android {
             }
             fun setting(key: String, env: String): String? =
                 local.getProperty(key) ?: System.getenv(env)
-            val path = setting("sideload.keystore", "INDEXIUM_SIDELOAD_KEYSTORE")
+            val path = setting("sideload.keystore", "ARCESSA_SIDELOAD_KEYSTORE")
             if (path != null && file(path).exists()) {
                 storeFile = file(path)
-                storePassword = setting("sideload.storePassword", "INDEXIUM_SIDELOAD_STORE_PASSWORD") ?: "android"
-                keyAlias = setting("sideload.keyAlias", "INDEXIUM_SIDELOAD_KEY_ALIAS") ?: "androiddebugkey"
-                keyPassword = setting("sideload.keyPassword", "INDEXIUM_SIDELOAD_KEY_PASSWORD") ?: "android"
+                storePassword = setting("sideload.storePassword", "ARCESSA_SIDELOAD_STORE_PASSWORD") ?: "android"
+                keyAlias = setting("sideload.keyAlias", "ARCESSA_SIDELOAD_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = setting("sideload.keyPassword", "ARCESSA_SIDELOAD_KEY_PASSWORD") ?: "android"
             } else {
                 initWith(signingConfigs.getByName("debug"))
             }
@@ -42,7 +42,7 @@ android {
 
     // Upload key for the Play bundle (Play App Signing re-signs what Play delivers). Same pattern as the
     // sideload key: path and passwords come from local.properties (play.keystore=...) or the
-    // INDEXIUM_PLAY_KEYSTORE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD environment variables.
+    // ARCESSA_PLAY_KEYSTORE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD environment variables.
     // Without a keystore the play build falls back to debug signing.
     signingConfigs {
         create("playUpload") {
@@ -51,12 +51,12 @@ android {
             }
             fun setting(key: String, env: String): String? =
                 local.getProperty(key) ?: System.getenv(env)
-            val path = setting("play.keystore", "INDEXIUM_PLAY_KEYSTORE")
+            val path = setting("play.keystore", "ARCESSA_PLAY_KEYSTORE")
             if (path != null && file(path).exists()) {
                 storeFile = file(path)
-                storePassword = setting("play.storePassword", "INDEXIUM_PLAY_STORE_PASSWORD")
-                keyAlias = setting("play.keyAlias", "INDEXIUM_PLAY_KEY_ALIAS") ?: "indexium-play-upload"
-                keyPassword = setting("play.keyPassword", "INDEXIUM_PLAY_KEY_PASSWORD")
+                storePassword = setting("play.storePassword", "ARCESSA_PLAY_STORE_PASSWORD")
+                keyAlias = setting("play.keyAlias", "ARCESSA_PLAY_KEY_ALIAS") ?: "arcessa-play-upload"
+                keyPassword = setting("play.keyPassword", "ARCESSA_PLAY_KEY_PASSWORD")
             } else {
                 initWith(signingConfigs.getByName("debug"))
             }

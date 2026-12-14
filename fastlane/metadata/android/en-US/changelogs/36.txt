@@ -1,1 +1,1 @@
-Newly installed apps now show up in your history right away, without reloading or restarting Indexium.
+Newly installed apps now show up in your history right away, without reloading or restarting Arcessa.

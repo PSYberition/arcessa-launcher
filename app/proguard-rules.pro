@@ -1,4 +1,4 @@
-# R8 keep rules for Indexium. The Android and AndroidX consumer rules cover the manifest components
+# R8 keep rules for Arcessa. The Android and AndroidX consumer rules cover the manifest components
 # (MainActivity), ViewModel construction and Compose; this file only holds what the app itself needs.
 
 # Stack traces from release builds stay readable once retraced with the mapping file.
