@@ -1,9 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+- The app is now called **Arcessa Launcher**, with a new package name and download name
+  (arcessa-1.3.0.apk). It installs as a separate app, so settings, tags and history don't carry over.
+  Update checks and the source and license links now point to the new repository.
+
 ## 1.2.1
 
 - **Add new apps to history** now puts a newly installed app in your history right away, without
-  reloading or restarting Indexium.
+  reloading or restarting Arcessa.
 
 ## 1.2.0
 
@@ -12,7 +18,7 @@
   excluded from history are never added.
 - The **Credits** page now links to the **source code** and the **license**, and shows a copyright line.
 - The app is much smaller (about 1.5 MB instead of about 9.5 MB).
-- Indexium can now be installed on Wi-Fi-only tablets and Chromebooks from Google Play.
+- Arcessa can now be installed on Wi-Fi-only tablets and Chromebooks from Google Play.
 - Android backups no longer include the icon pack cache or the update checker's state.
 
 ## 1.1.1
@@ -85,7 +91,7 @@
   clearly matches, so they no longer clutter History and search. Unlink one and it stays unlinked.
   Needs Contacts and App shortcuts turned on.
 - New: **Launcher defaults** in Settings, just below System, shows the default app for Call and
-  Message. Change it or clear it so Indexium asks again. Factory reset clears it too.
+  Message. Change it or clear it so Arcessa asks again. Factory reset clears it too.
 - **Max history** is now a number you type (1 to 100), with a **Default** button that goes back to
   what fits your screen. Settings shows how many that is.
 - The basics tutorial has a new "Search more" card that suggests turning on Contacts and App
@@ -98,13 +104,13 @@
 - New: a short basics tutorial on first launch. Five quick cards explain searching, the app
   drawer, long-pressing an app for its menu, favorites and where Settings is. Every card has a
   Skip button, and Back closes it too. You can see it again with **Replay tutorial** in
-  Settings > System. If you already use Indexium, updating won't show it.
+  Settings > System. If you already use Arcessa, updating won't show it.
 - Fixed: uninstalling an app from the app drawer's menu no longer sends you back to the home
   screen. You stay in the drawer where you were, whether you confirm or cancel the uninstall.
 
 ## 0.9.3
 
-- Icon packs load much faster. Indexium now only looks up icons for the apps you have installed, and
+- Icon packs load much faster. Arcessa now only looks up icons for the apps you have installed, and
   remembers the pack between launches, so switching packs and starting the launcher no longer wait on
   thousands of icons. Your current icons stay on screen until the new set is ready, and the icon pack
   list opens right away.
@@ -121,7 +127,7 @@
 - Settings info buttons now sit on the side opposite the row's switch or icon, so mirrored
   two-column cards mirror their info buttons too.
 - New **System** section at the top of Settings, where Info and Credits used to be. It holds
-  **Default launcher**, **Reload app** (a full restart of Indexium, replacing "Reload apps"),
+  **Default launcher**, **Reload app** (a full restart of Arcessa, replacing "Reload apps"),
   **Factory reset** (asks first, then erases all settings, history, favorites, tags, renames, links
   and search apps and restarts as a fresh install) and **Info and Credits**.
 
@@ -145,7 +151,7 @@
   version and release notes, downloads the APK and installs it through Android's package installer.
 - Checks at most once every 24 hours in the background; **Check for updates** and **Auto-check for
   updates** (on by default) are in Settings, and the check row shows the installed version.
-- If Android hasn't yet allowed Indexium to install apps, the update sends you to that settings screen.
+- If Android hasn't yet allowed Arcessa to install apps, the update sends you to that settings screen.
 - New Play flavor without any updater code, install permission or update UI.
 - Release builds are signed with a stable key so updates install in place.
 

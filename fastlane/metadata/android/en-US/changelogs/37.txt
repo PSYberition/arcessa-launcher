@@ -1,0 +1,1 @@
+Arcessa Launcher is the new name of this app, with a new package name. It installs as a separate app, so settings, tags and history don't carry over.

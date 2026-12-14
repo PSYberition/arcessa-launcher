@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Indexium Launcher"
+rootProject.name = "Arcessa Launcher"
 include(":app")
