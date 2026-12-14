@@ -240,7 +240,7 @@ Needs JDK 17 or newer and the Android SDK (compile SDK 37).
 
 The `distribution` flavor dimension has `github` (with the update check, in `app/src/github`) and `play` (a no-op stub behind the `AppUpdater` interface, in `app/src/play`), which share the same application id. A third flavor, `demo`, builds a separate screenshot app with fictional data that installs beside Arcessa; see [docs/demo-mode.md](docs/demo-mode.md).
 
-Release builds of the `github` flavor are signed with a keystore whose path comes from
+Official releases (the GitHub and F-Droid APKs) are signed with the Arcessa release key. Release builds of the `github` flavor are signed with a keystore whose path comes from
 `sideload.keystore` in `local.properties` or the `ARCESSA_SIDELOAD_KEYSTORE` environment variable;
 without one they fall back to debug signing. An APK signed with a different key cannot update over
 an official release.

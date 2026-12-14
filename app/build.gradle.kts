@@ -14,13 +14,14 @@ android {
         applicationId = "com.psyberition.arcessa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.3.0"
+        versionCode = 38
+        versionName = "1.3.1"
     }
 
-    // Release signing for the GitHub build. The keystore lives outside the repo; its path comes from
-    // local.properties (sideload.keystore=...) or the ARCESSA_SIDELOAD_KEYSTORE environment variable.
-    // Without it the build falls back to debug signing. Only debug-style keystores are expected here.
+    // Release signing for the GitHub build (and, through release.sh, the F-Droid build). The Arcessa release
+    // keystore lives outside the repo; its path and passwords come from local.properties (sideload.keystore=...)
+    // or the ARCESSA_SIDELOAD_KEYSTORE / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD environment variables,
+    // which release.sh sets. Without a keystore the build falls back to debug signing (CI, local test builds).
     signingConfigs {
         create("githubRelease") {
             val local = Properties().apply {
