@@ -106,6 +106,9 @@ import com.psyberition.arcessa.ui.rememberSurfacePalette
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
 import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
+import com.psyberition.arcessa.ui.GridSizeDialog
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.ui.HomeItem
 import com.psyberition.arcessa.ui.HomeOverlays
 import com.psyberition.arcessa.ui.ContactItem
@@ -794,7 +797,12 @@ private fun SettingsScreen(
     val messageDefaultLabel = remember(launcherDefaults.message) { launcherDefaults.message?.let(viewModel::packageLabel) ?: ASK_LABEL }
     var defaultChoices by remember { mutableStateOf<List<ActionOption>?>(null) }
     val forcePortrait by viewModel.forcePortrait.collectAsState()
-    val singleColumn by viewModel.singleColumn.collectAsState()
+    val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
+    val gridSettings by viewModel.gridSettings.collectAsState()
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
+    // The settings list keeps the classic one or two columns, following the App drawer.
+    val settingsColumns = GridSize.listColumns(gridSettings[GridSurface.Drawer], autoSingleColumn, smallestWidth).coerceAtMost(2)
+    val gridSizeSummary = GridSize.summary(gridSettings)
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
@@ -809,10 +817,10 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar,
-            forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
+            forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
@@ -889,6 +897,13 @@ private fun SettingsScreen(
                 viewModel.setDockSort(it)
                 dialog = null
             },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.GridSize -> GridSizeDialog(
+            settings = gridSettings,
+            maxColumns = viewModel.maxGridColumns(),
+            autoColumns = { surface -> if (surface.isCardList) (if (autoSingleColumn) 1 else 2) else null },
+            onChange = viewModel::setGridSpec,
             onDismiss = { dialog = null },
         )
         SettingsDialog.HomeMode -> HomeModeDialog(
@@ -1009,7 +1024,7 @@ private fun SettingsScreen(
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
-                SettingId.SingleColumn -> viewModel.setSingleColumn(!singleColumn)
+                SettingId.GridSize -> dialog = SettingsDialog.GridSize
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
                 SettingId.ChangeWallpaper -> {
                     onLeaveForSystemScreen()
@@ -1069,7 +1084,7 @@ private fun SettingsScreen(
             state = gridState,
             modifier = frost,
             contentPadding = padding,
-            singleColumn = singleColumn,
+            columns = settingsColumns,
         )
     }
 }

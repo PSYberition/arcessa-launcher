@@ -311,11 +311,14 @@ fun FreeArrangeHome(
     undo: HomeUndo?,
     selectedKey: String?,
     modifier: Modifier = Modifier,
+    /** The page's grid size (Settings > Grid size); null (Auto) fits as many columns as the screen allows. */
+    fixedColumns: Int? = null,
+    /** Name tags under the icons. */
+    labels: Boolean = true,
 ) {
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelMedium
-    val labelLines = with(density) { (labelStyle.lineHeight * 2).toDp() }
-    val cellHeight = iconSize + labelLines + 18.dp
+    val labelLines = if (labels) with(density) { (labelStyle.lineHeight * 2).toDp() } else 0.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
         val top = contentPadding.calculateTopPadding()
         val bottom = contentPadding.calculateBottomPadding()
@@ -323,7 +326,11 @@ fun FreeArrangeHome(
         // the grid must not shrink (and push items off) while it closes.
         val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp) - DropBandHeight).coerceAtLeast(0.dp)
-        val columns = HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+        val columns = fixedColumns?.coerceAtLeast(1)
+            ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+        // A chosen column count shrinks the icons when the cells get too narrow for them.
+        val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value).dp
+        val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
         val rows = HomeGrid.rows(gridHeight.value, cellHeight.value)
         val capacity = rows * columns
         LaunchedEffect(capacity) { homeActions.onCapacity(capacity) }
@@ -397,7 +404,7 @@ fun FreeArrangeHome(
                                 modifier = Modifier.clip(shape).selectedAccent(item.key == selectedKey, shape),
                                 moveActions = moves,
                             ) {
-                                HomeTile(item, actions, iconSize, iconEpoch, leftHanded)
+                                HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
                             }
                         }
                     }
@@ -472,7 +479,7 @@ private fun HomeGridLayout(
 
 /** One item on the home page: its icon with the label under it, over the wallpaper. */
 @Composable
-private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean) {
+private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
     Column(
         Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -480,6 +487,8 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
         verticalArrangement = Arrangement.Top,
     ) {
         ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
+        // Without name tags the slot still gives the screen reader the name.
+        if (!labels) return@Column
         Spacer(Modifier.height(6.dp))
         Text(
             text = item.label,

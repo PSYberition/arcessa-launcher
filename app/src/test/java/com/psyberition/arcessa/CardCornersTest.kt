@@ -9,6 +9,7 @@ import com.psyberition.arcessa.ui.rowCorners
 import com.psyberition.arcessa.ui.SearchBarPart
 import com.psyberition.arcessa.ui.searchBarCorners
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CardCornersTest {
@@ -37,13 +38,14 @@ class CardCornersTest {
     }
 
     @Test fun loneCardInTheTopRowHasBothTopCornersLarge() {
-        // 3 cards: top row holds only item 3, which spans the full width.
+        // 3 cards: top row holds only item 3, in the thumb's column above item 1.
         val rows = corners(3)
         assertEquals(big(tl = true, tr = true), rows[1].right)
+        assertNull(rows[1].left)
         // Item 1 (bottom-right) has a card above and to its left: only its bottom-right is large.
         assertEquals(big(br = true), rows[0].right)
-        // Item 2 (bottom-left) has the full-width card above it: only its bottom-left is large.
-        assertEquals(big(bl = true), rows[0].left)
+        // Item 2 (bottom-left) has nothing above it: both its outer left corners are large.
+        assertEquals(big(tl = true, bl = true), rows[0].left)
     }
 
     @Test fun singleRowIsTwoCards() {

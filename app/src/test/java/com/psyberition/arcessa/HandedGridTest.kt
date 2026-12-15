@@ -12,6 +12,8 @@ import com.psyberition.arcessa.ui.gridRows
 import com.psyberition.arcessa.ui.pairCells
 import com.psyberition.arcessa.ui.searchBarCorners
 import com.psyberition.arcessa.ui.searchBarOrder
+import com.psyberition.arcessa.ui.tileCells
+import com.psyberition.arcessa.ui.tileCorners
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,14 +24,16 @@ class HandedGridTest {
         CardCorners(tl, tr, bl, br)
 
     /** The items of [count] cards as drawn, top row first, each row left to right. */
-    private fun drawn(count: Int, leftHanded: Boolean): List<List<String>> {
-        val rows = gridRows((1..count).map { it.toString() }, { false })
+    private fun drawn(count: Int, leftHanded: Boolean, columns: Int = 2): List<List<String>> {
+        val rows = gridRows((1..count).map { it.toString() }, { false }, columns)
         return rows.reversed().map { row ->
             when (row) {
                 is GridRow.Pair<String> -> {
                     val corners = gridCorners(rows, rows.indexOf(row))
                     pairCells(row, corners, leftHanded).map { it?.item.orEmpty() }
                 }
+                is GridRow.Tiles<String> ->
+                    tileCells(row, tileCorners(rows, rows.indexOf(row)), columns, leftHanded).map { it?.item.orEmpty() }
                 is GridRow.Single<String> -> listOf(row.item)
                 is GridRow.Full<String> -> listOf(row.item)
             }
@@ -44,9 +48,53 @@ class HandedGridTest {
         assertEquals(listOf(listOf("3", "4"), listOf("1", "2")), drawn(4, true))
     }
 
-    @Test fun aLoneTopCardSpansTheRowWhicheverHand() {
-        assertEquals(listOf(listOf("3"), listOf("2", "1")), drawn(3, false))
-        assertEquals(listOf(listOf("3"), listOf("1", "2")), drawn(3, true))
+    @Test fun aLoneTopCardKeepsTheThumbColumnWhicheverHand() {
+        assertEquals(listOf(listOf("", "3"), listOf("2", "1")), drawn(3, false))
+        assertEquals(listOf(listOf("3", ""), listOf("1", "2")), drawn(3, true))
+    }
+
+    @Test fun tilesFillFromTheThumbCornerBottomRowFirst() {
+        assertEquals(listOf(listOf("", "", "4"), listOf("3", "2", "1")), drawn(4, false, columns = 3))
+        assertEquals(listOf(listOf("4", "", ""), listOf("1", "2", "3")), drawn(4, true, columns = 3))
+        assertEquals(listOf("4", "3", "2", "1"), drawn(6, false, columns = 4).last())
+        assertEquals(listOf("", "", "6", "5"), drawn(6, false, columns = 4).first())
+        assertEquals(listOf("5", "6", "", ""), drawn(6, true, columns = 4).first())
+    }
+
+    @Test fun everyColumnCountIsTheHandOrderRule() {
+        // Same answer as HandOrder for every grid size, so the grid is not a second copy of the rule.
+        for (columns in 2..10) {
+            for (count in 1..25) {
+                for (left in listOf(false, true)) {
+                    val expected = HandOrder.rows((1..count).map { it.toString() }, columns, left)
+                    assertEquals("columns=$columns count=$count left=$left", expected, drawn(count, left, columns).map { r -> r.filter { it.isNotEmpty() } })
+                    // Every drawn cell sits where HandOrder.slotOf puts it.
+                    val cells = drawn(count, left, columns).flatten()
+                    for ((slot, name) in cells.withIndex()) {
+                        if (name.isEmpty()) continue
+                        assertEquals(slot, HandOrder.slotOf(name.toInt() - 1, count, columns, left))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun tileCornersAreLargeOnlyOnTheBlocksOuterCorners() {
+        val rows = gridRows(listOf("1", "2", "3", "4"), { false }, columns = 3)
+        assertEquals(listOf(big(tl = true, tr = true)), tileCorners(rows, 1))
+        assertEquals(listOf(big(br = true), big(), big(tl = true, bl = true)), tileCorners(rows, 0))
+        // Left-handed draws the mirror image: card 1 bottom-left with its large corner there.
+        val left = tileCells(rows[0] as GridRow.Tiles<String>, tileCorners(rows, 0), 3, leftHanded = true)
+        assertEquals(listOf("1", "2", "3"), left.map { it?.item })
+        assertEquals(big(bl = true), left[0]?.corners)
+        assertEquals(big(tr = true, br = true), left[2]?.corners)
+    }
+
+    @Test fun tileIconsSitOnTheThumbSideLikeOneColumn() {
+        val rows = gridRows(listOf("1", "2", "3"), { false }, columns = 3)
+        val tiles = rows[0] as GridRow.Tiles<String>
+        assertEquals(true, tileCells(tiles, tileCorners(rows, 0), 3, leftHanded = false).all { it?.iconOnRight == true })
+        assertEquals(true, tileCells(tiles, tileCorners(rows, 0), 3, leftHanded = true).all { it?.iconOnRight == false })
     }
 
     @Test fun gridPairOrderIsTheHandOrderRule() {

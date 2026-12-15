@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -78,7 +80,9 @@ fun HistoryScreen(
 ) {
     val directory by viewModel.directory.collectAsState()
     val history by viewModel.history.collectAsState()
-    val singleColumn by viewModel.singleColumn.collectAsState()
+    val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
+    val grid by viewModel.gridSettings.collectAsState()
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val gridState = rememberLazyListState()
@@ -90,6 +94,15 @@ fun HistoryScreen(
     val searchResults = remember(directory, query) { if (query.isBlank()) emptyList() else directory.results(query) }
     val historyMax by viewModel.historyMax.collectAsState()
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
+    // Grid size and name tags (Settings > Grid size): the list shows history or search results, each with its own.
+    val historySpec = grid[GridSurface.History]
+    val historyColumns = GridSize.listColumns(historySpec, autoSingleColumn, smallestWidth)
+    val listSpec = grid[if (searching) GridSurface.Results else GridSurface.History]
+    val listColumns = GridSize.listColumns(listSpec, autoSingleColumn, smallestWidth)
+    val homeSpec = grid[GridSurface.Home]
+    val dockSpec = grid[GridSurface.Dock]
+    val dockSlots = GridSize.clamp(dockSpec.columns, smallestWidth)
+    val dockIconSize = dockSlots?.let { gridIconSize(iconSize, it) } ?: iconSize
 
     // The favorites dock: capped to what fits, hidden when empty.
     val favorites by viewModel.favorites.collectAsState()
@@ -97,13 +110,19 @@ fun HistoryScreen(
     val dockSort by viewModel.dockSort.collectAsState()
     val leftHanded by viewModel.leftHanded.collectAsState()
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
-    val dockItems = remember(favorites, capacity, dockSort, leftHanded) {
-        DockOrder.visual(favorites.take(capacity), dockSort, leftHanded)
+    // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
+    val dockCap = maxOf(capacity, dockSlots ?: 0)
+    val dockItems = remember(favorites, dockCap, dockSort, leftHanded) {
+        DockOrder.visual(favorites.take(dockCap), dockSort, leftHanded)
     }
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
-    val dockHeight = if (if (searching) showSearchApps else dockItems.isNotEmpty()) cardHeight(iconSize) else 0.dp
+    val dockHeight = when {
+        searching -> if (showSearchApps) cardHeight(iconSize) else 0.dp
+        dockItems.isNotEmpty() -> dockRowHeight(dockIconSize, dockSpec.labels)
+        else -> 0.dp
+    }
 
     // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
     // search bar has the focus. Coming back to the launcher closes it again.
@@ -191,13 +210,13 @@ fun HistoryScreen(
         val windowHeight = rememberStableHeight(maxHeight, config.screenWidthDp, config.screenHeightDp, config.fontScale)
         val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val cardHeightDp = cardHeight(iconSize)
+        val cardHeightDp = gridCardHeight(gridIconSize(iconSize, historyColumns), historyColumns, historySpec.labels)
         val fit = History.fitCount(
             availableDp = (windowHeight - safeTop - TopContentExtraPadding -
                 searchAreaHeight(navBottom, searchBarHeight, dockSpace(true, dockHeight))).value,
             cardDp = cardHeightDp.value,
             spacingDp = CardSpacing.value,
-            columns = if (singleColumn) 1 else 2,
+            columns = historyColumns,
         )
         LaunchedEffect(fit) { viewModel.reportHistoryFit(fit) }
         val limit = History.limit(historyMax, fit)
@@ -224,7 +243,9 @@ fun HistoryScreen(
                 } else FavoritesDock(
                     items = dockItems,
                     coloredCards = coloredCards,
-                    iconSize = iconSize,
+                    iconSize = dockIconSize,
+                    slots = dockSlots,
+                    labels = dockSpec.labels,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -275,6 +296,8 @@ fun HistoryScreen(
                         undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
                         selectedKey = selectedKey,
                         modifier = frost,
+                        fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
+                        labels = homeSpec.labels,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
@@ -288,7 +311,8 @@ fun HistoryScreen(
                         // gesture) but is not seen.
                         modifier = (if (draggingIn) Modifier.graphicsLayer { alpha = 0f } else Modifier).then(frost),
                         contentPadding = padding,
-                        singleColumn = singleColumn,
+                        columns = listColumns,
+                        labels = listSpec.labels,
                         userScrollEnabled = scrollEnabled,
                         selectedKey = selectedKey,
                     )
@@ -370,7 +394,11 @@ fun AppDrawerScreen(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     val items = remember(directory, query) { directory.appResults(query) }
-    val singleColumn by viewModel.singleColumn.collectAsState()
+    val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
+    val grid by viewModel.gridSettings.collectAsState()
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
+    val drawerSpec = grid[GridSurface.Drawer]
+    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
 
     val back = {
         focusManager.clearFocus(force = true)
@@ -467,7 +495,8 @@ fun AppDrawerScreen(
             state = gridState,
             modifier = frost,
             contentPadding = padding,
-            singleColumn = singleColumn,
+            columns = drawerColumns,
+            labels = drawerSpec.labels,
             selectedKey = (overlay as? Overlay.Menu)?.item?.key,
             selectedKeys = if (editing) pickedKeys else emptySet(),
             arriveOnOpen = true,
@@ -498,7 +527,11 @@ fun HiddenAppsScreen(
     val focusManager = LocalFocusManager.current
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val items = remember(directory, query) { directory.hiddenResults(query) }
-    val singleColumn by viewModel.singleColumn.collectAsState()
+    val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
+    val grid by viewModel.gridSettings.collectAsState()
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
+    val drawerSpec = grid[GridSurface.Drawer]
+    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
 
     val back = {
@@ -583,7 +616,8 @@ fun HiddenAppsScreen(
                 state = gridState,
                 modifier = frost,
                 contentPadding = padding,
-                singleColumn = singleColumn,
+                columns = drawerColumns,
+            labels = drawerSpec.labels,
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
             )

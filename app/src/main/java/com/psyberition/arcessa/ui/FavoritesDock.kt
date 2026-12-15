@@ -8,6 +8,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -63,6 +71,10 @@ fun FavoritesDock(
     /** A drag was tried while [reorderEnabled] is false. */
     onReorderBlocked: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The dock's grid size (Settings > Grid size): null (Auto) spreads the items over the row as always. */
+    slots: Int? = null,
+    /** Name tags under the icons. */
+    labels: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val byKey = remember(items) { items.associateBy { it.key } }
@@ -92,6 +104,8 @@ fun FavoritesDock(
         actions = actions,
         iconEpoch = iconEpoch,
         modifier = modifier,
+        slots = slots,
+        labels = labels,
         reorder = DockReorder(
             state = reorder,
             keyOf = { shown[it].key },
@@ -117,10 +131,24 @@ internal class DockReorder(
     val moveActions: (index: Int) -> List<CustomAccessibilityAction>,
 )
 
+/** The height of a dock row with icons of [iconSize], with or without name tags under them. */
+@Composable
+fun dockRowHeight(iconSize: Dp, labels: Boolean): Dp {
+    if (!labels) return cardHeight(iconSize)
+    val line = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
+    return maxOf(cardHeight(iconSize), iconSize + DockLabelSpacing + line + CardInnerVerticalPadding * 2)
+}
+
+private val DockLabelSpacing = 2.dp
+
 /**
  * The shared row of the favorites dock and the search apps bar. [icon] draws the picture inside the
  * item. When [scrollWhenOverflow] is set and more than [capacity] items are given, the row scrolls
  * horizontally with items spaced as if exactly [capacity] of them fitted.
+ *
+ * [slots] (the dock's grid size; null = Auto) makes the row exactly that many positions wide: the
+ * items, already in drawing order, fill it from the thumb's end by [HandOrder] and the empty
+ * positions are on the far side; more items than [slots] scroll. [labels] puts each name under its icon.
  */
 @Composable
 internal fun IconDockRow(
@@ -138,8 +166,28 @@ internal fun IconDockRow(
     capacity: Int = Int.MAX_VALUE,
     reorder: DockReorder? = null,
     startAtEnd: Boolean = false,
+    slots: Int? = null,
+    labels: Boolean = false,
     icon: @Composable (index: Int, corners: CardCorners) -> Unit,
 ) {
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    // What goes inside a slot: the icon, with its name under it when name tags are on. The slot
+    // already tells the screen reader the name, so the drawn one is left out of its semantics.
+    val cell: @Composable (Int, CardCorners) -> Unit = if (!labels) icon else { index, corners ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            icon(index, corners)
+            Spacer(Modifier.height(DockLabelSpacing))
+            Text(
+                text = label(index),
+                modifier = Modifier.clearAndSetSemantics {},
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall.let { if (coloredCards) it else it.copy(shadow = LabelShadow) },
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
     // The row is drawn above its neighbours (the search pill) while a favorite is being dragged.
     val container = if (reorder != null) {
         Modifier.zIndex(if (reorder.state.isBusy) 1f else 0f).reorderContainer(reorder.state)
@@ -147,17 +195,24 @@ internal fun IconDockRow(
         Modifier
     }
     if (count == 0) return
-    val height = cardHeight(iconSize)
-    val overflow = scrollWhenOverflow && count > capacity
+    val height = dockRowHeight(iconSize, labels)
+    val fixed = slots?.coerceAtLeast(1)
+    val rowCapacity = fixed ?: capacity
+    val overflow = (scrollWhenOverflow || fixed != null) && count > rowCapacity
+    // A fixed-size row with room to spare: empty positions on the side away from the thumb.
+    val empty = if (fixed != null && !overflow) fixed - count else 0
+    val emptyBefore = if (leftHanded) 0 else empty
+    val emptyAfter = empty - emptyBefore
+    val openAtEnd = startAtEnd || (fixed != null && !leftHanded)
     val scroll = rememberScrollState()
     // A scrolling row opens at the thumb's end, where its first item is.
-    LaunchedEffect(scroll.maxValue, overflow, startAtEnd) {
-        if (overflow && startAtEnd) scroll.scrollTo(scroll.maxValue)
+    LaunchedEffect(scroll.maxValue, overflow, openAtEnd) {
+        if (overflow && openAtEnd) scroll.scrollTo(scroll.maxValue)
     }
     if (coloredCards) {
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         val cardWidth = if (overflow) {
-            (screenWidth - CardHorizontalMargin * 2 - CardSpacing * (capacity - 1)) / capacity
+            (screenWidth - CardHorizontalMargin * 2 - CardSpacing * (rowCapacity - 1)) / rowCapacity
         } else {
             0.dp
         }
@@ -169,6 +224,7 @@ internal fun IconDockRow(
                 .padding(horizontal = CardHorizontalMargin),
             horizontalArrangement = Arrangement.spacedBy(CardSpacing),
         ) {
+            repeat(emptyBefore) { Spacer(Modifier.weight(1f)) }
             for (index in 0 until count) {
                 DockSlot(
                     iconKey(index), label(index), rowCorners(index, count), height, actions, iconEpoch,
@@ -176,17 +232,18 @@ internal fun IconDockRow(
                     onLongClick = onLongClick?.let { l -> { l(index) } },
                     modifier = if (overflow) Modifier.width(cardWidth) else Modifier.weight(1f),
                     reorder = reorder?.let { SlotReorder(it, index) },
-                ) { icon(index, rowCorners(index, count)) }
+                ) { cell(index, rowCorners(index, count)) }
             }
+            repeat(emptyAfter) { Spacer(Modifier.weight(1f)) }
         }
     } else {
         // The hit padding grows each item outwards, so the row starts that much before the first icon.
         val itemWidth = iconSize + DockHitPadding * 2
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         val sidePadding = CardHorizontalMargin + CardInnerHorizontalPadding - DockHitPadding
-        // Gap that puts exactly [capacity] items on the two outer icon positions.
-        val spreadGap = if (overflow && capacity > 1) {
-            ((screenWidth - sidePadding * 2 - itemWidth * capacity) / (capacity - 1)).coerceAtLeast(CardSpacing)
+        // Gap that puts exactly [rowCapacity] items on the two outer icon positions.
+        val spreadGap = if (overflow && rowCapacity > 1) {
+            ((screenWidth - sidePadding * 2 - itemWidth * rowCapacity) / (rowCapacity - 1)).coerceAtLeast(CardSpacing)
         } else {
             CardSpacing
         }
@@ -198,11 +255,18 @@ internal fun IconDockRow(
                 .padding(horizontal = sidePadding),
             horizontalArrangement = when {
                 overflow -> Arrangement.spacedBy(spreadGap)
+                // A fixed-size row spreads its positions (empty ones included) like a full row.
+                fixed != null -> if (fixed == 1) {
+                    if (leftHanded) Arrangement.Start else Arrangement.End
+                } else {
+                    Arrangement.SpaceBetween
+                }
                 // A lone icon leans to the preferred side instead of sitting in the middle.
                 count == 1 -> if (LocalHandedness.current == Handedness.Right) Arrangement.End else Arrangement.Start
                 else -> Arrangement.SpaceBetween
             },
         ) {
+            repeat(emptyBefore) { Spacer(Modifier.width(itemWidth)) }
             for (index in 0 until count) {
                 val corners = rowCorners(index, count)
                 DockSlot(
@@ -211,8 +275,9 @@ internal fun IconDockRow(
                     onLongClick = onLongClick?.let { l -> { l(index) } },
                     modifier = Modifier.width(itemWidth),
                     reorder = reorder?.let { SlotReorder(it, index) },
-                ) { icon(index, corners) }
+                ) { cell(index, corners) }
             }
+            repeat(emptyAfter) { Spacer(Modifier.width(itemWidth)) }
         }
     }
 }
