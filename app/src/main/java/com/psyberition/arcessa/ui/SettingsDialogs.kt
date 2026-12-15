@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, UnhideAll }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp

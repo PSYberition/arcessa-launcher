@@ -3,6 +3,7 @@ package com.psyberition.arcessa.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -372,6 +373,7 @@ fun HiddenAppsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     // The lock picker and what it leads to. The page is already unlocked while it is open.
     var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
+    var confirmUnhideAll by remember { mutableStateOf(false) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -421,6 +423,17 @@ fun HiddenAppsScreen(
         )
         null -> Unit
     }
+    if (confirmUnhideAll) {
+        UnhideAllDialog(
+            count = directory.hiddenCount,
+            lockSet = lock.mode != HiddenLockMode.None,
+            onConfirm = {
+                confirmUnhideAll = false
+                lock.unhideAll()
+            },
+            onDismiss = { confirmUnhideAll = false },
+        )
+    }
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
@@ -450,16 +463,40 @@ fun HiddenAppsScreen(
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
             )
-            // The lock: a round button in the top corner on the side away from the thumb.
-            RoundIconButton(
-                iconRes = if (lock.mode == HiddenLockMode.None) R.drawable.ic_lock_open else R.drawable.ic_lock,
-                description = "Hidden apps lock",
-                onClick = { lockDialog = HiddenLockDialog.Picker },
+            // The lock and Unhide all: round buttons in the top corner on the side away from the thumb,
+            // the lock in the outer corner. Unhide all is only there while something is hidden.
+            val leftHanded = LocalHandedness.current == Handedness.Left
+            Row(
                 modifier = Modifier
-                    .align(if (LocalHandedness.current == Handedness.Left) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (leftHanded) Alignment.TopStart else Alignment.TopEnd)
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(12.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val lockButton = @Composable {
+                    RoundIconButton(
+                        iconRes = if (lock.mode == HiddenLockMode.None) R.drawable.ic_lock_open else R.drawable.ic_lock,
+                        description = "Hidden apps lock",
+                        onClick = { lockDialog = HiddenLockDialog.Picker },
+                    )
+                }
+                val unhideButton = @Composable {
+                    if (directory.hiddenCount > 0) {
+                        RoundIconButton(
+                            iconRes = R.drawable.ic_visibility,
+                            description = "Unhide all apps",
+                            onClick = { confirmUnhideAll = true },
+                        )
+                    }
+                }
+                if (leftHanded) {
+                    lockButton()
+                    unhideButton()
+                } else {
+                    unhideButton()
+                    lockButton()
+                }
+            }
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {

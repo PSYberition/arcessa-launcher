@@ -108,10 +108,11 @@ class HiddenAppsLockTest {
         assertFalse(rows().any { it.title.contains("Require screen lock") || it.id == "hidden_apps_lock" })
     }
 
-    @Test fun unhideAllIsAnActionNextToHiddenApps() {
-        val ids = rows().map { it.id }
-        assertEquals(ids.indexOf(SettingId.HiddenApps) + 1, ids.indexOf(SettingId.UnhideAll))
-        assertEquals(SettingKind.Action, rows().first { it.id == SettingId.UnhideAll }.kind)
+    @Test fun unhideAllLivesOnTheHiddenAppsPageNotInSettings() {
+        assertFalse(rows().any { it.id == "unhide_all" || it.title == "Unhide all apps" })
+        // Searching for it still leads to the Hidden apps row, where the page offers it.
+        val top = filterSettings(rows(), "unhide all").first { it.kind != SettingKind.Header }
+        assertEquals(SettingId.HiddenApps, top.id)
     }
 
     @Test fun lockPinAndHiddenSearchesPutHiddenAppsFirst() {

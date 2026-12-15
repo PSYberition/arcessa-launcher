@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,7 +75,6 @@ import com.psyberition.arcessa.data.HiddenLockMode
 import androidx.biometric.BiometricManager
 import com.psyberition.arcessa.ui.HiddenLockActions
 import com.psyberition.arcessa.ui.PinEntryDialog
-import com.psyberition.arcessa.ui.UnhideAllDialog
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
 import com.psyberition.arcessa.ui.HistoryMaxDialog
@@ -150,6 +151,25 @@ class MainActivity : FragmentActivity() {
 
     /** Set before sending the user to a system screen, so coming back doesn't jump to the app list. */
     private var skipNextHomeReset = false
+
+    private var hiddenListSecure = false
+
+    /**
+     * Keeps the Hidden apps list out of the Recents thumbnail while it is showing. Android 13+ has a
+     * switch for just Recents (normal screenshots keep working); older versions only have FLAG_SECURE,
+     * which also blocks screenshots, so it is set for that page only.
+     */
+    private fun setHiddenListSecure(secure: Boolean) {
+        if (secure == hiddenListSecure) return
+        hiddenListSecure = secure
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!secure)
+        } else if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 
     /** Bumped when the launcher leaves the foreground, so the hidden-apps list locks again. */
     private val backgroundCount = mutableIntStateOf(0)
@@ -481,6 +501,10 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(page) {
                     if (page != Page.Hidden) setHiddenUnlocked(false)
                 }
+                // The hidden list stays out of the Recents preview (and, before Android 13, screenshots)
+                // while it is on screen. Every other page leaves normal screenshots alone.
+                val listOnScreen = page == Page.Hidden && hiddenVisible
+                SideEffect { setHiddenListSecure(listOnScreen) }
                 var query by rememberSaveable { mutableStateOf("") }
                 // Choosing a tag to edit (from Settings or an app's tag dialog) opens the app drawer in edit mode.
                 val editingTag by viewModel.editingTag.collectAsState()
@@ -563,6 +587,11 @@ class MainActivity : FragmentActivity() {
                                 setHiddenUnlocked(true)
                             },
                             setUpDeviceLock = ::openDeviceLockSetup,
+                            unhideAll = {
+                                // Already unlocked: the list is open. The lock goes with the hidden list.
+                                viewModel.unhideAllApps()
+                                setHiddenUnlocked(true)
+                            },
                         ),
                         onBack = {
                             setHiddenUnlocked(false)
@@ -583,18 +612,6 @@ class MainActivity : FragmentActivity() {
                             onToggleShortcuts = ::toggleShortcuts,
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
                             onOpenHidden = openHidden,
-                            lockSet = hiddenLockActive,
-                            onUnhideAll = {
-                                val unhide = {
-                                    viewModel.unhideAllApps()
-                                    setHiddenUnlocked(false)
-                                }
-                                if (hiddenLockActive) {
-                                    verifyHiddenLock("Confirm it's you to unhide all apps") { ok -> if (ok) unhide() }
-                                } else {
-                                    unhide()
-                                }
-                            },
                             // A hidden-apps lock (Device or Custom PIN) has to be passed first, also when the
                             // row was reached through Settings search. With None, nothing changes.
                             verifyHiddenLock = ::verifyHiddenLock,
@@ -702,8 +719,6 @@ private fun SettingsScreen(
     onToggleShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
     onOpenHidden: () -> Unit,
-    lockSet: Boolean,
-    onUnhideAll: () -> Unit,
     /** Asks for the hidden-apps lock that applies now; the result is true when it was passed (or none applies). */
     verifyHiddenLock: (subtitle: String, onResult: (Boolean) -> Unit) -> Unit,
     hiddenLockMode: HiddenLockMode,
@@ -903,15 +918,6 @@ private fun SettingsScreen(
             onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
             onDismiss = { dialog = null },
         )
-        SettingsDialog.UnhideAll -> UnhideAllDialog(
-            count = directory.hiddenCount,
-            lockSet = lockSet,
-            onConfirm = {
-                dialog = null
-                onUnhideAll()
-            },
-            onDismiss = { dialog = null },
-        )
         SettingsDialog.Tags -> TagManagerDialog(
             book = tagBook,
             onCreate = viewModel::createTag,
@@ -1002,9 +1008,6 @@ private fun SettingsScreen(
                 SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()
-                SettingId.UnhideAll ->
-                    if (directory.hiddenCount == 0) Toast.makeText(context, "No hidden apps", Toast.LENGTH_SHORT).show()
-                    else dialog = SettingsDialog.UnhideAll
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
                 SettingId.Shortcuts -> onToggleShortcuts()

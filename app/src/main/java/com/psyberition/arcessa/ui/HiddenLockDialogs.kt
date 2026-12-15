@@ -36,7 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * What the hidden-apps page (and Unhide all) need from the activity to change or check the lock.
+ * What the hidden-apps page (lock picker and Unhide all) needs from the activity to change or check the lock.
  * [mode] is the lock that applies right now (see [HiddenAppsLock.effectiveMode]).
  */
 class HiddenLockActions(
@@ -49,6 +49,8 @@ class HiddenLockActions(
     val setPin: suspend (String) -> Unit,
     /** Opens Android's settings to add a screen lock. */
     val setUpDeviceLock: () -> Unit,
+    /** Unhides every app and removes the lock. The page is already unlocked, so nothing is asked again. */
+    val unhideAll: () -> Unit,
 )
 
 /** The lock picker: Device, Custom PIN or None. */
@@ -244,7 +246,7 @@ private fun PinError(text: String) {
     )
 }
 
-/** Asks before Unhide all. [lockSet] adds that the lock goes with it and has to be confirmed. */
+/** Asks before Unhide all, from the unlocked Hidden apps page. [lockSet] adds that the lock goes with it. */
 @Composable
 fun UnhideAllDialog(count: Int, lockSet: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     LauncherDialog(onDismiss) {
@@ -252,7 +254,7 @@ fun UnhideAllDialog(count: Int, lockSet: Boolean, onConfirm: () -> Unit, onDismi
         DialogNote(
             (if (count == 1) "The 1 hidden app" else "All $count hidden apps") +
                 " will show in the drawer, search and history again. " +
-                if (lockSet) "The hidden apps lock is removed too, and you are asked for it first." else "Hide them again any time from an app's long-press menu.",
+                if (lockSet) "The hidden apps lock is removed too." else "Hide them again any time from an app's long-press menu.",
         )
         Row(
             Modifier.fillMaxWidth().padding(16.dp),

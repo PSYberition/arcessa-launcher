@@ -263,7 +263,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Time left, in ms, before a PIN can be tried again (0 when it can). */
     fun hiddenPinWaitMs(): Long = hiddenLock.pinWaitMs()
 
-    /** Settings > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
+    /** Hidden apps page > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
     fun unhideAllApps() {
         visibility.clearHidden()
         hiddenLock.setNone()
