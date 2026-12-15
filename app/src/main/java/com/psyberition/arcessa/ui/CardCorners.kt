@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.unit.Dp
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.SlotPlacement
 
 /**
  * Which corners of a card are large. Cards that touch form one block, so only the block's outer
@@ -131,6 +132,24 @@ fun slotGridCorners(occupied: List<Boolean>, columns: Int, leftHanded: Boolean):
             right = HomeGrid.Cell(cell.row, cell.column + 1) in cells,
         )
     }
+}
+
+/**
+ * The corners of every card of a dock (or the search apps bar) of [count] cards in a grid [columns] wide and
+ * [maxRows] tall, by logical index. A dock that fits is one group across its rows (see [slotGridCorners]); one
+ * with more than fits scrolls its top row, and then each row is a group of its own.
+ */
+fun dockCorners(count: Int, columns: Int, maxRows: Int, leftHanded: Boolean): List<CardCorners> {
+    val cols = columns.coerceAtLeast(1)
+    val max = maxRows.coerceAtLeast(1)
+    if (!SlotPlacement.overflows(count, cols, max)) return slotGridCorners(List(count) { true }, cols, leftHanded)
+    val pos = List(count) { SlotPlacement.place(it, count, cols, max, leftHanded, scrollOverflow = true) }
+    val out = Array(count) { CardCorners.All }
+    for ((_, indices) in pos.indices.groupBy { pos[it].row }) {
+        val inRow = indices.sortedBy { pos[it].column }
+        inRow.forEachIndexed { k, i -> out[i] = rowCorners(k, inRow.size) }
+    }
+    return out.toList()
 }
 
 /** The rounded shape for these corners: [large] where flagged, [small] elsewhere. Left and right stay put in right-to-left layouts. */

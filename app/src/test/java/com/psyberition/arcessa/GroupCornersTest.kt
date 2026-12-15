@@ -2,6 +2,8 @@ package com.psyberition.arcessa
 
 import com.psyberition.arcessa.ui.CardCorners
 import com.psyberition.arcessa.ui.cellCorners
+import com.psyberition.arcessa.ui.dockCorners
+import com.psyberition.arcessa.ui.rowCorners
 import com.psyberition.arcessa.ui.slotGridCorners
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -57,5 +59,37 @@ class GroupCornersTest {
         assertEquals(CardCorners.All, right[3])
         // Left-handed is the mirror image, slot for slot.
         for (i in occupied.indices) assertEquals(right[i].mirrored(), left[i])
+    }
+
+    @Test fun dockRowIsOneGroupAcrossItsCards() {
+        // One row of 3 (right-handed: the first card at the right end): the ends are round outside, small inside.
+        val c = dockCorners(3, columns = 3, maxRows = 1, leftHanded = false)
+        assertEquals(listOf(rowCorners(2, 3), rowCorners(1, 3), rowCorners(0, 3)), c)
+        val l = dockCorners(3, columns = 3, maxRows = 1, leftHanded = true)
+        assertEquals(listOf(rowCorners(0, 3), rowCorners(1, 3), rowCorners(2, 3)), l)
+    }
+
+    @Test fun dockRowsThatFitAreOneGroupAcrossRows() {
+        // 2x2 dock: every card shares an edge with the one above or below, so those corners are small.
+        val c = dockCorners(4, columns = 2, maxRows = 2, leftHanded = false)
+        assertEquals(slotGridCorners(List(4) { true }, 2, false), c)
+        assertEquals(slotGridCorners(List(4) { true }, 2, true), dockCorners(4, 2, 2, leftHanded = true))
+        // A part-filled top row: the lone top card is small only toward the card below it.
+        val part = dockCorners(3, columns = 2, maxRows = 3, leftHanded = false)
+        assertEquals(slotGridCorners(List(3) { true }, 2, false), part)
+        assertEquals(CardCorners(true, true, false, false), part[2])
+    }
+
+    @Test fun anOverflowingDockRoundsEachRowOnItsOwn() {
+        // 2 per row, 2 rows, 5 items: the bottom row is 2 cards, the scrolling top row 3. Each row is its own group.
+        val c = dockCorners(5, columns = 2, maxRows = 2, leftHanded = false)
+        assertEquals(listOf(rowCorners(1, 2), rowCorners(0, 2)), c.take(2))
+        // The top row, left to right: items 4, 3, 2 (the first of the row at the thumb end).
+        assertEquals(rowCorners(0, 3), c[4])
+        assertEquals(rowCorners(1, 3), c[3])
+        assertEquals(rowCorners(2, 3), c[2])
+        val l = dockCorners(5, columns = 2, maxRows = 2, leftHanded = true)
+        assertEquals(listOf(rowCorners(0, 2), rowCorners(1, 2)), l.take(2))
+        assertEquals(listOf(rowCorners(0, 3), rowCorners(1, 3), rowCorners(2, 3)), l.drop(2))
     }
 }

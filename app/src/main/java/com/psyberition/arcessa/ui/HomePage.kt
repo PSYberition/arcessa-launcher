@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -66,7 +65,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
@@ -470,50 +468,46 @@ fun FreeArrangeHome(
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp)),
                 )
             }
+            val shownKeys = state.shownKeys
+            // Colored cards next to each other read as one group: shared edges get the small radius.
+            val occupied = shownKeys.take(capacity).map { !isEmptySlotKey(it) }
+            val groups = remember(occupied, columns, leftHanded) { slotGridCorners(occupied, columns, leftHanded) }
+            val target = state.targetSlot
             SharedSlotGrid(
+                count = shownKeys.size,
                 columns = columns,
-                cellHeight = cellHeight,
-                sideMargin = HomeSideMargin,
+                maxRows = rows,
                 leftHanded = leftHanded,
+                cellHeight = cellHeight,
+                sizing = SlotSizing.Equal(HomeSideMargin),
                 modifier = Modifier
                     .fillMaxSize()
                     .reorderContainer(state)
                     .then(if (pages != null) Modifier.pageMenuOnEmptySpace(state) { pages.onPageMenu(page) } else Modifier),
-            ) {
-                val shownKeys = state.shownKeys
-                // Colored cards next to each other read as one group: shared edges get the small radius.
-                val occupied = shownKeys.take(capacity).map { !isEmptySlotKey(it) }
-                val groups = remember(occupied, columns, leftHanded) { slotGridCorners(occupied, columns, leftHanded) }
-                val target = state.targetSlot
-                shownKeys.forEachIndexed { index, key ->
-                    androidx.compose.runtime.key(key) {
-                        val item = itemFor(key)
-                        if (item == null) {
-                            EmptySlot(state, index, showing = dragging, target = target == index)
-                        } else {
-                            val tileShape = if (coloredCards) groups.getOrElse(index) { CardCorners.All }.toShape() else shape
-                            val moves = moveActions(state, key, index, columns, capacity, leftHanded) +
-                                pageMoveActions(pages, key, item.label, page, pageCount, byKey.size) +
-                                CustomAccessibilityAction("Remove from Home") {
-                                    homeActions.onRemove(key, item.label)
-                                    true
-                                }
-                            ReorderSlot(
-                                state = state,
-                                key = key,
-                                index = index,
-                                shape = tileShape,
-                                label = item.label,
-                                modifier = Modifier
-                                    .then(if (coloredCards) Modifier.padding(CardSpacing / 2) else Modifier)
-                                    .clip(tileShape)
-                                    .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
-                                    .selectedAccent(item.key == selectedKey, tileShape),
-                                moveActions = moves,
-                            ) {
-                                HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels, coloredCards)
-                            }
+                slotKey = { shownKeys[it] },
+            ) { index ->
+                val key = shownKeys[index]
+                val item = itemFor(key)
+                if (item == null) {
+                    EmptySlot(state, index, showing = dragging, target = target == index)
+                } else {
+                    val tileShape = if (coloredCards) groups.getOrElse(index) { CardCorners.All }.toShape() else shape
+                    val moves = moveActions(state, key, index, columns, capacity, leftHanded) +
+                        pageMoveActions(pages, key, item.label, page, pageCount, byKey.size) +
+                        CustomAccessibilityAction("Remove from Home") {
+                            homeActions.onRemove(key, item.label)
+                            true
                         }
+                    GridSlot(
+                        shape = tileShape,
+                        label = item.label,
+                        modifier = if (coloredCards) Modifier.padding(CardSpacing / 2) else Modifier,
+                        overlay = Modifier
+                            .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
+                            .selectedAccent(item.key == selectedKey, tileShape),
+                        reorder = SlotReorder(state, key, index, moves),
+                    ) {
+                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels, coloredCards)
                     }
                 }
             }

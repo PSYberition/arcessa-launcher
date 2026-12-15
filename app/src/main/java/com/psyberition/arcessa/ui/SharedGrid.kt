@@ -1,32 +1,26 @@
 package com.psyberition.arcessa.ui
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import com.psyberition.arcessa.data.SlotMetrics
+import com.psyberition.arcessa.data.SlotPlacement
+import com.psyberition.arcessa.data.DockScroll
+import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
-import com.psyberition.arcessa.data.DockRows
-import com.psyberition.arcessa.data.DockScroll
-import com.psyberition.arcessa.data.SearchApp
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.data.GridPlacement
 import com.psyberition.arcessa.data.HandOrder
-import com.psyberition.arcessa.data.HomeGrid
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -320,199 +313,175 @@ internal fun <T : Any> gridRows(
 internal fun <T : Any> visualRowsTopToBottom(rows: List<GridRow<T>>, bottomUp: Boolean): List<GridRow<T>> =
     if (bottomUp) rows.asReversed() else rows
 
+/** How the cells of one row of a slot grid are sized across the width (see [SlotMetrics]). */
+internal sealed interface SlotSizing {
+    /** Equal cells, [sideMargin] in from the edges and [gap] apart: the Grid home's tiles and the colored dock cards. */
+    data class Equal(val sideMargin: Dp, val gap: Dp = 0.dp) : SlotSizing
+
+    /** Cells [itemWidth] wide spread edge to edge: the icon-only dock. */
+    data class Spread(val itemWidth: Dp, val sideMargin: Dp) : SlotSizing
+
+    /** Cells [cellWidth] wide with [gap] between: a row wider than the screen, which scrolls. */
+    data class Fixed(val cellWidth: Dp, val gap: Dp, val sideMargin: Dp) : SlotSizing
+}
+
+private fun Density.spanOf(sizing: SlotSizing, column: Int, columns: Int, width: Int, leftHanded: Boolean): SlotMetrics.Span = when (sizing) {
+    is SlotSizing.Equal -> SlotMetrics.equal(column, columns, width.toFloat(), sizing.sideMargin.toPx(), sizing.gap.toPx())
+    is SlotSizing.Spread -> SlotMetrics.spread(column, columns, width.toFloat(), sizing.sideMargin.toPx(), sizing.itemWidth.toPx(), leftHanded)
+    is SlotSizing.Fixed -> SlotMetrics.fixed(column, sizing.cellWidth.toPx(), sizing.gap.toPx(), sizing.sideMargin.toPx())
+}
+
 /**
- * Placement for icon grids (the dock, the search apps bar): one row, or rows stacked upwards.
- */
-/**
- * The shared grid's icon row: the favorites dock (one row, and each row of a dock with several
- * rows) and the search apps bar. [icon] draws the picture inside the
- * item. When [scrollWhenOverflow] is set and more than [capacity] items are given, the row scrolls
- * horizontally with items spaced as if exactly [capacity] of them fitted.
+ * The slot layout of the shared grid, for every screen that draws a fixed grid of slots: the Grid home,
+ * the dock (every row of it) and the search apps bar. Logical item i, drawn by [slot], goes where
+ * [SlotPlacement.place] puts it, which goes through [HandOrder]: the bottom row first, from the thumb
+ * corner. Cells are [cellHeight] tall, sized across the width by [sizing] and [rowGap] apart; a
+ * [wrapHeight] grid is only as tall as its rows, otherwise it fills its height and sits at the bottom.
  *
- * [slots] (the dock's grid size; null = Auto) makes the row exactly that many positions wide: the
- * items, already in drawing order, fill it from the thumb's end by [HandOrder] and the empty
- * positions are on the far side; more items than [slots] scroll. [labels] puts each name under its icon.
+ * With [scrollOverflow], more items than [columns] x [maxRows] make the top row one row that takes all
+ * the rest and scrolls sideways (sized by it), opening at the thumb's end; the rows below stay full.
+ * Children are keyed by [slotKey] so a reorder moves the same slot instead of reusing positions.
  */
 @Composable
-internal fun SharedIconRow(
+internal fun SharedSlotGrid(
     count: Int,
-    coloredCards: Boolean,
-    iconSize: Dp,
-    iconKey: (Int) -> String,
-    label: (Int) -> String,
-    onClick: (Int) -> Unit,
-    onLongClick: ((Int) -> Unit)?,
-    actions: ResultActions,
-    iconEpoch: Int,
+    columns: Int,
+    maxRows: Int,
+    leftHanded: Boolean,
+    cellHeight: Dp,
+    sizing: SlotSizing,
     modifier: Modifier = Modifier,
-    scrollWhenOverflow: Boolean = false,
-    capacity: Int = Int.MAX_VALUE,
-    reorder: DockReorder? = null,
-    startAtEnd: Boolean = false,
-    slots: Int? = null,
-    labels: Boolean = false,
-    /** Colored cards' corners per item, when the row is part of a bigger group (a dock of several rows); null = this row alone. */
-    cornersOf: ((Int) -> CardCorners)? = null,
-    icon: @Composable (index: Int, corners: CardCorners) -> Unit,
+    rowGap: Dp = 0.dp,
+    wrapHeight: Boolean = false,
+    scrollOverflow: SlotSizing.Fixed? = null,
+    slotKey: (Int) -> Any = { it },
+    slot: @Composable (index: Int) -> Unit,
 ) {
-    val leftHanded = LocalHandedness.current == Handedness.Left
-    val cornersAt: (Int) -> CardCorners = cornersOf ?: { index -> rowCorners(index, count) }
-    // What goes inside a slot: the icon, with its name under it when name tags are on. The slot
-    // already tells the screen reader the name, so the drawn one is left out of its semantics.
-    val cell: @Composable (Int, CardCorners) -> Unit = if (!labels) icon else { index, corners ->
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            icon(index, corners)
-            Spacer(Modifier.height(DockLabelSpacing))
-            Text(
-                text = label(index),
-                modifier = Modifier.clearAndSetSemantics {},
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall.let { if (coloredCards) it else it.copy(shadow = LabelShadow) },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-    // The row is drawn above its neighbours (the search pill) while a favorite is being dragged.
-    val container = if (reorder != null && reorder.ownContainer) {
-        Modifier.zIndex(if (reorder.state.isBusy) 1f else 0f).reorderContainer(reorder.state)
-    } else {
-        Modifier
-    }
-    if (count == 0) return
-    val height = dockRowHeight(iconSize, labels)
-    val fixed = slots?.coerceAtLeast(1)
-    val rowCapacity = fixed ?: capacity
-    val overflow = (scrollWhenOverflow || fixed != null) && count > rowCapacity
-    // A fixed-size row with room to spare: empty positions on the side away from the thumb.
-    val empty = if (fixed != null && !overflow) fixed - count else 0
-    val emptyBefore = if (leftHanded) 0 else empty
-    val emptyAfter = empty - emptyBefore
-    val openAtEnd = startAtEnd || (fixed != null && !leftHanded)
-    val scroll = rememberScrollState()
-    // A scrolling row opens at the thumb's end, where its first item is, and follows that end while its
-    // content changes. Once the user has dragged it, it stays where they left it.
-    var userScrolled by remember(overflow, openAtEnd) { mutableStateOf(false) }
-    LaunchedEffect(scroll, overflow, openAtEnd) {
-        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) userScrolled = true }
-    }
-    LaunchedEffect(scroll.maxValue, overflow, openAtEnd, userScrolled) {
-        if (DockScroll.snapsToThumbEnd(overflow, openAtEnd, userScrolled)) scroll.scrollTo(scroll.maxValue)
-    }
-    if (coloredCards) {
-        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-        val cardWidth = if (overflow) {
-            (screenWidth - CardHorizontalMargin * 2 - CardSpacing * (rowCapacity - 1)) / rowCapacity
-        } else {
-            0.dp
-        }
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .then(container)
-                .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)
-                .padding(horizontal = CardHorizontalMargin),
-            horizontalArrangement = Arrangement.spacedBy(CardSpacing),
-        ) {
-            repeat(emptyBefore) { Spacer(Modifier.weight(1f)) }
-            for (index in 0 until count) {
-                DockSlot(
-                    iconKey(index), label(index), cornersAt(index), height, actions, iconEpoch,
-                    onClick = { onClick(index) },
-                    onLongClick = onLongClick?.let { l -> { l(index) } },
-                    modifier = if (overflow) Modifier.width(cardWidth) else Modifier.weight(1f),
-                    reorder = reorder?.let { SlotReorder(it, index) },
-                ) { cell(index, cornersAt(index)) }
-            }
-            repeat(emptyAfter) { Spacer(Modifier.weight(1f)) }
-        }
-    } else {
-        // The hit padding grows each item outwards, so the row starts that much before the first icon.
-        val itemWidth = iconSize + DockHitPadding * 2
-        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-        val sidePadding = CardHorizontalMargin + CardInnerHorizontalPadding - DockHitPadding
-        // Gap that puts exactly [rowCapacity] items on the two outer icon positions.
-        val spreadGap = if (overflow && rowCapacity > 1) {
-            ((screenWidth - sidePadding * 2 - itemWidth * rowCapacity) / (rowCapacity - 1)).coerceAtLeast(CardSpacing)
-        } else {
-            CardSpacing
-        }
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .then(container)
-                .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)
-                .padding(horizontal = sidePadding),
-            horizontalArrangement = when {
-                overflow -> Arrangement.spacedBy(spreadGap)
-                // A fixed-size row spreads its positions (empty ones included) like a full row.
-                fixed != null -> if (fixed == 1) {
-                    if (leftHanded) Arrangement.Start else Arrangement.End
-                } else {
-                    Arrangement.SpaceBetween
+    val cols = columns.coerceAtLeast(1)
+    val max = maxRows.coerceAtLeast(1)
+    val scrolls = scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
+    val below = if (scrolls) cols * (max - 1) else count
+    val used = if (wrapHeight) SlotPlacement.usedRows(count, cols, max) else 0
+    Layout(
+        content = {
+            for (i in 0 until below) key(slotKey(i)) { slot(i) }
+            if (scrolls && scrollOverflow != null) {
+                ScrollingSlotRow(leftHanded, cellHeight, scrollOverflow) {
+                    for (i in below until count) key(slotKey(i)) { slot(i) }
                 }
-                // A lone icon leans to the preferred side instead of sitting in the middle.
-                count == 1 -> if (LocalHandedness.current == Handedness.Right) Arrangement.End else Arrangement.Start
-                else -> Arrangement.SpaceBetween
-            },
-        ) {
-            repeat(emptyBefore) { Spacer(Modifier.width(itemWidth)) }
-            for (index in 0 until count) {
-                val corners = cornersAt(index)
-                DockSlot(
-                    iconKey(index), label(index), corners, height, actions, iconEpoch,
-                    onClick = { onClick(index) },
-                    onLongClick = onLongClick?.let { l -> { l(index) } },
-                    modifier = Modifier.width(itemWidth),
-                    reorder = reorder?.let { SlotReorder(it, index) },
-                ) { cell(index, corners) }
             }
-            repeat(emptyAfter) { Spacer(Modifier.width(itemWidth)) }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val cellH = cellHeight.roundToPx()
+        val gap = rowGap.roundToPx()
+        val height = if (wrapHeight) used * cellH + (used - 1).coerceAtLeast(0) * gap else constraints.maxHeight
+        val rowOf = IntArray(measurables.size)
+        val placeables = measurables.mapIndexed { i, measurable ->
+            if (i < below) {
+                val pos = SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                rowOf[i] = pos.row
+                val span = spanOf(sizing, pos.column, cols, width, leftHanded)
+                val left = span.left.roundToInt()
+                val right = (span.left + span.width).roundToInt()
+                val placeable = measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH))
+                Triple(placeable, left, pos.row)
+            } else {
+                // The scrolling row takes the whole top row.
+                Triple(measurable.measure(Constraints.fixed(width, cellH)), 0, max - 1)
+            }
+        }
+        layout(width, height) {
+            for ((placeable, left, row) in placeables) {
+                placeable.place(left, height - (row + 1) * cellH - row * gap)
+            }
         }
     }
 }
 
+/**
+ * The scrolling top row of a [SharedSlotGrid]: its slots in one row of [sizing] cells, placed by the same
+ * [SlotPlacement] (a single row of every item, thumb corner first), inside a horizontal scroll that opens
+ * at the thumb's end, where the first item is, and follows that end while the content changes. Once the
+ * user has dragged it, it stays where they left it.
+ */
+@Composable
+private fun ScrollingSlotRow(leftHanded: Boolean, cellHeight: Dp, sizing: SlotSizing.Fixed, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val openAtEnd = !leftHanded
+    var userScrolled by remember(openAtEnd) { mutableStateOf(false) }
+    LaunchedEffect(scroll, openAtEnd) {
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) userScrolled = true }
+    }
+    LaunchedEffect(scroll.maxValue, openAtEnd, userScrolled) {
+        if (DockScroll.snapsToThumbEnd(true, openAtEnd, userScrolled)) scroll.scrollTo(scroll.maxValue)
+    }
+    Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
+        Layout(content = content) { measurables, _ ->
+            val n = measurables.size
+            val cellH = cellHeight.roundToPx()
+            val width = SlotMetrics.fixedWidth(n, sizing.cellWidth.toPx(), sizing.gap.toPx(), sizing.sideMargin.toPx()).roundToInt()
+            val placed = measurables.mapIndexed { i, measurable ->
+                val pos = SlotPlacement.place(i, n, n, 1, leftHanded, scrollOverflow = false)
+                val span = spanOf(sizing, pos.column, n, width, leftHanded)
+                val left = span.left.roundToInt()
+                val right = (span.left + span.width).roundToInt()
+                measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH)) to left
+            }
+            layout(width, cellH) { placed.forEach { (placeable, left) -> placeable.place(left, 0) } }
+        }
+    }
+}
+
+/** What a slot needs to be dragged and moved by the reorder state: its key, its slot number and its Move actions. */
+internal class SlotReorder(
+    val state: ReorderState<String>,
+    val key: String,
+    val index: Int,
+    val moveActions: List<CustomAccessibilityAction>,
+)
+
+/**
+ * The one slot composable of the shared grid: a card of [shape] holding [content], drawn the same on
+ * every screen. With [reorder] it is a [ReorderSlot] (taps, long-presses and drags are handled by the
+ * grid's container); without, it is a plain button that calls [onClick] and [onLongClick]. [fill] is the
+ * card's colour (Colored cards) and [overlay] draws on top of it (an outline, a selection accent).
+ * [label] is what the screen reader hears, with the Move actions of [reorder].
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DockSlot(
-    iconKey: String,
+internal fun GridSlot(
+    shape: Shape,
     label: String,
-    corners: CardCorners,
-    height: Dp,
-    actions: ResultActions,
-    iconEpoch: Int,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)?,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
+    fill: Color? = null,
+    overlay: Modifier = Modifier,
     reorder: SlotReorder? = null,
-    content: @Composable () -> Unit,
+    onClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val icon by rememberRenderedIcon(iconKey, actions, iconEpoch)
-    val cardColor = cardFill(icon).fill
-    val haptics = LocalHapticFeedback.current
-    val shape = remember(corners) { corners.toShape() }
+    val look = modifier
+        .clip(shape)
+        .then(if (fill != null) Modifier.background(fill) else Modifier)
+        .then(overlay)
     if (reorder != null) {
-        // Taps, long-presses and drags are handled by the row (see [reorderContainer]); the slot lifts and moves.
         ReorderSlot(
-            state = reorder.dock.state,
-            key = reorder.dock.keyOf(reorder.index),
-            index = reorder.dock.indexOf(reorder.index),
+            state = reorder.state,
+            key = reorder.key,
+            index = reorder.index,
             shape = shape,
             label = label,
-            modifier = modifier
-                .height(height)
-                .clip(shape)
-                .then(if (cardColor != null) Modifier.background(cardColor) else Modifier),
-            moveActions = reorder.dock.moveActions(reorder.index),
-        ) { content() }
+            modifier = look,
+            moveActions = reorder.moveActions,
+            content = content,
+        )
         return
     }
+    val haptics = LocalHapticFeedback.current
     Box(
-        modifier = modifier
-            .height(height)
-            .clip(shape)
-            .then(if (cardColor != null) Modifier.background(cardColor) else Modifier)
+        modifier = look
             .semantics { contentDescription = label }
             .combinedClickable(
                 onClick = onClick,
@@ -524,42 +493,8 @@ private fun DockSlot(
                 },
             ),
         contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-private class SlotReorder(val dock: DockReorder, val index: Int)
-
-/**
- * Free placement on the shared grid: lays its children out as the slots of a fixed grid [columns] wide,
- * child i in the cell of slot i ([HomeGrid.cellOf], which goes through [HandOrder]: the bottom row
- * first, from the thumb corner). Rows count up from the bottom; every child is measured at the cell's
- * size, [sideMargin] in from each side. Empty slots are children too (see [EmptySlot]).
- */
-@Composable
-internal fun SharedSlotGrid(
-    columns: Int,
-    cellHeight: Dp,
-    sideMargin: Dp,
-    leftHanded: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val side = sideMargin.roundToPx()
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val cellW = ((width - side * 2) / columns.coerceAtLeast(1)).coerceAtLeast(0)
-        val cellH = cellHeight.roundToPx()
-        val placeables = measurables.map { it.measure(Constraints.fixed(cellW, cellH)) }
-        layout(width, height) {
-            placeables.forEachIndexed { i, p ->
-                val cell = HomeGrid.cellOf(i, columns, leftHanded)
-                p.place(side + cell.column * cellW, height - (cell.row + 1) * cellH)
-            }
-        }
-    }
+        content = content,
+    )
 }
 
 /**

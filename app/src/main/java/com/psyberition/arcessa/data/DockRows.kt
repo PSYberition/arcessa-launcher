@@ -57,18 +57,6 @@ object DockRows {
     }
 
     /**
-     * [logical] (first item first) as the dock draws it: rows top row first, each row left to right,
-     * by [HandOrder.rows] (bottom row first, thumb corner first). When there are more items than
-     * [perRow] x [maxRows], the top row takes the rest and scrolls, like a single fixed-size row does.
-     */
-    fun <T> rows(logical: List<T>, perRow: Int, maxRows: Int, leftHanded: Boolean): List<List<T>> {
-        val per = perRow.coerceAtLeast(1)
-        val max = maxRows.coerceAtLeast(1)
-        if (logical.size <= per * max) return HandOrder.rows(logical, per, leftHanded)
-        val below = per * (max - 1)
-        return listOf(HandOrder.arrange(logical.drop(below), leftHanded)) + HandOrder.rows(logical.take(below), per, leftHanded)
-    }
-    /**
      * The logical index (first favorite first) of the favorite next to logical [index] on screen in
      * [direction], on a dock grid [columns] wide holding [count] favorites, or null at an edge. The one
      * lookup behind the screen reader's Move actions and the long-press menu's Move actions, so neither
