@@ -52,8 +52,20 @@ class SearchRepository(
     private val _contacts = MutableStateFlow<List<ContactEntry>>(emptyList())
     val contacts: StateFlow<List<ContactEntry>> = _contacts.asStateFlow()
 
+    /** Every shortcut that was read, whatever the user switched off. Empty while nothing wants them. */
+    private val _allShortcuts = MutableStateFlow<List<ShortcutEntry>>(emptyList())
+    val allShortcuts: StateFlow<List<ShortcutEntry>> = _allShortcuts.asStateFlow()
+
+    /** Per-app and per-shortcut off choices, stored under their own key (see [ShortcutChoices]). */
+    private val _shortcutChoices = MutableStateFlow(ShortcutChoices.decode(prefs.getString(ShortcutChoices.PREF, null)))
+    val shortcutChoices: StateFlow<ShortcutChoices> = _shortcutChoices.asStateFlow()
+
+    /** The shortcuts that show everywhere (search, history, dock, home, contact cards, Link picker): [allShortcuts] minus what is off. */
     private val _shortcuts = MutableStateFlow<List<ShortcutEntry>>(emptyList())
     val shortcuts: StateFlow<List<ShortcutEntry>> = _shortcuts.asStateFlow()
+
+    /** True while the Shortcuts page is open: it lists the shortcuts even when the global switch is off. */
+    private var browsingShortcuts = false
 
     /** False when shortcuts are on but the home role is missing, so none can be read. */
     private val _shortcutsAccess = MutableStateFlow(true)
@@ -82,7 +94,7 @@ class SearchRepository(
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {}
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {}
         override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<android.content.pm.ShortcutInfo>, user: UserHandle) {
-            if (_shortcutsEnabled.value) reloadShortcuts(delayMs = 1500)
+            if (wantsShortcuts()) reloadShortcuts(delayMs = 1500)
         }
     }
 
@@ -90,7 +102,7 @@ class SearchRepository(
         if (started) return
         started = true
         if (!DemoMode.blocksShortcuts) launcherApps.registerCallback(shortcutCallback)
-        scope.launch { apps.collect { if (_shortcutsEnabled.value) reloadShortcuts(delayMs = 0) } }
+        scope.launch { apps.collect { if (wantsShortcuts()) reloadShortcuts(delayMs = 0) } }
         if (_contactsEnabled.value) watchContacts()
         if (_deviceSettingsEnabled.value) reloadDeviceSettings()
         refresh()
@@ -140,11 +152,51 @@ class SearchRepository(
     fun setShortcutsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(PREF_SHORTCUTS, enabled).apply()
         _shortcutsEnabled.value = enabled
-        if (enabled) reloadShortcuts(0) else {
-            shortcutsJob?.cancel()
-            _shortcuts.value = emptyList()
-            _shortcutsAccess.value = true
-        }
+        if (enabled) reloadShortcuts(0) else if (!browsingShortcuts) dropShortcuts()
+        publishShortcuts()
+    }
+
+    /** Whether shortcuts are read at all: the global switch is on, or the Shortcuts page is open to list them. */
+    private fun wantsShortcuts() = _shortcutsEnabled.value || browsingShortcuts
+
+    private fun dropShortcuts() {
+        shortcutsJob?.cancel()
+        _allShortcuts.value = emptyList()
+        _shortcutsAccess.value = true
+    }
+
+    /** The Shortcuts page asks for the list while it is open, even with the global switch off (nothing else sees it then). */
+    fun setBrowsingShortcuts(on: Boolean) {
+        if (browsingShortcuts == on) return
+        browsingShortcuts = on
+        if (on && !_shortcutsEnabled.value) reloadShortcuts(0)
+        if (!on && !_shortcutsEnabled.value) dropShortcuts()
+    }
+
+    fun setShortcutAppOn(appKey: String, on: Boolean) = updateChoices { it.withApp(appKey, on) }
+
+    fun setShortcutOn(shortcutKey: String, on: Boolean) = updateChoices { it.withShortcut(shortcutKey, on) }
+
+    private fun updateChoices(change: (ShortcutChoices) -> ShortcutChoices) {
+        val next = change(_shortcutChoices.value)
+        if (next == _shortcutChoices.value) return
+        _shortcutChoices.value = next
+        prefs.edit().putString(ShortcutChoices.PREF, next.encode()).apply()
+        publishShortcuts()
+        // What was off may now match a contact's name, so linking gets another look.
+        autoFoldShortcuts()
+    }
+
+    /** Recomputes the shortcuts everything else sees from the raw list, the global switch and the choices. */
+    private fun publishShortcuts() {
+        _shortcuts.value = ShortcutChoices.visible(_allShortcuts.value, _shortcutsEnabled.value, _shortcutChoices.value) { it.key }
+    }
+
+    /** Forgets the choices of uninstalled apps (see [ShortcutChoices.pruned]). */
+    private fun pruneChoices() {
+        val installed = apps.value.mapTo(HashSet()) { ShortcutChoices.appKey(it.componentName.packageName, it.user.hashCode()) }
+        val mainUser = android.os.Process.myUserHandle().hashCode().toString()
+        updateChoices { it.pruned(installed, mainUser) }
     }
 
     /** Re-reads whatever is switched on. Also called when the launcher comes back to the front. */
@@ -158,7 +210,7 @@ class SearchRepository(
         // Shortcut changes arrive by callback, so on a plain resume only re-read when it is stale or
         // access was missing (the user may just have set Arcessa as the home app).
         val stale = System.currentTimeMillis() - lastShortcutLoad > SHORTCUT_REFRESH_MS
-        if (_shortcutsEnabled.value && (force || stale || !_shortcutsAccess.value)) reloadShortcuts(0)
+        if (wantsShortcuts() && (force || stale || !_shortcutsAccess.value)) reloadShortcuts(0)
     }
 
     private fun watchContacts() {
@@ -189,12 +241,14 @@ class SearchRepository(
                 // Demo builds never ask for shortcuts: their labels are private chats and actions.
                 if (DemoMode.blocksShortcuts) emptyList() else shortcutsSource.loadAll(apps.value)
             }
-            if (!_shortcutsEnabled.value) return@launch
+            if (!wantsShortcuts()) return@launch
             _shortcutsAccess.value = loaded != null
             lastShortcutLoad = System.currentTimeMillis()
             // Without access keep what we had (empty at first) rather than flashing to nothing.
             if (loaded != null) {
-                _shortcuts.value = loaded
+                _allShortcuts.value = loaded
+                pruneChoices()
+                publishShortcuts()
                 autoFoldShortcuts()
             }
         }

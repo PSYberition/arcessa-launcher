@@ -59,6 +59,7 @@ import com.psyberition.arcessa.data.PhotoSource
 import com.psyberition.arcessa.data.PictureChoice
 import com.psyberition.arcessa.data.RenderedIcon
 import com.psyberition.arcessa.data.SearchRepository
+import com.psyberition.arcessa.data.ShortcutChoices
 import com.psyberition.arcessa.data.ShortcutEntry
 import com.psyberition.arcessa.data.TagBook
 import com.psyberition.arcessa.data.TutorialStore
@@ -132,6 +133,12 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val contactsEnabled: StateFlow<Boolean> = search.contactsEnabled
     val shortcutsEnabled: StateFlow<Boolean> = search.shortcutsEnabled
     val shortcutsAccess: StateFlow<Boolean> = search.shortcutsAccess
+
+    /** Every shortcut that was read, including the ones switched off (the Shortcuts page lists them all). */
+    val allShortcuts: StateFlow<List<ShortcutEntry>> = search.allShortcuts
+
+    /** What the user switched off on the Shortcuts page. */
+    val shortcutChoices: StateFlow<ShortcutChoices> = search.shortcutChoices
     val deviceSettingsEnabled: StateFlow<Boolean> = search.deviceSettingsEnabled
 
     /** [AppEntry.key] values the user has hidden. */
@@ -459,7 +466,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val catalog = HomeLayout.Catalog(
             appKeys = dir.apps.mapTo(HashSet()) { it.linkKey },
             installedPackages = dir.apps.mapTo(HashSet()) { it.componentName.packageName },
-            shortcutKeys = dir.shortcuts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
+            // Every shortcut that exists, not only the ones shown: turning one off must never remove it from the home page.
+            shortcutKeys = search.allShortcuts.value.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
             contactKeys = dir.contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
             deviceSettingKeys = DeviceSettings.catalog.mapTo(HashSet()) { it.key },
             customKeys = dir.links.custom.keys.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { ItemKeys.custom(it) },
@@ -624,6 +632,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun hasContactsPermission() = search.hasContactsPermission()
     fun setContactsEnabled(enabled: Boolean) = search.setContactsEnabled(enabled)
     fun setShortcutsEnabled(enabled: Boolean) = search.setShortcutsEnabled(enabled)
+    fun setShortcutAppOn(appKey: String, on: Boolean) = search.setShortcutAppOn(appKey, on)
+    fun setShortcutOn(shortcutKey: String, on: Boolean) = search.setShortcutOn(shortcutKey, on)
+    fun setBrowsingShortcuts(on: Boolean) = search.setBrowsingShortcuts(on)
+
+    /** The picture of [shortcut] for the Shortcuts page, which also lists the ones that are off (the directory lacks those). */
+    fun cachedShortcutIcon(shortcut: ShortcutEntry): RenderedIcon? = repository.cachedIconByKey(cacheKey(shortcut.key))
+
+    suspend fun loadShortcutIcon(shortcut: ShortcutEntry): RenderedIcon? =
+        repository.loadShaped(shortcut.key, shortcut.packageName.hashCode()) { search.shortcutIcon(shortcut) }
+
+    /** The launcher icon of an app on the Shortcuts page, by package and user. */
+    suspend fun loadShortcutAppIcon(packageName: String, user: android.os.UserHandle): RenderedIcon? {
+        val app = apps.value.firstOrNull { it.componentName.packageName == packageName && it.user == user } ?: return null
+        return repository.loadIcon(app)
+    }
+
+    fun cachedShortcutAppIcon(packageName: String, user: android.os.UserHandle): RenderedIcon? =
+        apps.value.firstOrNull { it.componentName.packageName == packageName && it.user == user }
+            ?.let { cachedIcon(it.linkKey) }
     fun setDeviceSettingsEnabled(enabled: Boolean) = search.setDeviceSettingsEnabled(enabled)
 
     /** Call when the launcher returns to the front: re-reads shortcuts (the home role may have changed). */

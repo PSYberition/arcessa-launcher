@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.SettingAvailability
+import com.psyberition.arcessa.data.ShortcutChoices
 
 /** The Launcher defaults value when no app is saved: the card asks whenever there is a choice. */
 const val ASK_LABEL = "Ask when there's a choice"
@@ -140,6 +141,7 @@ fun buildSettingEntries(
     contactsEnabled: Boolean = false,
     shortcutsEnabled: Boolean = false,
     shortcutsAccess: Boolean = true,
+    shortcutsSummary: String? = null,
     deviceSettingsEnabled: Boolean = false,
     compactSearchBar: Boolean = false,
     forcePortrait: Boolean = true,
@@ -298,11 +300,11 @@ fun buildSettingEntries(
         checked = contactsEnabled,
     ),
     SettingEntry(
-        SettingId.Shortcuts, "App shortcuts", SettingKind.Toggle,
-        subtitle = if (shortcutsEnabled && !shortcutsAccess) "Needs default launcher" else null,
-        description = "Chats and actions inside apps",
-        keywords = "search shortcuts discord dm chats actions link",
-        checked = shortcutsEnabled,
+        SettingId.Shortcuts, "App shortcuts", SettingKind.Choice,
+        subtitle = shortcutsSummary ?: ShortcutChoices.summary(shortcutsEnabled, shortcutsAccess, 0, 0),
+        description = "Chats and actions inside apps. Open this page to turn shortcuts on or off, and to switch off single apps or single shortcuts. Off hides them everywhere without deleting links, favorites or home items",
+        keywords = "search shortcuts discord dm chats actions link per app page switch hide",
+        iconRes = R.drawable.ic_link,
     ),
     SettingEntry(
         SettingId.DeviceSettings, "Device settings", SettingKind.Toggle,
