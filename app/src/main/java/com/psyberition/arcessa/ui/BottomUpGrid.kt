@@ -36,7 +36,9 @@ import com.psyberition.arcessa.data.HandOrder
  * 1 2
  * ```
  * Item 1 sits in the bottom corner nearest the thumb, item 2 beside it, item 3 above item 1, and so
- * on upward. A trailing odd item takes the whole top row.
+ * on upward. With two columns a trailing odd item takes the whole top row; with three or more a
+ * partly filled top row keeps each card in its column, so a lone last card sits above
+ * item 1, in the thumb's column.
  *
  * Implemented as a reversed [LazyColumn] of rows (first row anchored at the bottom, initial scroll
  * at the bottom). Each row is two equal-width cells; every card has the same fixed height
@@ -45,8 +47,10 @@ import com.psyberition.arcessa.data.HandOrder
  * Items for which [fullSpan] is true take a whole row (headers). They end the row being filled, so
  * a lone item before one sits in the thumb's column.
  *
- * A card left alone in its row (the top row of this bottom-up list, or a card just before a header)
- * always takes the whole row; see [gridRows]. [singleColumn] puts every card on its own full-width row.
+ * [columns] is the grid size (Settings > Grid size). One column puts every card on its own
+ * full-width row; two is the classic grid above; three or more tile the single-column look: each
+ * row holds [columns] equal cells filled by the same [HandOrder] rule, with every card's icon on the
+ * thumb's side, as in one column. See [gridRows].
  *
  * [itemContent] gets whether the item is in the right column, so cards can mirror: the outer-icon
  * rule is that left-column cards put the icon on the left and right-column cards on the right,
@@ -63,13 +67,13 @@ fun <T : Any> BottomUpGrid(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     state: LazyListState = rememberLazyListState(),
     fullSpan: (T) -> Boolean = { false },
-    singleColumn: Boolean = false,
+    columns: Int = 2,
     userScrollEnabled: Boolean = true,
     animateRows: Boolean = false,
     arriveOnOpen: Boolean = false,
     itemContent: @Composable (item: T, iconOnRight: Boolean, corners: CardCorners) -> Unit,
 ) {
-    val rows = remember(items, fullSpan, singleColumn) { gridRows(items, fullSpan, singleColumn) }
+    val rows = remember(items, fullSpan, columns) { gridRows(items, fullSpan, columns) }
     // Full-width cards (single column, lone cards) follow the handedness; paired cards keep the
     // outer-icon rule.
     val fullWidthIconOnRight = LocalHandedness.current.fullWidthIconOnRight
@@ -124,6 +128,16 @@ fun <T : Any> BottomUpGrid(
                         }
                     }
                 }
+                is GridRow.Tiles<T> -> Row(
+                    modifier = rowModifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CardSpacing),
+                ) {
+                    for (cell in tileCells(row, tileCorners(rows, index), columns, leftHanded)) {
+                        Box(Modifier.weight(1f)) {
+                            cell?.let { itemContent(it.item, it.iconOnRight, it.corners) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -140,7 +154,7 @@ internal sealed interface GridRow<out T> {
         override fun key(itemKey: (T) -> Any): Any = itemKey(item)
     }
 
-    /** The only card of its row, full width (single column mode, or a lone card in two-column mode). */
+    /** The only card of its row, full width (one column, or a lone card in two-column mode). */
     data class Single<T>(val item: T) : GridRow<T> {
         override val type get() = "single"
         override fun key(itemKey: (T) -> Any): Any = itemKey(item)
@@ -150,6 +164,15 @@ internal sealed interface GridRow<out T> {
     data class Pair<T>(val first: T, val second: T?) : GridRow<T> {
         override val type get() = "pair"
         override fun key(itemKey: (T) -> Any): Any = itemKey(first)
+    }
+
+    /**
+     * Up to a grid's column count of cards of one row (three or more columns), in logical order:
+     * the first is in the thumb's column. A partly filled row keeps each card in its column.
+     */
+    data class Tiles<T>(val items: List<T>) : GridRow<T> {
+        override val type get() = "tiles"
+        override fun key(itemKey: (T) -> Any): Any = itemKey(items.first())
     }
 }
 
@@ -171,41 +194,73 @@ internal fun <T : Any> pairCells(row: GridRow.Pair<T>, corners: RowCorners, left
 }
 
 /**
+ * The [columns] cells of a tile row as drawn, left column first, null where the row has no card.
+ * Each card goes where [HandOrder] puts it in a one-row grid, so the first is in the thumb's column
+ * and a partly filled row keeps its cards on the thumb's side. [corners] are in logical order for a
+ * right-handed layout (see [tileCorners]) and are mirrored for a left-handed one. Like a
+ * single-column card, every icon is on the thumb's side.
+ */
+internal fun <T : Any> tileCells(
+    row: GridRow.Tiles<T>,
+    corners: List<CardCorners>,
+    columns: Int,
+    leftHanded: Boolean,
+): List<PairCell<T>?> {
+    val cols = columns.coerceAtLeast(row.items.size).coerceAtLeast(1)
+    val cells = arrayOfNulls<PairCell<T>>(cols)
+    row.items.forEachIndexed { i, item ->
+        val c = corners.getOrElse(i) { CardCorners.All }
+        val column = HandOrder.slotOf(i, cols, cols, leftHanded)
+        cells[column] = PairCell(item, if (leftHanded) c.mirrored() else c, iconOnRight = !leftHanded)
+    }
+    return cells.toList()
+}
+
+/**
  * The one row-chunking helper for the card grids, shared by every list that uses [BottomUpGrid]
  * (history, search results, the app drawer and settings), and usable for a top-down list too.
  *
- * Items are paired in order: items 1 and 2 share a row (1 in the thumb's column, 2 beside it), 3 and 4 the next, and so
- * on. A card left alone in its row takes the whole row (a [GridRow.Single]): the leftover last item,
- * which is the top row of a bottom-up list and the last row of a top-down one, and a card just
- * before a full-width item ([fullSpan], e.g. a section header).
+ * Items fill rows of [columns] in order: with two, items 1 and 2 share a row (1 in the thumb's
+ * column, 2 beside it), 3 and 4 the next, and so on; with three or more each row is a
+ * [GridRow.Tiles]. A row left partly filled (the leftover last items, which are the top row of a
+ * bottom-up list and the last row of a top-down one, or the cards just before a full-width item
+ * ([fullSpan], e.g. a section header)) is drawn differently by grid size. With two columns a lone
+ * card takes the whole row (a [GridRow.Single]), as it always has. With three or more columns each
+ * card keeps its column: a lone card stays in the thumb's column instead of stretching across the row.
  *
- * With [singleColumn] every card gets its own full-width row; full-width items stay as they are.
+ * With one column every card gets its own full-width row ([GridRow.Single]); full-width items stay as they are.
  */
 internal fun <T : Any> gridRows(
     items: List<T>,
     fullSpan: (T) -> Boolean = { false },
-    singleColumn: Boolean = false,
+    columns: Int = 2,
 ): List<GridRow<T>> {
-    val rows = ArrayList<GridRow<T>>(items.size / 2 + 2)
-    var pending: T? = null
+    val cols = columns.coerceAtLeast(1)
+    val rows = ArrayList<GridRow<T>>(items.size / cols + 2)
+    val pending = ArrayList<T>(cols)
+    fun flush() {
+        if (pending.isEmpty()) return
+        rows += when {
+            cols == 2 && pending.size == 1 -> GridRow.Single(pending[0])
+            cols == 2 -> GridRow.Pair(pending[0], pending[1])
+            else -> GridRow.Tiles(pending.toList())
+        }
+        pending.clear()
+    }
     for (item in items) {
-        if (fullSpan(item)) {
-            pending?.let { rows += GridRow.Single(it) }
-            pending = null
-            rows += GridRow.Full(item)
-        } else if (singleColumn) {
-            rows += GridRow.Single(item)
-        } else {
-            val first = pending
-            if (first == null) {
-                pending = item
-            } else {
-                rows += GridRow.Pair(first, item)
-                pending = null
+        when {
+            fullSpan(item) -> {
+                flush()
+                rows += GridRow.Full(item)
+            }
+            cols == 1 -> rows += GridRow.Single(item)
+            else -> {
+                pending += item
+                if (pending.size == cols) flush()
             }
         }
     }
-    pending?.let { rows += GridRow.Single(it) }
+    flush()
     return rows
 }
 

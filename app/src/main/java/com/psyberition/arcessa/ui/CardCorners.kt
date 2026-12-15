@@ -46,31 +46,52 @@ fun rowCorners(index: Int, count: Int) =
 data class RowCorners(val left: CardCorners?, val right: CardCorners)
 
 /**
+ * Whether [row] has a card in logical column [column] (0 = the thumb's column). Headers are not
+ * cards and a missing row is nothing.
+ */
+private fun <T> occupied(row: GridRow<T>?, column: Int): Boolean = when (row) {
+    is GridRow.Single<T> -> true
+    is GridRow.Pair<T> -> column == 0 || (column == 1 && row.second != null)
+    is GridRow.Tiles<T> -> column < row.items.size
+    else -> false
+}
+
+/**
  * The corners of the cards of row [index] of a bottom-up grid (row 0 is the bottom row, higher rows
  * are further up). Full-width rows (headers) are not cards, so they count as no neighbour and each
  * run of cards between headers is its own block.
  */
 internal fun <T> gridCorners(rows: List<GridRow<T>>, index: Int): RowCorners {
     val row = rows[index]
-    if (row is GridRow.Single<T>) {
-        // A column of touching cards: only the block's top and bottom corners are large.
-        fun single(other: GridRow<T>?) = other is GridRow.Single<T> || other is GridRow.Pair<T>
-        return RowCorners(null, cardCorners(single(rows.getOrNull(index + 1)), single(rows.getOrNull(index - 1)), left = false, right = false))
-    }
-    if (row !is GridRow.Pair<T>) return RowCorners(null, CardCorners.All)
     val above = rows.getOrNull(index + 1)
     val below = rows.getOrNull(index - 1)
-    fun occupied(other: GridRow<T>?, rightColumn: Boolean) =
-        other is GridRow.Single<T> || (other is GridRow.Pair<T> && (rightColumn || other.second != null))
+    if (row is GridRow.Single<T>) {
+        // A column of touching cards: only the block's top and bottom corners are large.
+        return RowCorners(null, cardCorners(occupied(above, 0), occupied(below, 0), left = false, right = false))
+    }
+    if (row !is GridRow.Pair<T>) return RowCorners(null, CardCorners.All)
     val hasLeft = row.second != null
     return RowCorners(
         left = if (hasLeft) {
-            cardCorners(occupied(above, false), occupied(below, false), left = false, right = true)
+            cardCorners(occupied(above, 1), occupied(below, 1), left = false, right = true)
         } else {
             null
         },
-        right = cardCorners(occupied(above, true), occupied(below, true), left = hasLeft, right = false),
+        right = cardCorners(occupied(above, 0), occupied(below, 0), left = hasLeft, right = false),
     )
+}
+
+/**
+ * The corners of each card of tile row [index] (three or more columns), in logical order, for a
+ * right-handed layout: card 0 is in the right (thumb) column, card 1 to its left, and so on.
+ */
+internal fun <T> tileCorners(rows: List<GridRow<T>>, index: Int): List<CardCorners> {
+    val row = rows[index] as? GridRow.Tiles<T> ?: return emptyList()
+    val above = rows.getOrNull(index + 1)
+    val below = rows.getOrNull(index - 1)
+    return row.items.indices.map { i ->
+        cardCorners(occupied(above, i), occupied(below, i), left = i < row.items.lastIndex, right = i > 0)
+    }
 }
 
 /** The rounded shape for these corners: [large] where flagged, [small] elsewhere. Left and right stay put in right-to-left layouts. */

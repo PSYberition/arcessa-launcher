@@ -42,6 +42,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
@@ -61,7 +68,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, GridSize }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp
@@ -415,6 +422,123 @@ fun HomeModeDialog(
                 )
             }
         }
+    }
+}
+
+/**
+ * Settings > Grid size: for each screen, how many columns (Auto follows the screen) and whether
+ * names show with the icons. Changes apply at once and the dialog stays open.
+ * [autoColumns] is what Auto means right now for a surface, or null when it has no fixed number.
+ */
+@Composable
+fun GridSizeDialog(
+    settings: GridSettings,
+    maxColumns: Int,
+    autoColumns: (GridSurface) -> Int?,
+    onChange: (GridSurface, GridSpec) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SettingsDialogFrame(title = "Grid size", onDismiss = onDismiss) {
+        for (surface in GridSurface.entries) {
+            val spec = settings[surface]
+            Text(
+                text = surface.label,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            ColumnStepperRow(
+                surface = surface,
+                columns = spec.columns,
+                auto = autoColumns(surface),
+                maxColumns = maxColumns,
+                onColumns = { onChange(surface, spec.copy(columns = it)) },
+            )
+            DialogOptionRow(
+                label = "Name tags",
+                selected = false,
+                onClick = { onChange(surface, spec.copy(labels = !spec.labels)) },
+                subtitle = if (spec.labels) "Names with the icons" else "Icons only. Names stay in the menu",
+                trailing = { MiniSwitch(spec.labels) },
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_label),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(LocalSurface.current.content),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+}
+
+/** "Columns" with a minus and a plus button: Auto, then 1 up to [maxColumns]. */
+@Composable
+private fun ColumnStepperRow(
+    surface: GridSurface,
+    columns: Int?,
+    auto: Int?,
+    maxColumns: Int,
+    onColumns: (Int?) -> Unit,
+) {
+    val value = when {
+        columns != null -> columns.coerceAtMost(maxColumns).toString()
+        auto != null -> "Auto ($auto)"
+        else -> "Auto"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_apps),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(LocalSurface.current.content),
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = "Columns",
+            modifier = Modifier.weight(1f),
+            color = LocalSurface.current.content,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        StepButton("−", "Fewer columns, ${surface.label}", enabled = columns != null) {
+            onColumns(GridSize.step(columns, up = false, max = maxColumns))
+        }
+        Text(
+            text = value,
+            modifier = Modifier.widthIn(min = 72.dp).padding(horizontal = 4.dp),
+            color = LocalSurface.current.content,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        StepButton("+", "More columns, ${surface.label}", enabled = (columns ?: 0) < maxColumns) {
+            onColumns(GridSize.step(columns, up = true, max = maxColumns))
+        }
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(LocalSurface.current.control)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            color = LocalSurface.current.content,
+            style = MaterialTheme.typography.titleLarge,
+        )
     }
 }
 

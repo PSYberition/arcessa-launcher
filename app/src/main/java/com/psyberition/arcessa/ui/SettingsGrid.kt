@@ -112,7 +112,7 @@ object SettingId {
     const val SearchApps = "search_apps"
     const val Tags = "tags"
     const val ForcePortrait = "force_portrait"
-    const val SingleColumn = "single_column"
+    const val GridSize = "grid_size"
     const val LeftHanded = "left_handed"
     const val HomeMode = "home_mode"
     const val ChangeWallpaper = "change_wallpaper"
@@ -143,7 +143,7 @@ fun buildSettingEntries(
     deviceSettingsEnabled: Boolean = false,
     compactSearchBar: Boolean = false,
     forcePortrait: Boolean = true,
-    singleColumn: Boolean = false,
+    gridSizeSummary: String = "Auto",
     leftHanded: Boolean = false,
     excludeFavorites: Boolean = true,
     historyMax: Int? = null,
@@ -176,10 +176,11 @@ fun buildSettingEntries(
         unavailableReason = forcePortraitUnavailableReason,
     ),
     SettingEntry(
-        SettingId.SingleColumn, "Single column", SettingKind.Toggle,
-        description = "One card per row, everywhere",
-        keywords = "apps drawer list grid columns layout",
-        checked = singleColumn,
+        SettingId.GridSize, "Grid size", SettingKind.Choice,
+        subtitle = gridSizeSummary,
+        description = "How many columns each screen has (home pages, dock, history, app drawer and search results), and whether names show with the icons. Names always stay in the long-press menu. Hidden apps use the app drawer columns, and Settings uses them too, but at most 2",
+        keywords = "apps drawer list grid size columns single column one two layout name tags labels names icons only dock home history search results",
+        iconRes = R.drawable.ic_apps,
     ),
     SettingEntry(
         SettingId.LeftHanded, "Left-handed", SettingKind.Toggle,
@@ -414,7 +415,8 @@ fun SettingsList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     state: LazyListState = rememberLazyListState(),
-    singleColumn: Boolean = false,
+    /** 1 or 2: the settings list keeps the classic layouts (it follows the App drawer's grid size, capped at 2). */
+    columns: Int = 2,
 ) {
     var infoId by remember { mutableStateOf<String?>(null) }
     BottomUpGrid(
@@ -424,7 +426,7 @@ fun SettingsList(
         contentPadding = contentPadding,
         state = state,
         fullSpan = FullSpan,
-        singleColumn = singleColumn,
+        columns = columns.coerceIn(1, 2),
     ) { entry, iconOnRight, corners ->
         when {
             entry.kind == SettingKind.Header -> SectionHeader(entry.title)
