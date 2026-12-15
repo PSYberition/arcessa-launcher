@@ -58,6 +58,7 @@ import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.SettingAvailability
 import com.psyberition.arcessa.data.ShortcutChoices
 import com.psyberition.arcessa.data.ShortcutEntry
+import com.psyberition.arcessa.data.SlotMetrics
 import com.psyberition.arcessa.data.ShortcutGroup
 
 /** One line of the Shortcuts page, in logical order: the first is at the bottom (see [SharedGrid]). */
@@ -90,6 +91,10 @@ fun ShortcutsScreen(
     val all by viewModel.allShortcuts.collectAsState()
     val choices by viewModel.shortcutChoices.collectAsState()
     val iconEpoch by viewModel.iconEpoch.collectAsState()
+    // "Large icons" scales this page's icons like the grid's, and the app rows grow to fit.
+    val iconStyle by viewModel.iconStyle.collectAsState()
+    val large = iconStyle.large
+    fun scaled(base: Dp) = SlotMetrics.largeScaled(base.value, large, CardIconSize.value, CardIconSizeLarge.value).dp
     var query by rememberSaveable { mutableStateOf("") }
     var expandedKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -169,11 +174,12 @@ fun ShortcutsScreen(
                                 expanded = line.expanded,
                                 expandable = line.group.items.isNotEmpty(),
                                 onToggle = { viewModel.setShortcutAppOn(line.group.appKey, it) },
+                                large = large,
                                 onExpand = {
                                     expandedKeys = if (line.group.appKey in expandedKeys) expandedKeys - line.group.appKey else expandedKeys + line.group.appKey
                                 },
                                 icon = {
-                                    first?.let { AppIconOf(viewModel, it, iconEpoch, 40.dp) }
+                                    first?.let { AppIconOf(viewModel, it, iconEpoch, scaled(ShortcutAppIconSize)) }
                                 },
                             )
                         }
@@ -187,9 +193,10 @@ fun ShortcutsScreen(
                                 expanded = false,
                                 expandable = false,
                                 nested = true,
+                                large = large,
                                 onToggle = { viewModel.setShortcutOn(line.entry.key, it) },
                                 onExpand = {},
-                                icon = { ShortcutIconOf(viewModel, line.entry, iconEpoch, 32.dp) },
+                                icon = { ShortcutIconOf(viewModel, line.entry, iconEpoch, scaled(ShortcutIconSize)) },
                             )
                         }
                     }
@@ -245,6 +252,10 @@ fun ShortcutsScreen(
 /** Clears the round switch in the top corner, so the first rows scrolled to the top never sit under it. */
 private val ShortcutTopClearance = 56.dp
 
+/** The app icon of an app row, and the shortcut icon of a nested row, at the normal icon size. */
+private val ShortcutAppIconSize = 40.dp
+private val ShortcutIconSize = 32.dp
+
 private fun shortcutCountText(count: Int) = if (count == 1) "1 shortcut" else "${count} shortcuts"
 
 @Composable
@@ -280,6 +291,7 @@ private fun ShortcutRow(
     onExpand: () -> Unit,
     icon: @Composable () -> Unit,
     nested: Boolean = false,
+    large: Boolean = false,
 ) {
     val surface = LocalSurface.current
     val leftHanded = LocalHandedness.current == Handedness.Left
@@ -288,7 +300,8 @@ private fun ShortcutRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (nested) 56.dp else cardHeight(CardIconSize))
+            // Nested rows are 56dp, which fits the large shortcut icon (about 41dp) with its padding.
+            .height(if (nested) 56.dp else cardHeight(if (large) CardIconSizeLarge else CardIconSize))
             .clip(shape)
             .surfaceFill(surface, shape)
             .alpha(if (enabled) 1f else ShortcutDisabledAlpha)
