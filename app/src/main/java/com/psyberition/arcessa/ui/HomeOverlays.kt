@@ -14,7 +14,7 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.SearchApp
 
 /** Where a long-pressed card is: the menu offers different extras (remove from history, move in the dock). */
-enum class MenuSource { Grid, History, Dock }
+enum class MenuSource { Grid, History, Dock, Home }
 
 /** The dialog currently open over the apps page, if any. [fromCard] returns to the contact card afterwards. */
 sealed interface Overlay {
@@ -228,7 +228,26 @@ private fun ItemMenuDialog(
             }
             val favoriteKeys by vm.favoriteKeys.collectAsState()
             val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
-            if (isFavorite) {
+            val homeMode by vm.homeMode.collectAsState()
+            if (homeMode == com.psyberition.arcessa.data.HomeMode.FreeArrange || source == MenuSource.Home) {
+                val homeKeys by vm.homeKeys.collectAsState()
+                val onHome = androidx.compose.runtime.remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
+                if (onHome) {
+                    ActionRow(R.drawable.ic_home, "Remove from Home") {
+                        vm.removeFromHome(item)
+                        dismiss()
+                    }
+                } else {
+                    ActionRow(R.drawable.ic_home, "Add to Home") {
+                        vm.addToHome(item)
+                        dismiss()
+                    }
+                }
+            }
+            // A settings page can't be favorited, linked or put in history; it only goes on the home page.
+            if (item is DeviceSettingItem) {
+                Unit
+            } else if (isFavorite) {
                 ActionRow(R.drawable.ic_star, "Remove from favorites") {
                     vm.removeFavorite(item)
                     dismiss()

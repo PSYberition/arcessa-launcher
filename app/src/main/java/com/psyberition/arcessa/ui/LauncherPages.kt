@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +50,7 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
 import com.psyberition.arcessa.data.searchButtonTap
@@ -112,7 +114,56 @@ fun HistoryScreen(
     // A new query, or coming back to the launcher, starts at the bottom next to the search pill.
     LaunchedEffect(query, resetTick) { gridState.scrollToItem(0) }
 
-    val actions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = if (searching) MenuSource.Grid else MenuSource.History)
+    val menuActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = if (searching) MenuSource.Grid else MenuSource.History)
+
+    // Home mode (Settings > Home mode). Free arrange: the home page replaces the history while
+    // nothing is typed, and search results can be dragged onto it.
+    val homeMode by viewModel.homeMode.collectAsState()
+    val freeArrange = homeMode == HomeMode.FreeArrange
+    val homeItems by viewModel.homeItems.collectAsState()
+    val homeRemoval by viewModel.homeRemoval.collectAsState()
+    val homeDrag = remember(viewModel) {
+        HomeDragSource(
+            keyOf = { History.canonicalKey(it.historyKey, viewModel.directory.value.links) },
+            canStart = viewModel::canAddToHome,
+        )
+    }
+    homeDrag.onAdd = viewModel::addToHome
+    // Dropped on the home page: back to it, so the new item is seen in its place.
+    homeDrag.onDropped = {
+        onQueryChange("")
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    val draggingIn = homeDrag.item != null
+    // The keyboard makes room for the home page while a result is dragged onto it.
+    LaunchedEffect(draggingIn) {
+        if (draggingIn) {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
+    val actions = remember(menuActions, freeArrange, homeDrag) {
+        if (!freeArrange) menuActions else ResultActions(
+            cachedIcon = menuActions.cachedIcon,
+            loadIcon = menuActions.loadIcon,
+            cachedBadge = menuActions.cachedBadge,
+            loadBadge = menuActions.loadBadge,
+            onClick = menuActions.onClick,
+            onLongClick = menuActions.onLongClick,
+            homeDrag = homeDrag,
+        )
+    }
+    val homeActions = remember(viewModel) {
+        HomePageActions(
+            onReorder = viewModel::setHomeOrder,
+            onRemove = viewModel::removeFromHome,
+            onLongClick = { overlay = Overlay.Menu(it, MenuSource.Home) },
+            onCapacity = viewModel::reportHomeCapacity,
+            onUndo = viewModel::undoHomeRemoval,
+            onDismissRemoval = viewModel::dismissHomeRemoval,
+        )
+    }
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
@@ -200,19 +251,53 @@ fun HistoryScreen(
             },
         ) { frost, padding ->
             Box(Modifier.fillMaxSize()) {
-                ResultList(
-                    items = items,
-                    actions = actions,
-                    iconEpoch = iconEpoch,
-                    iconSize = iconSize,
-                    state = gridState,
-                    modifier = frost,
-                    contentPadding = padding,
-                    singleColumn = singleColumn,
-                    userScrollEnabled = scrollEnabled,
-                    selectedKey = (overlay as? Overlay.Menu)?.item?.key,
-                )
-                if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                val selectedKey = (overlay as? Overlay.Menu)?.item?.key
+                val freeArrangeHome: @Composable () -> Unit = {
+                    FreeArrangeHome(
+                        items = homeItems,
+                        actions = menuActions,
+                        homeActions = homeActions,
+                        dragSource = homeDrag,
+                        iconSize = iconSize,
+                        iconEpoch = iconEpoch,
+                        leftHanded = leftHanded,
+                        contentPadding = padding,
+                        undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
+                        selectedKey = selectedKey,
+                        modifier = frost,
+                    )
+                }
+                val resultList: @Composable () -> Unit = {
+                    ResultList(
+                        items = items,
+                        actions = actions,
+                        iconEpoch = iconEpoch,
+                        iconSize = iconSize,
+                        state = gridState,
+                        // While a result is dragged onto the home page the list stays (it carries the
+                        // gesture) but is not seen.
+                        modifier = (if (draggingIn) Modifier.graphicsLayer { alpha = 0f } else Modifier).then(frost),
+                        contentPadding = padding,
+                        singleColumn = singleColumn,
+                        userScrollEnabled = scrollEnabled,
+                        selectedKey = selectedKey,
+                    )
+                }
+                if (searching) {
+                    resultList()
+                    if (freeArrange && draggingIn) freeArrangeHome()
+                } else {
+                    HomePageHost(
+                        mode = homeMode,
+                        history = {
+                            Box(Modifier.fillMaxSize()) {
+                                resultList()
+                                if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                            }
+                        },
+                        freeArrange = freeArrangeHome,
+                    )
+                }
             }
         }
     }
@@ -556,7 +641,12 @@ private fun rememberResultActions(
                 }
             },
             // A settings page has no menu: it can't be favorited, linked or put in history.
-            onLongClick = { if (it !is DeviceSettingItem) currentSetOverlay(Overlay.Menu(it, source)) },
+            // A settings page has no menu of its own; with the free-arranged home page on it gets one for Add to Home.
+            onLongClick = {
+                if (it !is DeviceSettingItem || source == MenuSource.Home || vm.homeMode.value == HomeMode.FreeArrange) {
+                    currentSetOverlay(Overlay.Menu(it, source))
+                }
+            },
         )
     }
 }

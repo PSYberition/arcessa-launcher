@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,6 +74,8 @@ class ResultActions(
     val loadBadge: suspend (ShortcutEntry) -> RenderedIcon?,
     val onClick: (HomeItem) -> Unit,
     val onLongClick: (HomeItem) -> Unit,
+    /** Set while the free-arranged home page is on: press, hold and drag a card to put it there. */
+    val homeDrag: HomeDragSource? = null,
 )
 
 /**
@@ -150,14 +153,28 @@ private fun ResultCard(
             .then(press.modifier)
             .clip(shape)
             .then(if (cardColor != null) Modifier.background(cardColor) else Modifier)
-            .combinedClickable(
-                interactionSource = press.interactionSource,
-                indication = LocalIndication.current,
-                onClick = { press.click { actions.onClick(item) } },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    actions.onLongClick(item)
-                },
+            .then(
+                // With the free-arranged home page on, holding a card can also drag it there, so the
+                // menu opens when the finger lifts without moving (like the dock), not at the hold time.
+                actions.homeDrag?.let { drag ->
+                    Modifier
+                        .indication(press.interactionSource, LocalIndication.current)
+                        .dragToHomeSource(
+                            item = item,
+                            source = drag,
+                            interactionSource = press.interactionSource,
+                            onClick = { press.click { actions.onClick(item) } },
+                            onLongClick = { actions.onLongClick(item) },
+                        )
+                } ?: Modifier.combinedClickable(
+                    interactionSource = press.interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = { press.click { actions.onClick(item) } },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actions.onLongClick(item)
+                    },
+                ),
             )
             .padding(horizontal = CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
