@@ -22,6 +22,7 @@ import com.psyberition.arcessa.data.ContactAction
 import com.psyberition.arcessa.data.ContactActionOptions
 import com.psyberition.arcessa.data.LauncherDefaultApps
 import com.psyberition.arcessa.data.LauncherDefaultsStore
+import com.psyberition.arcessa.data.LinkedShortcut
 import com.psyberition.arcessa.data.ShortcutFolding
 import kotlinx.coroutines.withContext
 import com.psyberition.arcessa.data.ContactAddresses
@@ -873,6 +874,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             .map { ActionShortcut(it.key, it.label, it.packageName, it.appLabel) }
         return ContactActionOptions.build(systemOption(action), shortcuts)
     }
+
+    /** The dialer and SMS app Android uses, per action, for the contact card's duplicate check ([LinkedShortcuts]). */
+    suspend fun systemPackages(): Map<ContactAction, String> = withContext(Dispatchers.IO) {
+        ContactAction.values().associateWith { systemOption(it).packageName }
+    }
+
+    /** The shortcut [key] as the contact card's Linked section sees it, or null when it is not a shortcut. */
+    fun linkedShortcut(dir: Directory, key: String): LinkedShortcut? =
+        dir.shortcut(key)?.let { LinkedShortcut(it.key, it.label, it.packageName, it.appLabel, it.categories) }
 
     /** Opens the shortcut [shortcutKey] for [contact] (a chosen Call or Message app) and records the contact in the history. */
     fun launchContactShortcut(contact: ContactEntry, shortcutKey: String): Boolean {
