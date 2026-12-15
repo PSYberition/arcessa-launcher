@@ -109,8 +109,8 @@ data class HomeSlot(val page: Int, val index: Int)
 
 /**
  * The rules of the home page's contents, as plain functions over stored link keys (see [ItemKeys])
- * in slot order, one list per page ([HomePages]). Only one page exists for now; every function takes
- * the page it works on so more pages need no change to the stored data or these rules.
+ * in slot order, one list per page ([HomePages]). Pages are swiped left to right in list order (the
+ * same in either hand); every function takes the page it works on.
  *
  * Hidden apps keep their place in the stored list but are never shown while hidden, so unhiding puts
  * them back where they were. That means a hidden app does not take a cell: unhiding one on a full grid
@@ -118,8 +118,11 @@ data class HomeSlot(val page: Int, val index: Int)
  * platform.
  */
 object HomeLayout {
-    /** The page everything is on until there is more than one. */
+    /** The first page, the one the launcher opens on. */
     const val FIRST_PAGE = 0
+
+    /** The most pages the home screen may have. */
+    const val MAX_PAGES = 10
 
     /** Stored on a line of its own between pages. No key starts with '#', so it can't clash with one. */
     const val PAGE_SEPARATOR = "#page"
@@ -214,21 +217,97 @@ object HomeLayout {
      * [pages] with [page] rearranged so the keys in [shown] (what is on screen there, in its new order) sit
      * in that order. Keys that are stored but not on screen (hidden apps, or ones that don't fit after a
      * rotation) keep their places. A key in [shown] that isn't stored yet (dropped in from search)
-     * is inserted after the shown key before it.
+     * is inserted after the shown key before it. A key in [shown] that is stored on another page (an
+     * item dragged over from a neighbouring page) moves here.
      */
     fun applyShownOrder(pages: HomePages, shown: List<String>, links: LinkState, page: Int = FIRST_PAGE): HomePages {
         val normalized = normalize(pages, links)
         val grown = normalized + List((page + 1 - normalized.size).coerceAtLeast(0)) { emptyList<String>() }
-        val others = grown.filterIndexed { i, _ -> i != page }.flatten().toSet()
-        val current = grown[page].toMutableList()
-        val wanted = shown.map { canonicalKey(it, links) }.distinct().filter { it !in others }
+        val wanted = shown.map { canonicalKey(it, links) }.distinct()
+        val moving = wanted.toSet()
+        // What moves here leaves its old page; everything else there stays put.
+        val cleared = grown.mapIndexed { i, keys -> if (i == page) keys else keys.filter { it !in moving } }
+        val current = cleared[page].toMutableList()
         wanted.forEachIndexed { i, key ->
             if (key in current) return@forEachIndexed
             val before = wanted.subList(0, i).lastOrNull { it in current }
             current.add(if (before == null) 0 else current.indexOf(before) + 1, key)
         }
         val ordered = Favorites.applyOrder(current, wanted)
-        return grown.mapIndexed { i, keys -> if (i == page) ordered else keys }
+        return cleared.mapIndexed { i, keys -> if (i == page) ordered else keys }
+    }
+
+    /**
+     * [pages] with [key] (or what counts as it) moved to the end of page [to] (or slot [at] there); a page
+     * past the end is created. Unchanged when it is on no page or already on [to].
+     */
+    fun moveToPage(pages: HomePages, key: String, links: LinkState, to: Int, at: Int? = null): HomePages {
+        val current = normalize(pages, links)
+        val from = pageOf(current, key, links) ?: return current
+        if (from == to || to < 0) return current
+        val (without, _) = remove(current, key, links)
+        return add(without, key, links, at = at, page = to)
+    }
+
+    /** [pages] with an empty page inserted at [at] (clamped; null = after the last). Unchanged at [MAX_PAGES]. */
+    fun addPage(pages: HomePages, at: Int? = null): HomePages {
+        val current = pages.ifEmpty { listOf(emptyList()) }
+        if (current.size >= MAX_PAGES) return current
+        val index = (at ?: current.size).coerceIn(0, current.size)
+        return current.toMutableList().also { it.add(index, emptyList()) }
+    }
+
+    /**
+     * [pages] without page [page], plus the keys it held (for undo). The last page left is emptied
+     * instead, so there is always one page. Unchanged (and no keys) for a page that doesn't exist.
+     */
+    fun removePage(pages: HomePages, page: Int): Pair<HomePages, List<String>> {
+        if (page !in pages.indices) return pages.ifEmpty { listOf(emptyList()) } to emptyList()
+        val keys = pages[page]
+        if (pages.size == 1) return listOf(emptyList<String>()) to keys
+        return pages.filterIndexed { i, _ -> i != page } to keys
+    }
+
+    /** Undo of [removePage]: [keys] back as page [page] (clamped), leaving out any that is on a page again. */
+    fun insertPage(pages: HomePages, page: Int, keys: List<String>, links: LinkState): HomePages {
+        val current = normalize(pages, links)
+        val elsewhere = current.flatten().toSet()
+        val back = keys.map { canonicalKey(it, links) }.distinct().filter { it !in elsewhere }
+        // The only page was emptied rather than removed: fill it again.
+        if (current.size == 1 && current[0].isEmpty()) return listOf(back)
+        val index = page.coerceIn(0, current.size)
+        return current.toMutableList().also { it.add(index, back) }
+    }
+
+    /** [pages] with page [from] moved to position [to] (both clamped); the others keep their order. */
+    fun movePage(pages: HomePages, from: Int, to: Int): HomePages {
+        if (from !in pages.indices) return pages
+        val target = to.coerceIn(0, pages.lastIndex)
+        if (from == target) return pages
+        return pages.toMutableList().also { it.add(target, it.removeAt(from)) }
+    }
+
+    /**
+     * [pages] without the empty pages at the end, except up to page [keep] (the one on screen, which may
+     * have just been made to drop something on). Empty pages between filled ones stay: the user removes
+     * those. There is always at least one page.
+     */
+    fun trimEmptyTail(pages: HomePages, keep: Int = FIRST_PAGE): HomePages {
+        var end = pages.size
+        while (end > 1 && end - 1 > keep && pages[end - 1].isEmpty()) end--
+        return if (end == pages.size) pages.ifEmpty { listOf(emptyList()) } else pages.take(end)
+    }
+
+    /**
+     * Where something added from a menu goes: [preferred] (the page on screen) when it has room, else the
+     * first page with room, else a new page after the last (index [shownCounts].size), or null when every
+     * page is full and there are already [MAX_PAGES]. [shownCounts] is how many items each page shows.
+     */
+    fun pageWithRoom(shownCounts: List<Int>, capacity: Int, preferred: Int): Int? {
+        if (preferred in shownCounts.indices && shownCounts[preferred] < capacity) return preferred
+        val first = shownCounts.indexOfFirst { it < capacity }
+        if (first >= 0) return first
+        return shownCounts.size.takeIf { it < MAX_PAGES }
     }
 
     /**
