@@ -406,6 +406,7 @@ fun HomeModeDialog(
                         when (mode) {
                             com.psyberition.arcessa.data.HomeMode.Off -> R.drawable.ic_history
                             com.psyberition.arcessa.data.HomeMode.FreeArrange -> R.drawable.ic_home
+                            com.psyberition.arcessa.data.HomeMode.Minimal -> R.drawable.ic_search
                         },
                     ),
                     contentDescription = null,

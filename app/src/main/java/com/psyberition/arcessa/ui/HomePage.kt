@@ -80,7 +80,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * shows while nothing is typed; typing always shows the search results instead. Free arrange is a
  * snapping grid the user fills by dragging things in from search (or with Add to Home in a menu).
  * Slot 0 is in the bottom corner on the thumb's side and the grid fills away from the thumb, then
- * upwards (see [HomeGrid]). Dragging reuses the reorder system in Reorder.kt.
+ * upwards (see [HomeGrid]). Dragging reuses the reorder system in Reorder.kt. Minimal shows nothing
+ * above the dock until the history is asked for (see [MinimalHomePage]).
  */
 
 /** Height of the band at the top of the home page that appears while dragging: remove, or cancel a drop. */
@@ -277,10 +278,13 @@ fun HomePageHost(
     mode: HomeMode,
     history: @Composable () -> Unit,
     freeArrange: @Composable () -> Unit,
+    /** Minimal: given the history to show once it is asked for. */
+    minimal: @Composable (history: @Composable () -> Unit) -> Unit,
 ) {
     when (mode) {
         HomeMode.Off -> history()
         HomeMode.FreeArrange -> freeArrange()
+        HomeMode.Minimal -> minimal(history)
     }
 }
 

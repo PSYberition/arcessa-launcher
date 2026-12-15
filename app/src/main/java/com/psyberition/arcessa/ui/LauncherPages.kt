@@ -52,6 +52,7 @@ import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
 import com.psyberition.arcessa.data.searchButtonTap
@@ -105,8 +106,20 @@ fun HistoryScreen(
     val showSearchApps = searching && searchApps.isNotEmpty()
     val dockHeight = if (if (searching) showSearchApps else dockItems.isNotEmpty()) cardHeight(iconSize) else 0.dp
 
-    // Back clears the search; with nothing to clear it does nothing (this is the home screen).
+    // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
+    // search bar has the focus (also what brings the history up over the Free arrange home page).
+    // Coming back to the launcher closes it again, in every mode.
+    var historyRevealed by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(resetTick) {
+        historyRevealed = false
+        focusManager.clearFocus(force = true)
+    }
+
+    // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).
+    // Otherwise it does nothing (this is the home screen).
     BackHandler {
+        historyRevealed = MinimalHome.revealedAfterBack(queryNotEmpty = query.isNotEmpty(), revealed = historyRevealed)
         if (query.isNotEmpty()) onQueryChange("")
         focusManager.clearFocus(force = true)
         keyboard?.hide()
@@ -138,12 +151,8 @@ fun HistoryScreen(
     }
     val draggingIn = homeDrag.item != null
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
-    var searchFocused by remember { mutableStateOf(false) }
+    // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
     val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
-    // Coming back to the launcher starts on the home page again, not on a history left open by a focus.
-    LaunchedEffect(resetTick) {
-        if (freeArrange) focusManager.clearFocus(force = true)
-    }
     // The keyboard makes room for the home page while a result is dragged onto it.
     LaunchedEffect(draggingIn) {
         if (draggingIn) {
@@ -309,6 +318,19 @@ fun HistoryScreen(
                             }
                         },
                         freeArrange = freeArrangeHome,
+                        minimal = { historyContent ->
+                            MinimalHomePage(
+                                shown = MinimalHome.historyShown(historyRevealed, searchFocused),
+                                onShow = { historyRevealed = true },
+                                onHide = {
+                                    historyRevealed = false
+                                    focusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                },
+                                contentPadding = padding,
+                                history = historyContent,
+                            )
+                        },
                     )
                 }
             }

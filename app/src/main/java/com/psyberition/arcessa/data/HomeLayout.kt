@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 enum class HomeMode(val id: String, val label: String, val summary: String) {
     Off("off", "Off", "Your recent apps, contacts and shortcuts above the search bar"),
     FreeArrange("free_arrange", "Free arrange", "A home page you arrange yourself. Long-press anything and drag it there. Tap the search bar to see your history"),
+    Minimal("minimal", "Minimal", "Just your dock and the search bar. Swipe up or start typing for history"),
     ;
 
     companion object {
