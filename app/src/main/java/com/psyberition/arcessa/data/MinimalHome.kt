@@ -34,4 +34,35 @@ object MinimalHome {
      */
     fun revealedAfterBack(queryNotEmpty: Boolean, revealed: Boolean): Boolean =
         if (queryNotEmpty) revealed else false
+
+    /**
+     * Reads a downward pull on the open history from the drag itself, for a history that does not scroll
+     * (a list that scrolls hands its pull past its end up through nested scrolling instead). A drag the
+     * list took part in, even for a moment, never counts: scrolling the history down must not close it.
+     * One drag at a time: call [start] when a drag begins.
+     */
+    class PullToHide {
+        private var pulledDp = 0f
+        private var listTookPart = false
+
+        fun start() {
+            pulledDp = 0f
+            listTookPart = false
+        }
+
+        /** The list is scrolling (or tried to) in this drag, so it is not a pull past its end. */
+        fun listTookPart() {
+            listTookPart = true
+            pulledDp = 0f
+        }
+
+        /** A drag of [dyDp] (down is positive). True when the pull is now long enough to hide the history. */
+        fun onDrag(dyDp: Float): Boolean {
+            if (listTookPart) return false
+            pulledDp += dyDp
+            if (!hidesOnPull(pulledDp)) return false
+            pulledDp = 0f
+            return true
+        }
+    }
 }

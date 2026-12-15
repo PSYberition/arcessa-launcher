@@ -42,6 +42,26 @@ class MinimalHomeTest {
         assertTrue(MinimalHome.PULL_DOWN_DP > MinimalHome.SWIPE_UP_DP)
     }
 
+    @Test fun aPullHidesOnlyWhenTheListDidNotTakePartInTheDrag() {
+        // A history that does not scroll: a long drag down hides it.
+        val still = MinimalHome.PullToHide().apply { start() }
+        assertFalse(still.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        assertTrue(still.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        // The list scrolls during the same drag (even before it ever reached its end): never a hide.
+        val scrolling = MinimalHome.PullToHide().apply { start() }
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        scrolling.listTookPart()
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP * 3))
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP * 3))
+        // The next drag starts clean.
+        scrolling.start()
+        assertTrue(scrolling.onDrag(MinimalHome.PULL_DOWN_DP))
+        // Short pulls and upward drags never hide.
+        val short = MinimalHome.PullToHide().apply { start() }
+        assertFalse(short.onDrag(MinimalHome.PULL_DOWN_DP - 1f))
+        assertFalse(short.onDrag(-200f))
+    }
+
     @Test fun backClearsTheQueryFirstThenClosesTheHistory() {
         assertTrue(MinimalHome.revealedAfterBack(queryNotEmpty = true, revealed = true))
         assertFalse(MinimalHome.revealedAfterBack(queryNotEmpty = false, revealed = true))

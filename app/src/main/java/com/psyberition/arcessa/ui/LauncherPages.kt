@@ -52,6 +52,7 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.SearchApp
@@ -125,10 +126,14 @@ fun HistoryScreen(
     }
 
     // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
-    // search bar has the focus. Coming back to the launcher closes it again.
+    // search bar has the focus (also what brings the history up over the Free arrange home page).
+    // Coming back to the launcher closes it again, in every mode.
     var historyRevealed by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(resetTick) { historyRevealed = false }
+    LaunchedEffect(resetTick) {
+        historyRevealed = false
+        focusManager.clearFocus(force = true)
+    }
 
     // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).
     // Otherwise it does nothing (this is the home screen).
@@ -152,7 +157,7 @@ fun HistoryScreen(
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeDrag = remember(viewModel) {
         HomeDragSource(
-            keyOf = { History.canonicalKey(it.historyKey, viewModel.directory.value.links) },
+            keyOf = { HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
             canStart = viewModel::canAddToHome,
         )
     }
@@ -164,6 +169,9 @@ fun HistoryScreen(
         keyboard?.hide()
     }
     val draggingIn = homeDrag.item != null
+    // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
+    // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
+    val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
     // The keyboard makes room for the home page while a result is dragged onto it.
     LaunchedEffect(draggingIn) {
         if (draggingIn) {
@@ -317,8 +325,12 @@ fun HistoryScreen(
                         selectedKey = selectedKey,
                     )
                 }
-                if (searching) {
-                    resultList()
+                if (searching || historyOverHome) {
+                    // Search results, or (Free arrange) the history while the search bar is focused.
+                    Box(Modifier.fillMaxSize()) {
+                        resultList()
+                        if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                    }
                     if (freeArrange && draggingIn) freeArrangeHome()
                 } else {
                     HomePageHost(
@@ -694,13 +706,14 @@ private fun rememberResultActions(
                     is AppItem -> vm.launch(item.app)
                     is ShortcutItem -> vm.launchShortcut(item.shortcut)
                     is DeviceSettingItem -> vm.launchDeviceSetting(item.setting)
+                    is CustomLinkItem -> vm.launchCustomLink(item.link)
                     is ContactItem -> currentSetOverlay(Overlay.Card(item.contact.key))
                 }
             },
             // A settings page has no menu: it can't be favorited, linked or put in history.
             // A settings page has no menu of its own; with the free-arranged home page on it gets one for Add to Home.
             onLongClick = {
-                if (it !is DeviceSettingItem || source == MenuSource.Home || vm.homeMode.value == HomeMode.FreeArrange) {
+                if ((it !is DeviceSettingItem && it !is CustomLinkItem) || source == MenuSource.Home || vm.homeMode.value == HomeMode.FreeArrange) {
                     currentSetOverlay(Overlay.Menu(it, source))
                 }
             },
