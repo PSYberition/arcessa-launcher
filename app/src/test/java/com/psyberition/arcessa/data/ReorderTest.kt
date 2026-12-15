@@ -68,4 +68,22 @@ class ReorderTest {
         assertTrue(Reorder.isOutside(341f, 10f, 0f, 0f, 300f, 60f, margin = 40f))
         assertTrue(Reorder.isOutside(10f, 101f, 0f, 0f, 300f, 60f, margin = 40f))
     }
+
+    @Test fun droppedSlotSnapsAndTheDisplacedOneEases() {
+        // Swap on the Grid home: "a" was dropped, "b" was displaced.
+        assertTrue(Reorder.snapsIntoPlace("a", lifted = null, dropped = "a"))
+        assertFalse(Reorder.snapsIntoPlace("b", lifted = null, dropped = "a"))
+        // While dragging, the lifted slot follows the finger; the others ease aside.
+        assertTrue(Reorder.snapsIntoPlace("a", lifted = "a", dropped = null))
+        assertFalse(Reorder.snapsIntoPlace("b", lifted = "a", dropped = null))
+        // Nothing dropped: every slot eases (for example a screen reader's Move action).
+        assertFalse(Reorder.snapsIntoPlace("a", lifted = null, dropped = null))
+    }
+
+    @Test fun onlyACancelledOrOutsideDropSettlesBack() {
+        assertFalse(Reorder.settlesAfterDrop(cancel = false, outside = false))
+        assertTrue(Reorder.settlesAfterDrop(cancel = true, outside = false))
+        assertTrue(Reorder.settlesAfterDrop(cancel = false, outside = true))
+        assertTrue(Reorder.settlesAfterDrop(cancel = true, outside = true))
+    }
 }
