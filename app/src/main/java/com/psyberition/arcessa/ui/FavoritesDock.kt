@@ -17,7 +17,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.DockScroll
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.SearchApp
 
@@ -150,9 +154,14 @@ internal fun IconDockRow(
     val height = cardHeight(iconSize)
     val overflow = scrollWhenOverflow && count > capacity
     val scroll = rememberScrollState()
-    // A scrolling row opens at the thumb's end, where its first item is.
-    LaunchedEffect(scroll.maxValue, overflow, startAtEnd) {
-        if (overflow && startAtEnd) scroll.scrollTo(scroll.maxValue)
+    // A scrolling row opens at the thumb's end, where its first item is, and follows that end while its
+    // content changes. Once the user has dragged it, it stays where they left it.
+    var userScrolled by remember(overflow, startAtEnd) { mutableStateOf(false) }
+    LaunchedEffect(scroll, overflow, startAtEnd) {
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) userScrolled = true }
+    }
+    LaunchedEffect(scroll.maxValue, overflow, startAtEnd, userScrolled) {
+        if (DockScroll.snapsToThumbEnd(overflow, startAtEnd, userScrolled)) scroll.scrollTo(scroll.maxValue)
     }
     if (coloredCards) {
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
