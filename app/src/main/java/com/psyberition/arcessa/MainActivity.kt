@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.Wallpapers
 import kotlinx.coroutines.launch
@@ -799,6 +800,8 @@ private fun SettingsScreen(
     val forcePortrait by viewModel.forcePortrait.collectAsState()
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val gridSettings by viewModel.gridSettings.collectAsState()
+    val dockRows by viewModel.dockRows.collectAsState()
+    val dockRowsMax by viewModel.dockRowsMax.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
     // The settings list keeps the classic one or two columns, following the App drawer.
     val settingsColumns = GridSize.listColumns(gridSettings[GridSurface.Drawer], autoSingleColumn, smallestWidth).coerceAtMost(2)
@@ -905,6 +908,9 @@ private fun SettingsScreen(
             autoColumns = { surface -> if (surface.isCardList) (if (autoSingleColumn) 1 else 2) else null },
             onChange = viewModel::setGridSpec,
             onDismiss = { dialog = null },
+            dockRows = DockRows.clamp(dockRows, dockRowsMax),
+            maxDockRows = dockRowsMax,
+            onDockRows = viewModel::setDockRows,
         )
         SettingsDialog.HomeMode -> HomeModeDialog(
             selected = homeMode,

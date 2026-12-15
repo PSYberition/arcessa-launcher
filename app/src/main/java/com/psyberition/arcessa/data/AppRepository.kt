@@ -140,6 +140,20 @@ class AppRepository(
     }
 
     /**
+     * "Rows" of the dock (Settings > Grid size > Dock): how many rows the user chose, [DockRows.DEFAULT]
+     * (one, the dock as it always was) until changed. The screen may allow fewer right now (see
+     * [DockRows.maxRows]); the choice is kept as made, so it comes back on a taller screen.
+     */
+    private val _dockRows = MutableStateFlow(prefs.getInt(DockRows.PREF, DockRows.DEFAULT).coerceIn(1, DockRows.MAX))
+    val dockRows: StateFlow<Int> = _dockRows.asStateFlow()
+
+    fun setDockRows(rows: Int) {
+        val value = rows.coerceIn(1, DockRows.MAX)
+        _dockRows.value = value
+        prefs.edit().putInt(DockRows.PREF, value).apply()
+    }
+
+    /**
      * Re-applies the screen-size default for "Large icons" after a configuration change (for example
      * unfolding a foldable). Does nothing once the user has chosen.
      */

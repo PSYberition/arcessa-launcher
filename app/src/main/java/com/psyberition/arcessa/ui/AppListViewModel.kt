@@ -42,6 +42,8 @@ import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.HomeSlot
@@ -172,11 +174,37 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** How many favorites the dock holds on this screen at the current icon size. */
-    fun favoriteCapacity(): Int = Favorites.capacity(
+    /** How many favorites one dock row holds on this screen at the current icon size. */
+    fun favoriteRowCapacity(): Int = Favorites.capacity(
         widthDp = getApplication<Application>().resources.configuration.screenWidthDp.toFloat(),
         iconDp = (if (iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
     )
+
+    /** How many favorites the dock holds on this screen: one row's worth for each row it has right now. */
+    fun favoriteCapacity(): Int = DockRows.capacity(favoriteRowCapacity(), _dockRowsShown.value)
+
+    /** The dock's rows as chosen in Settings > Grid size (the screen may allow fewer; see [dockRowsMax]). */
+    val dockRows: StateFlow<Int> = repository.dockRows
+    fun setDockRows(rows: Int) = repository.setDockRows(rows)
+
+    private val _dockRowsMax = MutableStateFlow(
+        DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
+    )
+
+    /** The most dock rows this screen allows, as the home page last measured it. */
+    val dockRowsMax: StateFlow<Int> = _dockRowsMax.asStateFlow()
+    private val _dockRowsShown = MutableStateFlow(1)
+
+    /** How many rows the dock has right now, so the long-press menu updates its Move actions with it. */
+    val dockRowsShownForMenu: StateFlow<Int> = _dockRowsShown.asStateFlow()
+    private val _dockColumnsShown = MutableStateFlow(1)
+
+    /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
+    fun reportDockRows(max: Int, rows: Int, perRow: Int) {
+        _dockRowsMax.value = max
+        _dockRowsShown.value = rows
+        _dockColumnsShown.value = perRow.coerceAtLeast(1)
+    }
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
     fun isFavorite(item: HomeItem, stored: List<String>): Boolean =
@@ -210,19 +238,43 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), ordered) }
     }
 
+    /** The favorites the dock shows, first slot first. */
+    private fun dockShown(): List<HomeItem> = favorites.value.take(favoriteCapacity())
+
     /**
-     * Moves [item] one place to the left ([delta] -1) or right (+1) as the dock is drawn, from the
-     * long-press menu. Only in the Custom order. Favorites past what fits the dock stay where they are.
+     * Where the long-press menu's Move actions send [item]: each direction it can go on screen, with its
+     * label, by [DockRows.neighbor] (the same lookup as the screen reader's actions). A single-row dock
+     * is one row of everything shown, so only left and right come up there, as before. Only in the
+     * Custom order.
      */
-    fun moveFavoriteVisually(item: HomeItem, delta: Int) {
+    fun dockMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
+        if (!DockOrder.canReorder(dockSort.value)) return emptyList()
+        val shown = dockShown()
+        val index = shown.indexOfFirst { it.key == item.key }
+        if (index < 0) return emptyList()
+        val rows = _dockRowsShown.value
+        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
+        return DockRows.moveDirections.filter { (direction, _) ->
+            (rows > 1 || direction == HomeGrid.Direction.Left || direction == HomeGrid.Direction.Right) &&
+                DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) != null
+        }
+    }
+
+    /**
+     * Moves [item] to the favorite next to it on screen in [direction], from the long-press menu. Only
+     * in the Custom order. Favorites past what fits the dock stay where they are.
+     */
+    fun moveFavoriteOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val shown = favorites.value.take(favoriteCapacity())
-        val drawn = DockOrder.visual(shown, dockSort.value, leftHanded.value)
-        val from = drawn.indexOfFirst { it.key == item.key }
-        val to = from + delta
-        if (from < 0 || to !in drawn.indices) return
-        setFavoriteOrder(Reorder.move(drawn, from, to))
+        val shown = dockShown()
+        val index = shown.indexOfFirst { it.key == item.key }
+        if (index < 0) return
+        val rows = _dockRowsShown.value
+        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
+        val target = DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) ?: return
+        val logical = Reorder.move(shown, index, target).map { History.canonicalKey(it.historyKey, links) }
+        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), logical) }
     }
 
     // ---- Home page (Settings > Home mode) ----
@@ -234,9 +286,30 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The stored home page keys, per page in slot order (hidden apps included). */
     val homeKeys: StateFlow<HomePages> = homeStore.entries
 
-    /** The free-arranged home page's items, slot 0 first, built off the main thread. Hidden apps are left out. */
-    val homeItems: StateFlow<List<HomeItem>> = combine(directory, homeStore.entries) { dir, stored -> dir.home(stored, HomeLayout.FIRST_PAGE) }
-        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** The free-arranged home pages' items, one list per page, slot 0 first, built off the main thread. Hidden apps are left out. */
+    val homePages: StateFlow<List<List<HomeItem>>> = combine(directory, homeStore.entries) { dir, stored ->
+        stored.indices.map { dir.home(stored, it) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, listOf(emptyList()))
+
+    // The home page on screen, as the pager last settled.
+    private val _homePage = MutableStateFlow(HomeLayout.FIRST_PAGE)
+
+    private val _homePageRequest = MutableStateFlow<Int?>(null)
+
+    /** A page the home pager should go to (after adding, moving or restoring a page), until handled. */
+    val homePageRequest: StateFlow<Int?> = _homePageRequest.asStateFlow()
+
+    fun requestHomePage(page: Int) { _homePageRequest.value = page }
+
+    fun homePageRequestHandled() { _homePageRequest.value = null }
+
+    /** The pager settled on [page]: empty pages after it are cleaned up (it may have just been made). */
+    fun reportHomePage(page: Int) {
+        _homePage.value = page
+        homeStore.change { HomeLayout.trimEmptyTail(it, keep = page) }
+    }
+
+    private fun homeShownCounts(): List<Int> = homePages.value.map { it.size }
 
     private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
 
@@ -244,7 +317,14 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun reportHomeCapacity(capacity: Int) { _homeCapacity.value = capacity }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
-    data class HomeRemoval(val key: String, val label: String, val slot: HomeSlot, val id: Long)
+    data class HomeRemoval(
+        val key: String,
+        val label: String,
+        val slot: HomeSlot,
+        val id: Long,
+        /** Set when a whole page was removed: the keys it held, put back as page [HomeSlot.page] on undo. */
+        val pageKeys: List<String>? = null,
+    )
 
     private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
     val homeRemoval: StateFlow<HomeRemoval?> = _homeRemoval.asStateFlow()
@@ -256,21 +336,30 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Whether [item] can go on the home page now; says why not when it is full. Already there counts as yes. */
     fun canAddToHome(item: HomeItem): Boolean {
         if (isOnHome(item)) return true
-        if (homeItems.value.size >= _homeCapacity.value) {
+        if (HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, _homePage.value) == null) {
             toast("Home is full. Remove something first.")
             return false
         }
         return true
     }
 
-    /** Puts [item] on the home page after the last slot (menus and the screen reader's Add to Home). */
+    /**
+     * Puts [item] on the home page (menus and the screen reader's Add to Home): after the last slot of
+     * the page on screen, or when that is full the first page with room, or a new page at the end.
+     */
     fun addToHome(item: HomeItem) {
         if (isOnHome(item)) {
             toast("Already on Home")
             return
         }
-        if (!canAddToHome(item)) return
-        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links) }
+        val current = _homePage.value
+        val page = HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, current)
+        if (page == null) {
+            toast("Home is full. Remove something first.")
+            return
+        }
+        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links, page = page) }
+        if (page != current) toast("Added to Home page ${page + 1}")
     }
 
     fun removeFromHome(item: HomeItem) = removeFromHome(item.historyKey, item.label)
@@ -290,7 +379,14 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun undoHomeRemoval() {
         val removal = _homeRemoval.value ?: return
         _homeRemoval.value = null
-        homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, directory.value.links) }
+        val links = directory.value.links
+        val pageKeys = removal.pageKeys
+        if (pageKeys != null) {
+            homeStore.change { HomeLayout.insertPage(it, removal.slot.page, pageKeys, links) }
+            requestHomePage(removal.slot.page)
+        } else {
+            homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, links) }
+        }
     }
 
     fun dismissHomeRemoval(id: Long) {
@@ -298,11 +394,62 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * The home page's new order: [shownKeys] are the keys on screen, slot 0 first (a drag, a drop from
-     * search, or the screen reader's Move actions). Stored keys not on screen keep their places.
+     * Page [page]'s new order: [shownKeys] are the keys on screen there, slot 0 first (a drag, a drop
+     * from search or from another page, or the screen reader's Move actions). Stored keys not on screen
+     * keep their places; a key that was on another page moves here.
      */
-    fun setHomeOrder(shownKeys: List<String>) =
-        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links) }
+    fun setHomeOrder(page: Int, shownKeys: List<String>) =
+        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links, page) }
+
+    /**
+     * Moves [key] to the end of page [to] (the screen reader's Move to next/previous page, and the menu).
+     * A page past the last is made. Says so when that page is full or there can't be another page.
+     */
+    fun moveHomeItemToPage(key: String, label: String, to: Int): Boolean {
+        val counts = homeShownCounts()
+        when {
+            to < 0 -> return false
+            to >= HomeLayout.MAX_PAGES -> { toast("Home has the most pages (${HomeLayout.MAX_PAGES})"); return false }
+            to < counts.size && counts[to] >= _homeCapacity.value -> { toast("Page ${to + 1} is full"); return false }
+        }
+        homeStore.change { HomeLayout.moveToPage(it, key, directory.value.links, to) }
+        toast("Moved $label to page ${to + 1}")
+        return true
+    }
+
+    /** The number of home pages stored now (at least one). */
+    fun homePageCount(): Int = homeStore.entries.value.size.coerceAtLeast(1)
+
+    /** Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES]. */
+    fun addHomePage(at: Int? = null): Int? {
+        val before = homeStore.entries.value.size
+        if (before >= HomeLayout.MAX_PAGES) {
+            toast("Home has the most pages (${HomeLayout.MAX_PAGES})")
+            return null
+        }
+        homeStore.change { HomeLayout.addPage(it, at) }
+        return (at ?: before).coerceIn(0, before)
+    }
+
+    /** Removes home page [page], offering Undo when it held anything. */
+    fun removeHomePage(page: Int) {
+        var keys: List<String> = emptyList()
+        homeStore.change { stored ->
+            val (next, removed) = HomeLayout.removePage(stored, page)
+            keys = removed
+            next
+        }
+        if (keys.isNotEmpty()) {
+            _homeRemoval.value = HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys)
+        }
+        requestHomePage((page - 1).coerceAtLeast(0))
+    }
+
+    /** Moves home page [from] to position [to], and the pager with it. */
+    fun moveHomePage(from: Int, to: Int) {
+        homeStore.change { HomeLayout.movePage(it, from, to) }
+        requestHomePage(to.coerceIn(0, homePageCount() - 1))
+    }
 
     /** Drops what is gone for good (uninstalled apps, removed shortcuts, deleted contacts) from the home page. */
     private fun pruneHome(dir: Directory) {

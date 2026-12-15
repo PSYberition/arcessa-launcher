@@ -208,6 +208,44 @@ class ReorderState<K : Any> internal constructor(
     /** True when [key] is the slot being dragged. */
     fun isLifted(key: K): Boolean = lifted == key
 
+    /** Where the finger of a drag is (container coordinates), or null while nothing is lifted. */
+    val dragPoint: Offset? get() = if (lifted != null) pointer else null
+
+    /** The container's size, once it is laid out. */
+    val containerSize: IntSize? get() = containerCoords?.takeIf { it.isAttached }?.size
+
+    /** [point] (container coordinates) in window coordinates, or null while the container isn't laid out. */
+    fun toWindow(point: Offset): Offset? = containerCoords?.takeIf { it.isAttached }?.localToWindow(point)
+
+    // A drag handed over to someone else (see [handOff]): where the finger's moves and the end go.
+    private var handOff: HandOff? = null
+
+    private class HandOff(val move: (Offset) -> Unit, val end: (cancel: Boolean) -> Boolean)
+
+    /** True while the gesture that began here carries a drag that was handed over (see [handOff]). */
+    val isHandedOff: Boolean get() = handOff != null
+
+    /**
+     * Hands the slot being dragged (not one dragged in from outside) over to someone else, for example
+     * the home page next door when the finger rests on the screen edge. The slot leaves this list's
+     * preview, and from then on the finger's moves go to [move] (window coordinates) and the end of the
+     * gesture to [end], which says whether the slot landed there. If it didn't, it shows here again.
+     * Returns the key handed over, or null when nothing (or an outside slot) is being dragged.
+     */
+    fun handOff(move: (windowPoint: Offset) -> Unit, end: (cancel: Boolean) -> Boolean): K? {
+        val key = lifted ?: return null
+        if (external) return null
+        settleJob?.cancel()
+        settleKey = null
+        lifted = null
+        order = null
+        outside = false
+        pending = original.filter { it != key }
+        pendingBase = upstream
+        handOff = HandOff(move, end)
+        return key
+    }
+
     /** Whether reordering by drag is on at all. */
     val canReorder: Boolean get() = enabled
 
@@ -280,6 +318,10 @@ class ReorderState<K : Any> internal constructor(
     internal fun blocked() = onBlocked()
 
     internal fun dragTo(point: Offset) {
+        handOff?.let { carried ->
+            toWindow(point)?.let(carried.move)
+            return
+        }
         val key = lifted ?: return
         val container = containerCoords?.takeIf { it.isAttached } ?: return
         pointer = point
@@ -316,6 +358,15 @@ class ReorderState<K : Any> internal constructor(
 
     /** Puts the lifted slot down: keeps the previewed order, or drops it when [cancel] or it ended outside. */
     internal fun drop(cancel: Boolean = false) {
+        handOff?.let { carried ->
+            handOff = null
+            // Not taken where it went: the slot shows in its old place again.
+            if (!carried.end(cancel)) {
+                pending = null
+                pendingBase = null
+            }
+            return
+        }
         val key = lifted ?: return
         val wasExternal = external
         external = false
@@ -477,7 +528,7 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
             moved = true
             if (!state.canReorder && state.blockedByCaller) state.blocked()
         }
-        if (moved && state.canReorder) {
+        if (moved && (state.canReorder || state.isHandedOff)) {
             state.dragTo(change.position)
             change.consume()
         }

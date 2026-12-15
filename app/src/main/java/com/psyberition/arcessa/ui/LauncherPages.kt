@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,6 +53,7 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.MinimalHome
@@ -107,21 +109,30 @@ fun HistoryScreen(
 
     // The favorites dock: capped to what fits, hidden when empty.
     val favorites by viewModel.favorites.collectAsState()
-    val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
+    val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
     val dockSort by viewModel.dockSort.collectAsState()
     val leftHanded by viewModel.leftHanded.collectAsState()
+    // Dock rows (Settings > Grid size > Dock): as chosen, within what this screen's height allows.
+    val chosenDockRows by viewModel.dockRows.collectAsState()
+    val dockRowHeightDp = dockRowHeight(dockIconSize, dockSpec.labels)
+    val dockRowsMax = DockRows.maxRows(LocalConfiguration.current.screenHeightDp.toFloat(), dockRowHeightDp.value)
+    val dockRows = DockRows.clamp(chosenDockRows, dockRowsMax)
+    // Positions in each row: the chosen grid size, or for Auto what fits the width.
+    val dockPerRow = dockSlots ?: capacity
+    LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
-    val dockCap = maxOf(capacity, dockSlots ?: 0)
+    val dockCap = DockRows.capacity(maxOf(capacity, dockSlots ?: 0), dockRows)
     val dockItems = remember(favorites, dockCap, dockSort, leftHanded) {
         DockOrder.visual(favorites.take(dockCap), dockSort, leftHanded)
     }
+    val dockUsedRows = if (dockRows > 1) DockRows.usedRows(dockItems.size, dockPerRow, dockRows) else 1
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
     val dockHeight = when {
         searching -> if (showSearchApps) cardHeight(iconSize) else 0.dp
-        dockItems.isNotEmpty() -> dockRowHeight(dockIconSize, dockSpec.labels)
+        dockItems.isNotEmpty() -> dockHeight(dockIconSize, dockSpec.labels, dockUsedRows)
         else -> 0.dp
     }
 
@@ -153,7 +164,14 @@ fun HistoryScreen(
     // nothing is typed, and search results can be dragged onto it.
     val homeMode by viewModel.homeMode.collectAsState()
     val freeArrange = homeMode == HomeMode.FreeArrange
-    val homeItems by viewModel.homeItems.collectAsState()
+    val homePages by viewModel.homePages.collectAsState()
+    val homePageRequest by viewModel.homePageRequest.collectAsState()
+    // Kept here, so the home page on screen stays put while the history or results cover it.
+    val homePagerState = rememberPagerState(pageCount = { homePages.size.coerceAtLeast(1) })
+    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
+    LaunchedEffect(resetTick) {
+        if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
+    }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeDrag = remember(viewModel) {
         HomeDragSource(
@@ -168,7 +186,8 @@ fun HistoryScreen(
         focusManager.clearFocus(force = true)
         keyboard?.hide()
     }
-    val draggingIn = homeDrag.item != null
+    // A search result on its way onto Home (not an item carried from one home page to another).
+    val draggingIn = homeDrag.item != null && !homeDrag.fromHome
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
     // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
     val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
@@ -198,6 +217,15 @@ fun HistoryScreen(
             onCapacity = viewModel::reportHomeCapacity,
             onUndo = viewModel::undoHomeRemoval,
             onDismissRemoval = viewModel::dismissHomeRemoval,
+        )
+    }
+    val homePagesActions = remember(viewModel) {
+        HomePagesActions(
+            onPageSettled = viewModel::reportHomePage,
+            onAddPage = { viewModel.addHomePage() },
+            onMoveToPage = { key, label, page -> viewModel.moveHomeItemToPage(key, label, page) },
+            onPageMenu = { overlay = Overlay.HomePageMenu(it) },
+            onRequestHandled = viewModel::homePageRequestHandled,
         )
     }
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
@@ -254,6 +282,8 @@ fun HistoryScreen(
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
+                    rows = dockRows,
+                    perRow = dockPerRow,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -292,10 +322,13 @@ fun HistoryScreen(
             Box(Modifier.fillMaxSize()) {
                 val selectedKey = (overlay as? Overlay.Menu)?.item?.key
                 val freeArrangeHome: @Composable () -> Unit = {
-                    FreeArrangeHome(
-                        items = homeItems,
+                    FreeArrangePages(
+                        pages = homePages,
                         actions = menuActions,
                         homeActions = homeActions,
+                        pagesActions = homePagesActions,
+                        request = homePageRequest,
+                        pagerState = homePagerState,
                         dragSource = homeDrag,
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,
@@ -448,7 +481,7 @@ fun AppDrawerScreen(
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     // The search apps bar, in the same spot above the pill as History's dock.
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
-    val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
+    val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = !editing && query.isNotBlank() && searchApps.isNotEmpty()
 
