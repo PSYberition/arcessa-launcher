@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -165,6 +166,12 @@ fun HistoryScreen(
     val freeArrange = homeMode == HomeMode.FreeArrange
     val homePages by viewModel.homePages.collectAsState()
     val homePageRequest by viewModel.homePageRequest.collectAsState()
+    // Kept here, so the home page on screen stays put while the history or results cover it.
+    val homePagerState = rememberPagerState(pageCount = { homePages.size.coerceAtLeast(1) })
+    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
+    LaunchedEffect(resetTick) {
+        if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
+    }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeDrag = remember(viewModel) {
         HomeDragSource(
@@ -321,7 +328,7 @@ fun HistoryScreen(
                         homeActions = homeActions,
                         pagesActions = homePagesActions,
                         request = homePageRequest,
-                        resetTick = resetTick,
+                        pagerState = homePagerState,
                         dragSource = homeDrag,
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,

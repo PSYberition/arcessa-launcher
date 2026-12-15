@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,8 +87,9 @@ private val PageDotsHeight = CardSpacing * 2
 
 /**
  * The free-arranged home: [pages] of items, each a [FreeArrangeHome], in a sideways pager with page
- * dots once there is more than one page. [request] asks for a page to be shown (a page added or moved);
- * [resetTick] changing (coming back to the launcher) returns to the first page.
+ * dots once there is more than one page. [pagerState] is kept by the screen around it, so the page
+ * stays where it was while search results cover the pages for a moment. [request] asks for a page to
+ * be shown (a page added or moved).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -106,20 +106,17 @@ fun FreeArrangePages(
     undo: HomeUndo?,
     selectedKey: String?,
     request: Int?,
-    resetTick: Int,
+    pagerState: PagerState,
     modifier: Modifier = Modifier,
     fixedColumns: Int? = null,
     labels: Boolean = true,
 ) {
     val pageCount = pages.size.coerceAtLeast(1)
-    val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
     val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
     val currentPages by rememberUpdatedState(pages)
     val callbacks by rememberUpdatedState(pagesActions)
 
-    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
-    LaunchedEffect(resetTick) { if (pagerState.currentPage != HomeLayout.FIRST_PAGE) pagerState.scrollToPage(HomeLayout.FIRST_PAGE) }
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { callbacks.onPageSettled(it) } }
     LaunchedEffect(request) {
         val target = request ?: return@LaunchedEffect
