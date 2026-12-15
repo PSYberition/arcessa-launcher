@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
@@ -84,9 +85,25 @@ class ReorderState<K : Any> internal constructor(
 ) {
     // What the caller last handed in (updated on every composition).
     private var upstream: List<K> = emptyList()
-    private var enabled = false
     // Whether reordering is allowed by the caller at all (the mode), apart from having enough items to move.
     private var reorderable = false
+    private val enabled: Boolean get() = reorderable && (upstream.size > 1 || (allowSingle && upstream.isNotEmpty()))
+
+    /** Let a lone slot be picked up too (a list where dragging can also remove, like the home page). */
+    var allowSingle = false
+
+    /**
+     * What a drag that ends outside the list does with the lifted key. Null (the default) cancels the
+     * move; set, the key is handed over (for example to be removed) and the preview drops it at once.
+     */
+    var onDropOutside: ((K) -> Unit)? = null
+
+    /** Whether a drag at a point (container coordinates, container size) counts as outside; null = beyond the cancel margin. */
+    var outsideTest: ((Offset, IntSize) -> Boolean)? = null
+
+    // A drag that came from outside the list (see [beginExternal]), and its last place on the window.
+    private var external = false
+    private var externalWindowPoint: Offset? = null
     private var onReorder: (List<K>) -> Unit = {}
     private var onClick: (K) -> Unit = {}
     private var onLongClick: (K) -> Unit = {}
@@ -127,7 +144,6 @@ class ReorderState<K : Any> internal constructor(
     ) {
         upstream = keys
         reorderable = enabled
-        this.enabled = enabled && keys.size > 1
         this.haptics = haptics
         this.cancelMarginPx = cancelMarginPx
         this.onReorder = onReorder
@@ -138,7 +154,7 @@ class ReorderState<K : Any> internal constructor(
             pending = null
             pendingBase = null
         }
-        for (stale in slotCoords.keys.filter { it >= keys.size }) slotCoords.remove(stale)
+        for (stale in slotCoords.keys.filter { it >= shownKeys.size }) slotCoords.remove(stale)
     }
 
     /** The keys in the order to draw them: the live preview while dragging, otherwise the caller's own list. */
@@ -146,6 +162,48 @@ class ReorderState<K : Any> internal constructor(
 
     /** True while a slot is picked up or still settling into place, so the list can be drawn above its neighbours. */
     val isBusy: Boolean get() = lifted != null || settleKey != null
+
+    /** The key being dragged, if any. */
+    val liftedKey: K? get() = lifted
+
+    /** True while the dragged slot is over a place where letting go drops it outside the list. */
+    val isDraggingOutside: Boolean get() = lifted != null && outside
+
+    /** True while the dragged slot came from outside the list. */
+    val isExternalDrag: Boolean get() = external && lifted != null
+
+    /**
+     * Starts dragging [key] in from outside the list (for example a search result onto the home page),
+     * with the finger at [windowPoint] (window coordinates). A key not in the list yet gets a slot that
+     * follows the finger; letting go inside the list hands the new order to onReorder, outside cancels.
+     * Works whenever the list is enabled, also while it is empty. False if it can't start now.
+     */
+    fun beginExternal(key: K, windowPoint: Offset): Boolean {
+        if (!reorderable || lifted != null) return false
+        settleJob?.cancel()
+        settleKey = null
+        external = true
+        original = shownKeys
+        lifted = key
+        outside = true
+        order = if (key in original) original else original + key
+        externalWindowPoint = windowPoint
+        moveExternal(windowPoint)
+        return true
+    }
+
+    /** The finger of an external drag moved to [windowPoint] (window coordinates). */
+    fun moveExternal(windowPoint: Offset) {
+        if (!external) return
+        externalWindowPoint = windowPoint
+        val container = containerCoords?.takeIf { it.isAttached } ?: return
+        dragTo(container.windowToLocal(windowPoint))
+    }
+
+    /** Ends an external drag: keeps the previewed place, or cancels when [cancel] or it ended outside. */
+    fun endExternal(cancel: Boolean) {
+        if (external) drop(cancel)
+    }
 
     /** True when [key] is the slot being dragged. */
     fun isLifted(key: K): Boolean = lifted == key
@@ -170,6 +228,8 @@ class ReorderState<K : Any> internal constructor(
 
     internal fun reportContainer(coords: LayoutCoordinates) {
         containerCoords = coords
+        // An external drag that began before the list was laid out finds its place now.
+        if (external && lifted != null) externalWindowPoint?.let { dragTo(coords.windowToLocal(it)) }
     }
 
     private fun slotRect(index: Int): SlotRect? {
@@ -223,12 +283,14 @@ class ReorderState<K : Any> internal constructor(
         val key = lifted ?: return
         val container = containerCoords?.takeIf { it.isAttached } ?: return
         pointer = point
-        val away = Reorder.isOutside(
+        val away = outsideTest?.invoke(point, container.size) ?: Reorder.isOutside(
             point.x, point.y, 0f, 0f, container.size.width.toFloat(), container.size.height.toFloat(), cancelMarginPx,
         )
         val previous = order
         // Away from the list the preview goes back to how it was, showing that a drop there cancels.
-        val next = if (away) {
+        val next = if (external) {
+            externalPreview(key, point, away) ?: return
+        } else if (away) {
             original
         } else {
             val target = Reorder.slotAt(point.x, point.y, slotList() ?: return) ?: return
@@ -241,9 +303,35 @@ class ReorderState<K : Any> internal constructor(
         }
     }
 
+    /**
+     * An external drag's preview: [key] at the slot under [point], or when [away] the list as it was
+     * (a new key trailing at the end, so it still follows the finger). Null while a slot isn't laid out yet.
+     */
+    private fun externalPreview(key: K, point: Offset, away: Boolean): List<K>? {
+        val base = original.filter { it != key } + key
+        if (away) return if (key in original) original else base
+        val target = Reorder.slotAt(point.x, point.y, slotList() ?: return null) ?: return null
+        return Reorder.move(base, base.lastIndex, target.coerceAtMost(base.lastIndex))
+    }
+
     /** Puts the lifted slot down: keeps the previewed order, or drops it when [cancel] or it ended outside. */
     internal fun drop(cancel: Boolean = false) {
         val key = lifted ?: return
+        val wasExternal = external
+        external = false
+        externalWindowPoint = null
+        val dropOutside = onDropOutside
+        if (!wasExternal && !cancel && outside && dropOutside != null) {
+            // Let go outside a list that removes on drop: the slot leaves at once.
+            lifted = null
+            order = null
+            outside = false
+            pending = original.filter { it != key }
+            pendingBase = upstream
+            dropOutside(key)
+            haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+            return
+        }
         val final = if (cancel || outside) original else order ?: original
         val index = final.indexOf(key)
         // Where the slot is drawn now, relative to where it belongs: it eases home from there.
@@ -252,7 +340,7 @@ class ReorderState<K : Any> internal constructor(
         order = null
         outside = false
         if (final != original) commit(final) else pending = null
-        settle(key, residual)
+        if (index >= 0) settle(key, residual)
     }
 
     private fun commit(newOrder: List<K>) {
@@ -278,7 +366,12 @@ class ReorderState<K : Any> internal constructor(
     internal fun liftOffset(key: K, index: Int): Offset = when (key) {
         lifted -> {
             val rect = slotRect(index)
-            if (rect == null) Offset.Zero else pointer - grab - Offset(rect.left, rect.top)
+            when {
+                rect == null -> Offset.Zero
+                // Dragged in from outside: the slot is centred under the finger.
+                external -> pointer - Offset(rect.centerX, rect.centerY)
+                else -> pointer - grab - Offset(rect.left, rect.top)
+            }
         }
         settleKey -> settleOffset
         else -> Offset.Zero
