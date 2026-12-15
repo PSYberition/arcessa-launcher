@@ -255,11 +255,19 @@ fun ContactCardDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, handedness.horizontalAlignment),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val freeArrange = vm.homeMode.collectAsState().value == com.psyberition.arcessa.data.HomeMode.FreeArrange
+                    val homeKeys by vm.homeKeys.collectAsState()
                     for (key in linked) {
+                        // A custom link can stand on the home page by itself (Free arrange): the chip gets a Home button.
+                        val customItem = if (freeArrange) dir.custom(key)?.let(::CustomLinkItem) else null
+                        val onHome = customItem != null && vm.isOnHome(customItem, homeKeys)
                         LinkedChip(
                             key = key,
                             label = dir.labelOf(key).orEmpty(),
                             vm = vm,
+                            onHome = customItem?.let { item ->
+                                onHome to { if (onHome) vm.removeFromHome(item) else vm.addToHome(item) }
+                            },
                             onOpen = {
                                 vm.openLinked(key, contact.key)
                                 onDismiss()
@@ -345,7 +353,15 @@ private fun ContactLine(
 }
 
 @Composable
-private fun LinkedChip(key: String, label: String, vm: AppListViewModel, onOpen: () -> Unit, onUnlink: () -> Unit) {
+private fun LinkedChip(
+    key: String,
+    label: String,
+    vm: AppListViewModel,
+    onOpen: () -> Unit,
+    onUnlink: () -> Unit,
+    /** For a custom link while Home can hold it: whether it is on Home now, and the toggle. */
+    onHome: Pair<Boolean, () -> Unit>? = null,
+) {
     Row(
         Modifier
             .clip(RoundedCornerShape(22.dp))
@@ -361,6 +377,19 @@ private fun LinkedChip(key: String, label: String, vm: AppListViewModel, onOpen:
             Modifier.padding(end = 4.dp).widthIn(max = 140.dp),
             color = LocalSurface.current.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        if (onHome != null) {
+            val (on, toggle) = onHome
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).clickable(onClick = toggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_home), if (on) "Remove $label from Home" else "Add $label to Home",
+                    colorFilter = ColorFilter.tint(if (on) LocalSurface.current.content else LocalSurface.current.contentMuted),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
         Box(
             Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onUnlink),
             contentAlignment = Alignment.Center,

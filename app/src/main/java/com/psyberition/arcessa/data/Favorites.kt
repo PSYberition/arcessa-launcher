@@ -73,7 +73,7 @@ object Favorites {
 }
 
 /** The persisted favorites, in dock order. Small, so it is read straight away. */
-class FavoritesStore(context: Context) {
+class FavoritesStore(context: Context, private val capacity: () -> Int = { Int.MAX_VALUE }) {
     private val prefs = context.applicationContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
     private val _entries = MutableStateFlow(loadMigrated())
 
@@ -86,7 +86,7 @@ class FavoritesStore(context: Context) {
         val saved = Favorites.decode(prefs.getString(PREF_FAVORITES, null))
         if (prefs.getBoolean(PREF_LOGICAL_ORDER, false)) return saved
         val leftHanded = prefs.getBoolean(PREF_LEFT_HANDED, false)
-        val migrated = DockOrder.migrateCustomOrder(saved, leftHanded)
+        val migrated = DockOrder.migrateCustomOrder(saved, leftHanded, capacity())
         val edit = prefs.edit().putBoolean(PREF_LOGICAL_ORDER, true)
         if (migrated != saved) edit.putString(PREF_FAVORITES, Favorites.encode(migrated))
         edit.apply()

@@ -10,6 +10,7 @@ import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.ItemKeys
 import com.psyberition.arcessa.data.LinkState
 import com.psyberition.arcessa.data.ShortcutEntry
@@ -67,6 +68,20 @@ class DeviceSettingItem(val setting: DeviceSetting) : HomeItem {
     override val historyKey get() = setting.key
     override fun equals(other: Any?) = other is DeviceSettingItem && other.setting.key == setting.key
     override fun hashCode() = setting.key.hashCode()
+}
+
+/**
+ * A custom link standing on its own, on the home page. It is made and kept under a contact (see
+ * [CustomLink]); this is only how it is drawn and opened once placed on Home.
+ */
+@Immutable
+class CustomLinkItem(val link: CustomLink) : HomeItem {
+    override val key get() = ItemKeys.custom(link.id)
+    override val label get() = link.label
+    override val iconKey get() = key
+    override val historyKey get() = key
+    override fun equals(other: Any?) = other is CustomLinkItem && other.link == link
+    override fun hashCode() = link.hashCode()
 }
 
 /**
@@ -165,12 +180,12 @@ class Directory(
      * hidden packages) are left out but stay stored, so they come back in place when unhidden. What
      * can't be found right now is skipped. Device settings stay openable while their search is off.
      */
-    fun home(stored: List<String>): List<HomeItem> =
-        HomeLayout.shownKeys(stored, links, hiddenAppKeys, concealedPackages).mapNotNull { key ->
+    fun home(stored: HomePages, page: Int = HomeLayout.FIRST_PAGE): List<HomeItem> =
+        HomeLayout.shownKeys(stored, links, hiddenAppKeys, concealedPackages, page).mapNotNull { key ->
             when {
                 ItemKeys.isDeviceSetting(key) ->
                     (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
-                ItemKeys.isCustom(key) -> null
+                ItemKeys.isCustom(key) -> custom(key)?.let(::CustomLinkItem)
                 else -> itemsFor(listOf(key)).firstOrNull()
             }
         }

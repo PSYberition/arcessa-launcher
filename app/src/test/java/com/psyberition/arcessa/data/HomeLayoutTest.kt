@@ -98,53 +98,87 @@ class HomeLayoutTest {
 
     // ---- Add, move, remove ----
 
+    private fun one(vararg keys: String): HomePages = listOf(keys.toList())
+
     @Test fun addAppendsOrInsertsAndIgnoresDuplicates() {
-        val list = HomeLayout.add(HomeLayout.add(emptyList(), "app:a", none), "app:b", none)
-        assertEquals(listOf("app:a", "app:b"), list)
+        val list = HomeLayout.add(HomeLayout.add(one(), "app:a", none), "app:b", none)
+        assertEquals(one("app:a", "app:b"), list)
         assertEquals(list, HomeLayout.add(list, "app:a", none))
-        assertEquals(listOf("app:c", "app:a", "app:b"), HomeLayout.add(list, "app:c", none, at = 0))
-        assertEquals(listOf("app:a", "app:b", "app:c"), HomeLayout.add(list, "app:c", none, at = 99))
+        assertEquals(one("app:c", "app:a", "app:b"), HomeLayout.add(list, "app:c", none, at = 0))
+        assertEquals(one("app:a", "app:b", "app:c"), HomeLayout.add(list, "app:c", none, at = 99))
+    }
+
+    @Test fun addToAnotherPageCreatesItAndAKeyLivesOnOnePageOnly() {
+        val two = HomeLayout.add(one("app:a"), "app:b", none, page = 1)
+        assertEquals(listOf(listOf("app:a"), listOf("app:b")), two)
+        assertEquals(two, HomeLayout.add(two, "app:b", none, page = 0))
+        assertEquals(1, HomeLayout.pageOf(two, "app:b", none))
+        assertNull(HomeLayout.pageOf(two, "app:z", none))
     }
 
     @Test fun linkedItemsCountAsTheirContact() {
         val links = LinkState().link("contact:x", "shortcut:s")
-        assertEquals(listOf("contact:x"), HomeLayout.add(emptyList(), "shortcut:s", links))
-        assertTrue(HomeLayout.contains(listOf("contact:x"), "shortcut:s", links))
-        assertFalse(HomeLayout.contains(listOf("contact:x"), "app:a", links))
+        assertEquals(one("contact:x"), HomeLayout.add(one(), "shortcut:s", links))
+        assertTrue(HomeLayout.contains(one("contact:x"), "shortcut:s", links))
+        assertFalse(HomeLayout.contains(one("contact:x"), "app:a", links))
+    }
+
+    @Test fun aCustomLinkStaysItsOwnTileEvenWhenLinkedToAContact() {
+        val links = LinkState().withCustom(CustomLink("c1", "Docs", "https://example.com")).link("contact:x", "custom:c1")
+        val stored = HomeLayout.add(one("contact:x"), "custom:c1", links)
+        assertEquals(one("contact:x", "custom:c1"), stored)
+        assertTrue(HomeLayout.contains(stored, "custom:c1", links))
+        assertEquals(one("contact:x"), HomeLayout.remove(stored, "custom:c1", links).first)
+        assertEquals(listOf("contact:x", "custom:c1"), HomeLayout.shownKeys(stored, links, emptySet(), emptySet()))
     }
 
     @Test fun removeReportsTheSlotAndUndoPutsItBack() {
-        val list = listOf("app:a", "app:b", "app:c")
-        val (after, index) = HomeLayout.remove(list, "app:b", none)
-        assertEquals(listOf("app:a", "app:c"), after)
-        assertEquals(1, index)
-        assertEquals(list, HomeLayout.restore(after, "app:b", index, none))
-        assertEquals(list to -1, HomeLayout.remove(list, "app:z", none))
+        val list = one("app:a", "app:b", "app:c")
+        val (after, slot) = HomeLayout.remove(list, "app:b", none)
+        assertEquals(one("app:a", "app:c"), after)
+        assertEquals(HomeSlot(0, 1), slot)
+        assertEquals(list, HomeLayout.restore(after, "app:b", slot, none))
+        assertEquals(list to null, HomeLayout.remove(list, "app:z", none))
+    }
+
+    @Test fun undoReturnsAnItemToItsOwnPage() {
+        val pages = listOf(listOf("app:a"), listOf("app:b", "app:c"))
+        val (after, slot) = HomeLayout.remove(pages, "app:b", none)
+        assertEquals(HomeSlot(1, 0), slot)
+        assertEquals(pages, HomeLayout.restore(after, "app:b", slot, none))
     }
 
     @Test fun reorderingKeepsHiddenItemsInPlace() {
         // app:h is hidden, so the screen shows a, b, c; dragging c to the front.
-        val stored = listOf("app:a", "app:h", "app:b", "app:c")
-        assertEquals(listOf("app:c", "app:h", "app:a", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:c", "app:a", "app:b"), none))
+        val stored = one("app:a", "app:h", "app:b", "app:c")
+        assertEquals(one("app:c", "app:h", "app:a", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:c", "app:a", "app:b"), none))
     }
 
     @Test fun droppingANewItemInsertsItWhereItWasShown() {
-        val stored = listOf("app:a", "app:h", "app:b")
-        assertEquals(listOf("app:a", "app:new", "app:h", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:a", "app:new", "app:b"), none))
-        assertEquals(listOf("app:new", "app:a", "app:h", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:new", "app:a", "app:b"), none))
-        assertEquals(listOf("app:new"), HomeLayout.applyShownOrder(emptyList(), listOf("app:new"), none))
+        val stored = one("app:a", "app:h", "app:b")
+        assertEquals(one("app:a", "app:new", "app:h", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:a", "app:new", "app:b"), none))
+        assertEquals(one("app:new", "app:a", "app:h", "app:b"), HomeLayout.applyShownOrder(stored, listOf("app:new", "app:a", "app:b"), none))
+        assertEquals(one("app:new"), HomeLayout.applyShownOrder(one(), listOf("app:new"), none))
+    }
+
+    @Test fun reorderingOnePageLeavesTheOthersAlone() {
+        val pages = listOf(listOf("app:a", "app:b"), listOf("app:c", "app:d"))
+        assertEquals(
+            listOf(listOf("app:a", "app:b"), listOf("app:d", "app:c")),
+            HomeLayout.applyShownOrder(pages, listOf("app:d", "app:c"), none, page = 1),
+        )
     }
 
     // ---- Hidden apps ----
 
     @Test fun hiddenAppsAreNeverShownButComeBackInPlace() {
-        val stored = listOf("app:a/A#0", "app:h/H#0", "app:b/B#0")
+        val stored = one("app:a/A#0", "app:h/H#0", "app:b/B#0")
         assertEquals(listOf("app:a/A#0", "app:b/B#0"), HomeLayout.shownKeys(stored, none, setOf("h/H#0"), emptySet()))
-        assertEquals(stored, HomeLayout.shownKeys(stored, none, emptySet(), emptySet()))
+        assertEquals(stored.first(), HomeLayout.shownKeys(stored, none, emptySet(), emptySet()))
     }
 
     @Test fun shortcutsOfAFullyHiddenAppAreNotShown() {
-        val stored = listOf("shortcut:h/chat#0", "app:a/A#0")
+        val stored = one("shortcut:h/chat#0", "app:a/A#0")
         assertEquals(listOf("app:a/A#0"), HomeLayout.shownKeys(stored, none, setOf("h/H#0"), setOf("h")))
     }
 
@@ -153,6 +187,8 @@ class HomeLayoutTest {
     private fun catalog(
         shortcuts: Set<String>? = null,
         contacts: Set<String>? = null,
+        custom: Set<String>? = null,
+        mainUser: String? = null,
         stillInstalled: (String) -> Boolean = { false },
     ) = HomeLayout.Catalog(
         appKeys = setOf("app:a/A#0", "app:b/B#0"),
@@ -160,32 +196,61 @@ class HomeLayoutTest {
         shortcutKeys = shortcuts,
         contactKeys = contacts,
         deviceSettingKeys = setOf("devset:wifi"),
+        customKeys = custom,
         stillInstalled = stillInstalled,
+        mainUser = mainUser,
     )
 
     @Test fun uninstalledAppsAndTheirShortcutsAreDropped() {
-        val stored = listOf("app:a/A#0", "app:gone/G#0", "shortcut:gone/x#0", "shortcut:a/x#0")
-        assertEquals(listOf("app:a/A#0", "shortcut:a/x#0"), HomeLayout.prune(stored, catalog()))
+        val stored = one("app:a/A#0", "app:gone/G#0", "shortcut:gone/x#0", "shortcut:a/x#0")
+        assertEquals(one("app:a/A#0", "shortcut:a/x#0"), HomeLayout.prune(stored, catalog()))
     }
 
     @Test fun anAppBeingUpdatedKeepsItsPlace() {
-        val stored = listOf("app:upd/U#0", "shortcut:upd/x#0")
+        val stored = one("app:upd/U#0", "shortcut:upd/x#0")
         assertEquals(stored, HomeLayout.prune(stored, catalog(stillInstalled = { it == "upd" })))
     }
 
     @Test fun removedShortcutsAndContactsGoOnlyWhenTheirSourceIsKnown() {
-        val stored = listOf("shortcut:a/old#0", "shortcut:a/new#0", "contact:gone", "contact:here")
+        val stored = one("shortcut:a/old#0", "shortcut:a/new#0", "contact:gone", "contact:here")
         assertEquals(stored, HomeLayout.prune(stored, catalog()))
         assertEquals(
-            listOf("shortcut:a/new#0", "contact:here"),
+            one("shortcut:a/new#0", "contact:here"),
             HomeLayout.prune(stored, catalog(shortcuts = setOf("shortcut:a/new#0"), contacts = setOf("contact:here"))),
         )
     }
 
     @Test fun unknownDeviceSettingsAreDroppedAndNothingHappensBeforeAppsLoad() {
-        val stored = listOf("devset:wifi", "devset:retired", "custom:x")
-        assertEquals(listOf("devset:wifi", "custom:x"), HomeLayout.prune(stored, catalog()))
+        val stored = one("devset:wifi", "devset:retired", "custom:x")
+        assertEquals(one("devset:wifi", "custom:x"), HomeLayout.prune(stored, catalog()))
         assertEquals(stored, HomeLayout.prune(stored, HomeLayout.Catalog(emptySet(), emptySet())))
+    }
+
+    @Test fun deletedCustomLinksGoOnlyWhenTheyAreKnown() {
+        val stored = one("custom:keep", "custom:gone")
+        assertEquals(stored, HomeLayout.prune(stored, catalog()))
+        assertEquals(one("custom:keep"), HomeLayout.prune(stored, catalog(custom = setOf("custom:keep"))))
+    }
+
+    @Test fun onlyTheMainUsersItemsArePrunedSoOtherProfilesSurviveBeingLocked() {
+        // User 10's work profile or Private Space is locked or paused: its apps are not in the list, but not gone.
+        val stored = one("app:a/A#0", "app:gone/G#0", "app:work/W#10", "shortcut:work/s#10", "app:gone2/G#0", "shortcut:gone2/x#0")
+        assertEquals(
+            one("app:a/A#0", "app:work/W#10", "shortcut:work/s#10"),
+            HomeLayout.prune(stored, catalog(mainUser = "0")),
+        )
+        // Without a main user everything not listed goes, as before.
+        assertEquals(one("app:a/A#0"), HomeLayout.prune(stored, catalog()))
+    }
+
+    @Test fun pruningKeepsEveryPage() {
+        val pages = listOf(listOf("app:a/A#0", "app:gone/G#0"), emptyList(), listOf("app:gone/H#0", "app:b/B#0"))
+        assertEquals(listOf(listOf("app:a/A#0"), emptyList(), listOf("app:b/B#0")), HomeLayout.prune(pages, catalog()))
+    }
+
+    @Test fun userOfReadsTheUserAfterTheLastHash() {
+        assertEquals("10", HomeLayout.userOf("app:com.x/com.x.Main#10"))
+        assertNull(HomeLayout.userOf("contact:abc"))
     }
 
     @Test fun appPackageReadsTheAppKey() {
@@ -193,12 +258,39 @@ class HomeLayoutTest {
         assertNull(HomeLayout.appPackage("shortcut:com.x/a#0"))
     }
 
-    // ---- Persistence ----
+    // ---- Persistence and pages ----
 
     @Test fun encodeRoundTripsInOrderWithoutDuplicates() {
-        val keys = listOf("app:a/A#0", "contact:x", "shortcut:a/s#0", "devset:wifi")
+        val keys = one("app:a/A#0", "contact:x", "shortcut:a/s#0", "devset:wifi")
         assertEquals(keys, HomeLayout.decode(HomeLayout.encode(keys)))
-        assertEquals(listOf("a", "b"), HomeLayout.decode("a\n\nb\na\n"))
-        assertEquals(emptyList<String>(), HomeLayout.decode(null))
+        assertEquals(one("a", "b"), HomeLayout.decode("a\n\nb\na\n"))
+        assertEquals(one(), HomeLayout.decode(null))
+    }
+
+    @Test fun theFormatSavedBeforePagesReadsAsPageZero() {
+        // What 0.13 wrote: the keys, one per line, no separator.
+        val old = "app:a/A#0\ncontact:x\nshortcut:a/s#0\n"
+        assertEquals(listOf(listOf("app:a/A#0", "contact:x", "shortcut:a/s#0")), HomeLayout.decode(old))
+        // One page still saves in that same format, so nothing changes on disk (or in backups) until a second page exists.
+        assertEquals("app:a/A#0\ncontact:x\nshortcut:a/s#0", HomeLayout.encode(HomeLayout.decode(old)))
+        // Items keep their slots through the move to page-aware calls.
+        val keys = HomeLayout.shownKeys(HomeLayout.decode(old), none, emptySet(), emptySet(), page = 0)
+        assertEquals(listOf("app:a/A#0", "contact:x", "shortcut:a/s#0"), keys)
+        assertEquals(emptyList<String>(), HomeLayout.shownKeys(HomeLayout.decode(old), none, emptySet(), emptySet(), page = 1))
+        assertEquals(HomeLayout.decode(old).first().size, 3)
+    }
+
+    @Test fun savedPagesRoundTripIncludingEmptyOnes() {
+        val pages = listOf(listOf("app:a/A#0", "app:b/B#0"), emptyList(), listOf("contact:x"), emptyList())
+        assertEquals(pages, HomeLayout.decode(HomeLayout.encode(pages)))
+        // A key can't be on two pages: the first one wins.
+        assertEquals(listOf(listOf("a"), listOf("b")), HomeLayout.decode("a\n#page\na\nb"))
+        assertEquals(listOf(emptyList<String>()), HomeLayout.decode(""))
+    }
+
+    @Test fun addingToTheOldFormatKeepsPageZeroIntact() {
+        val old = HomeLayout.decode("app:a/A#0\napp:b/B#0")
+        val next = HomeLayout.add(old, "app:c/C#0", none)
+        assertEquals("app:a/A#0\napp:b/B#0\napp:c/C#0", HomeLayout.encode(next))
     }
 }
