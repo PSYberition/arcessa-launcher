@@ -256,9 +256,30 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The stored home page keys, per page in slot order (hidden apps included). */
     val homeKeys: StateFlow<HomePages> = homeStore.entries
 
-    /** The free-arranged home page's items, slot 0 first, built off the main thread. Hidden apps are left out. */
-    val homeItems: StateFlow<List<HomeItem>> = combine(directory, homeStore.entries) { dir, stored -> dir.home(stored, HomeLayout.FIRST_PAGE) }
-        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** The free-arranged home pages' items, one list per page, slot 0 first, built off the main thread. Hidden apps are left out. */
+    val homePages: StateFlow<List<List<HomeItem>>> = combine(directory, homeStore.entries) { dir, stored ->
+        stored.indices.map { dir.home(stored, it) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, listOf(emptyList()))
+
+    // The home page on screen, as the pager last settled.
+    private val _homePage = MutableStateFlow(HomeLayout.FIRST_PAGE)
+
+    private val _homePageRequest = MutableStateFlow<Int?>(null)
+
+    /** A page the home pager should go to (after adding, moving or restoring a page), until handled. */
+    val homePageRequest: StateFlow<Int?> = _homePageRequest.asStateFlow()
+
+    fun requestHomePage(page: Int) { _homePageRequest.value = page }
+
+    fun homePageRequestHandled() { _homePageRequest.value = null }
+
+    /** The pager settled on [page]: empty pages after it are cleaned up (it may have just been made). */
+    fun reportHomePage(page: Int) {
+        _homePage.value = page
+        homeStore.change { HomeLayout.trimEmptyTail(it, keep = page) }
+    }
+
+    private fun homeShownCounts(): List<Int> = homePages.value.map { it.size }
 
     private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
 
@@ -266,7 +287,14 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun reportHomeCapacity(capacity: Int) { _homeCapacity.value = capacity }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
-    data class HomeRemoval(val key: String, val label: String, val slot: HomeSlot, val id: Long)
+    data class HomeRemoval(
+        val key: String,
+        val label: String,
+        val slot: HomeSlot,
+        val id: Long,
+        /** Set when a whole page was removed: the keys it held, put back as page [HomeSlot.page] on undo. */
+        val pageKeys: List<String>? = null,
+    )
 
     private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
     val homeRemoval: StateFlow<HomeRemoval?> = _homeRemoval.asStateFlow()
@@ -278,21 +306,30 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Whether [item] can go on the home page now; says why not when it is full. Already there counts as yes. */
     fun canAddToHome(item: HomeItem): Boolean {
         if (isOnHome(item)) return true
-        if (homeItems.value.size >= _homeCapacity.value) {
+        if (HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, _homePage.value) == null) {
             toast("Home is full. Remove something first.")
             return false
         }
         return true
     }
 
-    /** Puts [item] on the home page after the last slot (menus and the screen reader's Add to Home). */
+    /**
+     * Puts [item] on the home page (menus and the screen reader's Add to Home): after the last slot of
+     * the page on screen, or when that is full the first page with room, or a new page at the end.
+     */
     fun addToHome(item: HomeItem) {
         if (isOnHome(item)) {
             toast("Already on Home")
             return
         }
-        if (!canAddToHome(item)) return
-        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links) }
+        val current = _homePage.value
+        val page = HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, current)
+        if (page == null) {
+            toast("Home is full. Remove something first.")
+            return
+        }
+        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links, page = page) }
+        if (page != current) toast("Added to Home page ${page + 1}")
     }
 
     fun removeFromHome(item: HomeItem) = removeFromHome(item.historyKey, item.label)
@@ -312,7 +349,14 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun undoHomeRemoval() {
         val removal = _homeRemoval.value ?: return
         _homeRemoval.value = null
-        homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, directory.value.links) }
+        val links = directory.value.links
+        val pageKeys = removal.pageKeys
+        if (pageKeys != null) {
+            homeStore.change { HomeLayout.insertPage(it, removal.slot.page, pageKeys, links) }
+            requestHomePage(removal.slot.page)
+        } else {
+            homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, links) }
+        }
     }
 
     fun dismissHomeRemoval(id: Long) {
@@ -320,11 +364,62 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * The home page's new order: [shownKeys] are the keys on screen, slot 0 first (a drag, a drop from
-     * search, or the screen reader's Move actions). Stored keys not on screen keep their places.
+     * Page [page]'s new order: [shownKeys] are the keys on screen there, slot 0 first (a drag, a drop
+     * from search or from another page, or the screen reader's Move actions). Stored keys not on screen
+     * keep their places; a key that was on another page moves here.
      */
-    fun setHomeOrder(shownKeys: List<String>) =
-        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links) }
+    fun setHomeOrder(page: Int, shownKeys: List<String>) =
+        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links, page) }
+
+    /**
+     * Moves [key] to the end of page [to] (the screen reader's Move to next/previous page, and the menu).
+     * A page past the last is made. Says so when that page is full or there can't be another page.
+     */
+    fun moveHomeItemToPage(key: String, label: String, to: Int): Boolean {
+        val counts = homeShownCounts()
+        when {
+            to < 0 -> return false
+            to >= HomeLayout.MAX_PAGES -> { toast("Home has the most pages (${HomeLayout.MAX_PAGES})"); return false }
+            to < counts.size && counts[to] >= _homeCapacity.value -> { toast("Page ${to + 1} is full"); return false }
+        }
+        homeStore.change { HomeLayout.moveToPage(it, key, directory.value.links, to) }
+        toast("Moved $label to page ${to + 1}")
+        return true
+    }
+
+    /** The number of home pages stored now (at least one). */
+    fun homePageCount(): Int = homeStore.entries.value.size.coerceAtLeast(1)
+
+    /** Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES]. */
+    fun addHomePage(at: Int? = null): Int? {
+        val before = homeStore.entries.value.size
+        if (before >= HomeLayout.MAX_PAGES) {
+            toast("Home has the most pages (${HomeLayout.MAX_PAGES})")
+            return null
+        }
+        homeStore.change { HomeLayout.addPage(it, at) }
+        return (at ?: before).coerceIn(0, before)
+    }
+
+    /** Removes home page [page], offering Undo when it held anything. */
+    fun removeHomePage(page: Int) {
+        var keys: List<String> = emptyList()
+        homeStore.change { stored ->
+            val (next, removed) = HomeLayout.removePage(stored, page)
+            keys = removed
+            next
+        }
+        if (keys.isNotEmpty()) {
+            _homeRemoval.value = HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys)
+        }
+        requestHomePage((page - 1).coerceAtLeast(0))
+    }
+
+    /** Moves home page [from] to position [to], and the pager with it. */
+    fun moveHomePage(from: Int, to: Int) {
+        homeStore.change { HomeLayout.movePage(it, from, to) }
+        requestHomePage(to.coerceIn(0, homePageCount() - 1))
+    }
 
     /** Drops what is gone for good (uninstalled apps, removed shortcuts, deleted contacts) from the home page. */
     private fun pruneHome(dir: Directory) {

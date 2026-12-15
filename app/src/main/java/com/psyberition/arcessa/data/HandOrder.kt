@@ -7,6 +7,7 @@ package com.psyberition.arcessa.data
  * - Right-handed (thumb on the right), 2x2: top row "4 3", bottom row "2 1" (1 = bottom-right).
  * - Left-handed (thumb on the left), 2x2: top row "3 4", bottom row "1 2" (1 = bottom-left).
  * A single row (the dock) is the bottom row: item 1 is far right for right-handed, far left for left-handed.
+ * A dock with more rows ([DockRows]) is a grid like any other: the bottom row fills first.
  *
  * Positions are slots counted the way a layout draws them: left to right, top to bottom, row by row.
  * Screens hand their items over in logical order (first = 1) and draw [arrange] instead.

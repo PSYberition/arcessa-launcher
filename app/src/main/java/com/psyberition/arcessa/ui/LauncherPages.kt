@@ -163,7 +163,8 @@ fun HistoryScreen(
     // nothing is typed, and search results can be dragged onto it.
     val homeMode by viewModel.homeMode.collectAsState()
     val freeArrange = homeMode == HomeMode.FreeArrange
-    val homeItems by viewModel.homeItems.collectAsState()
+    val homePages by viewModel.homePages.collectAsState()
+    val homePageRequest by viewModel.homePageRequest.collectAsState()
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeDrag = remember(viewModel) {
         HomeDragSource(
@@ -178,7 +179,8 @@ fun HistoryScreen(
         focusManager.clearFocus(force = true)
         keyboard?.hide()
     }
-    val draggingIn = homeDrag.item != null
+    // A search result on its way onto Home (not an item carried from one home page to another).
+    val draggingIn = homeDrag.item != null && !homeDrag.fromHome
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
     // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
     val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
@@ -208,6 +210,15 @@ fun HistoryScreen(
             onCapacity = viewModel::reportHomeCapacity,
             onUndo = viewModel::undoHomeRemoval,
             onDismissRemoval = viewModel::dismissHomeRemoval,
+        )
+    }
+    val homePagesActions = remember(viewModel) {
+        HomePagesActions(
+            onPageSettled = viewModel::reportHomePage,
+            onAddPage = { viewModel.addHomePage() },
+            onMoveToPage = { key, label, page -> viewModel.moveHomeItemToPage(key, label, page) },
+            onPageMenu = { overlay = Overlay.HomePageMenu(it) },
+            onRequestHandled = viewModel::homePageRequestHandled,
         )
     }
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
@@ -304,10 +315,13 @@ fun HistoryScreen(
             Box(Modifier.fillMaxSize()) {
                 val selectedKey = (overlay as? Overlay.Menu)?.item?.key
                 val freeArrangeHome: @Composable () -> Unit = {
-                    FreeArrangeHome(
-                        items = homeItems,
+                    FreeArrangePages(
+                        pages = homePages,
                         actions = menuActions,
                         homeActions = homeActions,
+                        pagesActions = homePagesActions,
+                        request = homePageRequest,
+                        resetTick = resetTick,
                         dragSource = homeDrag,
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,

@@ -71,8 +71,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -93,6 +97,15 @@ private val HomeSideMargin = SearchBarSideMargin
 /** How long the Undo offer after a removal stays up. */
 private const val UNDO_MILLIS = 5_000L
 
+/** How close to a side a dragged item has to be, and for how long, to be carried to the page next door. */
+private val PageEdgeZone = 28.dp
+private const val PAGE_EDGE_DWELL_MILLIS = 550L
+
+private const val EMPTY_HOME_HINT =
+    "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here. Or hold it and choose Add to Home."
+private const val EMPTY_PAGE_HINT =
+    "An empty page.\nDrag something here: rest it on the screen edge to bring it over. An empty last page goes away when you leave it."
+
 /**
  * Hands a long-pressed search result over to the home page while it is dragged. The result's card
  * calls [start], [move] and [end] with window coordinates; the home page attaches its reorder state
@@ -105,6 +118,13 @@ class HomeDragSource(
 ) {
     /** The item being dragged in, or null. While set, the home page is shown instead of the results. */
     var item by mutableStateOf<HomeItem?>(null)
+        private set
+
+    /**
+     * True while [item] comes from another home page (carried over the screen edge) rather than from
+     * search, so the screen stays on the home pages instead of showing the results under the drag.
+     */
+    var fromHome by mutableStateOf(false)
         private set
 
     /** Called after an item was dropped on the home page. */
@@ -124,21 +144,45 @@ class HomeDragSource(
     /** The key of [item] on the home page. */
     fun key(item: HomeItem): String = keyOf(item)
 
+    /**
+     * The home page on screen takes over: a drag in progress continues there. The page it leaves (when
+     * the user is carried to the next page) puts its preview back as it was.
+     */
     internal fun attach(state: ReorderState<String>) {
+        val previous = target
+        if (previous != null && previous !== state) previous.endExternal(cancel = true)
         target = state
         item?.let { state.beginExternal(keyOf(it), lastPoint) }
     }
 
     internal fun detach(state: ReorderState<String>) {
-        if (target === state) target = null
+        if (target === state) {
+            state.endExternal(cancel = true)
+            target = null
+        }
     }
 
     /** Starts dragging [item] with the finger at [windowPoint]. False when it can't go on the home page. */
     fun start(item: HomeItem, windowPoint: Offset): Boolean {
         if (this.item != null || !canStart(item)) return false
         this.item = item
+        fromHome = false
         lastPoint = windowPoint
         target?.beginExternal(keyOf(item), windowPoint)
+        return true
+    }
+
+    /**
+     * Carries [item], lifted on a home page, on to another page: the page that comes on screen next
+     * picks it up under the finger at [windowPoint]. The page it came from must already have let go of it.
+     */
+    fun startFromHome(item: HomeItem, windowPoint: Offset): Boolean {
+        if (this.item != null) return false
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = true) }
+        target = null
+        this.item = item
+        fromHome = true
+        lastPoint = windowPoint
         return true
     }
 
@@ -148,14 +192,16 @@ class HomeDragSource(
         target?.moveExternal(windowPoint)
     }
 
-    /** Lets go: the item lands where it was shown, unless [cancel] or it was over the cancel band. */
-    fun end(cancel: Boolean) {
-        val dragged = item ?: return
+    /** Lets go: the item lands where it was shown, unless [cancel] or it was over the cancel band. True when it landed. */
+    fun end(cancel: Boolean): Boolean {
+        val dragged = item ?: return false
         val state = target
         val landed = state != null && !cancel && state.isExternalDrag && !state.isDraggingOutside
         state?.endExternal(cancel)
         item = null
+        fromHome = false
         if (landed) onDropped(dragged)
+        return landed
     }
 }
 
@@ -261,7 +307,8 @@ internal fun Modifier.dragToHomeSource(
 /** What the home page needs from the screen around it. */
 @Stable
 class HomePageActions(
-    val onReorder: (List<String>) -> Unit,
+    /** A page's new order: the page and its keys on screen, slot 0 first. */
+    val onReorder: (page: Int, keys: List<String>) -> Unit,
     val onRemove: (key: String, label: String) -> Unit,
     val onLongClick: (HomeItem) -> Unit,
     val onCapacity: (Int) -> Unit,
@@ -315,6 +362,14 @@ fun FreeArrangeHome(
     fixedColumns: Int? = null,
     /** Name tags under the icons. */
     labels: Boolean = true,
+    /** Which home page this is, of [pageCount]; only the page on screen ([isCurrent]) takes drags from search. */
+    page: Int = HomeLayout.FIRST_PAGE,
+    pageCount: Int = 1,
+    isCurrent: Boolean = true,
+    /** Moving things between pages and the page menu; null for a lone page without them. */
+    pages: HomePagesControl? = null,
+    /** The hint for an empty Home; false on an empty extra page while other pages have things. */
+    homeEmpty: Boolean = items.isEmpty(),
 ) {
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelMedium
@@ -333,7 +388,8 @@ fun FreeArrangeHome(
         val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
         val rows = HomeGrid.rows(gridHeight.value, cellHeight.value)
         val capacity = rows * columns
-        LaunchedEffect(capacity) { homeActions.onCapacity(capacity) }
+        LaunchedEffect(capacity, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity) }
+        val full = items.size >= capacity
 
         val shown = remember(items, capacity) { items.take(capacity) }
         val byKey = remember(shown) { shown.associateBy { dragSource.key(it) } }
@@ -345,7 +401,7 @@ fun FreeArrangeHome(
         val state = rememberReorderState(
             keys = keys,
             enabled = true,
-            onReorder = homeActions.onReorder,
+            onReorder = { keys -> homeActions.onReorder(page, keys) },
             onClick = { key -> byKey[key]?.let(actions.onClick) },
             onLongClick = { key -> byKey[key]?.let(homeActions.onLongClick) },
         )
@@ -355,14 +411,41 @@ fun FreeArrangeHome(
         state.allowSingle = true
         state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
         // Over the band at the top, or clearly off the page (past the sides, down on the dock): outside.
-        state.outsideTest = { p, size -> p.y < bandPx || p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx }
-        DisposableEffect(state, dragSource) {
-            dragSource.attach(state)
+        // Something new can't land on a full page: anywhere is outside (the edge still carries it on).
+        state.outsideTest = { p, size ->
+            (full && state.isExternalDrag && state.liftedKey !in byKey) ||
+                p.y < bandPx || p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx
+        }
+        // Only the page on screen takes a drag from search (or one carried over from another page).
+        DisposableEffect(state, dragSource, isCurrent) {
+            if (isCurrent) dragSource.attach(state)
             onDispose { dragSource.detach(state) }
+        }
+        if (pages != null && isCurrent) {
+            // Resting the dragged item on the left or right edge carries it to the page next door.
+            val edgePx = with(density) { PageEdgeZone.toPx() }
+            LaunchedEffect(state, pages, page) {
+                snapshotFlow {
+                    val point = state.dragPoint
+                    val size = state.containerSize
+                    when {
+                        point == null || size == null || point.y < bandPx -> 0
+                        point.x < edgePx -> -1
+                        point.x > size.width - edgePx -> 1
+                        else -> 0
+                    }
+                }.distinctUntilChanged().collectLatest { side ->
+                    if (side != 0) {
+                        delay(PAGE_EDGE_DWELL_MILLIS)
+                        pages.onEdge(page, side, state)
+                    }
+                }
+            }
         }
 
         val dragging = state.liftedKey != null
         val external = state.isExternalDrag
+        LaunchedEffect(dragging, isCurrent) { if (isCurrent) pages?.onDragging(dragging) }
         val shape = remember { RoundedCornerShape(18.dp) }
 
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
@@ -381,7 +464,8 @@ fun FreeArrangeHome(
                 leftHanded = leftHanded,
                 modifier = Modifier
                     .fillMaxSize()
-                    .reorderContainer(state),
+                    .reorderContainer(state)
+                    .then(if (pages != null) Modifier.pageMenuOnEmptySpace(state) { pages.onPageMenu(page) } else Modifier),
             ) {
                 val shownKeys = state.shownKeys
                 shownKeys.forEachIndexed { index, key ->
@@ -391,6 +475,7 @@ fun FreeArrangeHome(
                             Box(Modifier)
                         } else {
                             val moves = moveActions(state, key, index, columns, shownKeys.size, leftHanded) +
+                                pageMoveActions(pages, key, item.label, page, pageCount, shownKeys.size) +
                                 CustomAccessibilityAction("Remove from Home") {
                                     homeActions.onRemove(key, item.label)
                                     true
@@ -416,9 +501,15 @@ fun FreeArrangeHome(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
-                DropBand(over = state.isDraggingOutside, cancel = external)
+                DropBand(over = state.isDraggingOutside, cancel = external, full = full && external && state.liftedKey !in byKey)
             }
-            if (items.isEmpty() && !dragging) EmptyHome(Modifier.align(Alignment.BottomCenter))
+            if (items.isEmpty() && !dragging) {
+                if (homeEmpty) {
+                    EmptyHome(Modifier.align(Alignment.BottomCenter))
+                } else if (isCurrent) {
+                    EmptyHome(Modifier.align(Alignment.BottomCenter), EMPTY_PAGE_HINT)
+                }
+            }
             if (undo != null) {
                 UndoBar(
                     undo = undo,
@@ -447,6 +538,54 @@ private fun moveActions(
 ).mapNotNull { (direction, label) ->
     val target = HomeGrid.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
     CustomAccessibilityAction(label) { state.moveBy(key, target - index) }
+}
+
+/** The screen reader's way to move an item between pages without dragging. */
+private fun pageMoveActions(
+    pages: HomePagesControl?,
+    key: String,
+    label: String,
+    page: Int,
+    pageCount: Int,
+    itemsOnPage: Int,
+): List<CustomAccessibilityAction> {
+    if (pages == null) return emptyList()
+    return listOfNotNull(
+        if (page > 0) CustomAccessibilityAction("Move to previous page") { pages.onMoveToPage(key, label, page - 1); true } else null,
+        // Past the last page only when something stays behind, so no empty page is left in the middle.
+        if (page < pageCount - 1 || (itemsOnPage > 1 && pageCount < HomeLayout.MAX_PAGES)) {
+            CustomAccessibilityAction("Move to next page") { pages.onMoveToPage(key, label, page + 1); true }
+        } else {
+            null
+        },
+    )
+}
+
+/**
+ * Press and hold on an empty part of a home page (no item under the finger, the finger kept still)
+ * calls [onMenu]: the page menu. Nothing is consumed, so the pager still swipes and items still drag.
+ */
+private fun Modifier.pageMenuOnEmptySpace(state: ReorderState<String>, onMenu: () -> Unit): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    val menu by rememberUpdatedState(onMenu)
+    pointerInput(state) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (state.keyAt(down.position) != null || state.liftedKey != null) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed || change.isConsumed || (change.position - down.position).getDistance() > slop) break
+                }
+                true
+            }
+            if (ended == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                menu()
+            }
+        }
+    }
 }
 
 /**
@@ -503,7 +642,7 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
 
 /** The band at the top while dragging: drop here to remove (or, for an item from search, to cancel). */
 @Composable
-private fun DropBand(over: Boolean, cancel: Boolean) {
+private fun DropBand(over: Boolean, cancel: Boolean, full: Boolean = false) {
     val palette = LocalSurface.current
     val fill = if (over) Color(0xFFB3261E) else palette.fill
     val content = if (over) Color.White else palette.content
@@ -527,6 +666,7 @@ private fun DropBand(over: Boolean, cancel: Boolean) {
         Spacer(Modifier.width(10.dp))
         Text(
             text = when {
+                full -> "This page is full. Rest on an edge for another"
                 cancel && over -> "Let go to cancel"
                 cancel -> "Drop on Home to add. Here to cancel"
                 over -> "Let go to remove"
@@ -542,9 +682,9 @@ private fun DropBand(over: Boolean, cancel: Boolean) {
 
 /** A quiet hint while the home page is empty: how to put things on it. Nothing more than this. */
 @Composable
-private fun EmptyHome(modifier: Modifier) {
+private fun EmptyHome(modifier: Modifier, text: String = EMPTY_HOME_HINT) {
     Text(
-        text = "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here. Or hold it and choose Add to Home.",
+        text = text,
         modifier = modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 24.dp),
         color = Color.White.copy(alpha = 0.6f),
         style = MaterialTheme.typography.bodyMedium.copy(shadow = LabelShadow),

@@ -48,6 +48,9 @@ sealed interface Overlay {
 
     /** The Settings > Search > "Search apps" picker, opened from the search apps bar's menu. */
     data object SearchAppsSettings : Overlay
+
+    /** The menu of free-arranged home page [page]: add, move or remove pages. */
+    data class HomePageMenu(val page: Int) : Overlay
 }
 
 /** Routes the [overlay] state to the right dialog. */
@@ -78,6 +81,7 @@ fun HomeOverlays(
             )
         }
         is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay)
+        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss)
         is Overlay.Rename -> {
             val app = dir.app(overlay.appKey)
             if (app == null) dismiss() else RenameAppDialog(
@@ -232,6 +236,24 @@ private fun ItemMenuDialog(
             if (homeMode == com.psyberition.arcessa.data.HomeMode.FreeArrange || source == MenuSource.Home) {
                 val homeKeys by vm.homeKeys.collectAsState()
                 val onHome = androidx.compose.runtime.remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
+                if (onHome && source == MenuSource.Home) {
+                    // Move between pages without dragging.
+                    val key = item.historyKey
+                    val page = remember(item, homeKeys, links) { com.psyberition.arcessa.data.HomeLayout.pageOf(homeKeys, key, links) }
+                    val shownOnPage = page?.let { homeKeys.getOrNull(it)?.size } ?: 0
+                    if (page != null && page > 0) {
+                        ActionRow(R.drawable.ic_arrow_left, "Move to previous page") {
+                            vm.moveHomeItemToPage(key, item.label, page - 1)
+                            dismiss()
+                        }
+                    }
+                    if (page != null && (page < homeKeys.lastIndex || (shownOnPage > 1 && homeKeys.size < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES))) {
+                        ActionRow(R.drawable.ic_arrow_right, if (page < homeKeys.lastIndex) "Move to next page" else "Move to a new page") {
+                            vm.moveHomeItemToPage(key, item.label, page + 1)
+                            dismiss()
+                        }
+                    }
+                }
                 if (onHome) {
                     ActionRow(R.drawable.ic_home, "Remove from Home") {
                         vm.removeFromHome(item)
@@ -361,6 +383,50 @@ private fun SearchAppMenuDialog(
             ActionRow(R.drawable.ic_info, "App info") {
                 vm.openPackageInfo(app.packageName)
                 dismiss()
+            }
+        }
+    }
+}
+
+/**
+ * The menu of home page [page] (press and hold an empty spot or its dot): add a page after it, move
+ * it left or right, or remove it (with Undo when it held anything). Pages run left to right in either hand.
+ */
+@Composable
+private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> Unit) {
+    val homeKeys by vm.homeKeys.collectAsState()
+    val count = homeKeys.size.coerceAtLeast(1)
+    if (page !in 0 until count) {
+        dismiss()
+        return
+    }
+    LauncherDialog(dismiss) {
+        DialogTitle(if (count > 1) "Page ${page + 1} of $count" else "Home page", alignEnd = true)
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            if (count < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES) {
+                ActionRow(R.drawable.ic_add, "Add a page after this one") {
+                    vm.addHomePage(page + 1)?.let(vm::requestHomePage)
+                    dismiss()
+                }
+            }
+            if (page > 0) {
+                ActionRow(R.drawable.ic_arrow_left, "Move page left") {
+                    vm.moveHomePage(page, page - 1)
+                    dismiss()
+                }
+            }
+            if (page < count - 1) {
+                ActionRow(R.drawable.ic_arrow_right, "Move page right") {
+                    vm.moveHomePage(page, page + 1)
+                    dismiss()
+                }
+            }
+            if (count > 1) {
+                val held = homeKeys[page].size
+                ActionRow(R.drawable.ic_delete, if (held == 0) "Remove page" else "Remove page and the $held on it") {
+                    vm.removeHomePage(page)
+                    dismiss()
+                }
             }
         }
     }
