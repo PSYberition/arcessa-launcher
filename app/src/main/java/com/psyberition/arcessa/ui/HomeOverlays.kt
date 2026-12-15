@@ -2,9 +2,33 @@ package com.psyberition.arcessa.ui
 
 import android.content.Intent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.ItemMenu
+import com.psyberition.arcessa.data.ItemMenuAction
+import com.psyberition.arcessa.data.ItemMenuFacts
+import com.psyberition.arcessa.data.ItemMenuSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.padding
@@ -15,8 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
-import com.psyberition.arcessa.data.DockOrder
-import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.SearchApp
 
 /** Where a long-pressed card is: the menu offers different extras (remove from history, move in the dock). */
@@ -197,7 +219,16 @@ fun HomeOverlays(
     }
 }
 
-/** Long-press menu of a card, in the launcher's dialog style. */
+/** One card of the long-press menu: its label, icon and what it does. */
+private class MenuCard(val text: String, val iconRes: Int, val remove: Boolean, val onClick: () -> Unit)
+
+/**
+ * Long-press menu of a card, as a grid of coloured cards in the grid's card style (M3 shapes and
+ * grouped corners, [cellCorners]). The actions are in thumb-first order ([ItemMenu]): the first,
+ * usually Remove, sits in the thumb corner of the bottom row and the rest fill from the bottom up
+ * through [HandOrder.rows]. There are no Move entries; drag and drop moves things, and the screen
+ * reader's custom actions on each item keep a non-drag way (#22).
+ */
 @Composable
 private fun ItemMenuDialog(
     item: HomeItem,
@@ -210,180 +241,223 @@ private fun ItemMenuDialog(
     val links = dir.links
     val hiddenKeys by vm.hiddenAppKeys.collectAsState()
     val excludedKeys by vm.historyExcludedAppKeys.collectAsState()
+    val favoriteKeys by vm.favoriteKeys.collectAsState()
+    val isFavorite = remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
+    val homeMode by vm.homeMode.collectAsState()
+    val homeActions = homeMode == com.psyberition.arcessa.data.HomeMode.Grid || source == MenuSource.Home
+    val homeKeys by vm.homeKeys.collectAsState()
+    val onHome = remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
+    val leftHanded = LocalHandedness.current == Handedness.Left
+
+    val cards = LinkedHashMap<ItemMenuAction, MenuCard>()
+    if (homeActions) {
+        if (onHome) {
+            cards[ItemMenuAction.RemoveFromHome] = MenuCard("Remove from Home", R.drawable.ic_home, true) {
+                vm.removeFromHome(item)
+                dismiss()
+            }
+        } else {
+            cards[ItemMenuAction.AddToHome] = MenuCard("Add to Home", R.drawable.ic_home, false) {
+                vm.addToHome(item)
+                dismiss()
+            }
+        }
+    }
+    val placeable = item !is DeviceSettingItem && item !is CustomLinkItem
+    if (placeable) {
+        if (isFavorite) {
+            cards[ItemMenuAction.RemoveFromFavorites] = MenuCard("Remove from favorites", R.drawable.ic_star, true) {
+                vm.removeFavorite(item)
+                dismiss()
+            }
+        } else {
+            cards[ItemMenuAction.AddToFavorites] = MenuCard("Add to favorites", R.drawable.ic_star_border, false) {
+                vm.addFavorite(item)
+                dismiss()
+            }
+        }
+    }
+    if (source == MenuSource.History) {
+        cards[ItemMenuAction.RemoveFromHistory] = MenuCard("Remove from history", R.drawable.ic_close, true) {
+            vm.removeFromHistory(item.historyKey)
+            dismiss()
+        }
+    }
+    var linked = false
+    when (item) {
+        is ContactItem -> {
+            linked = item.linkedCount > 0
+            cards[ItemMenuAction.Link] = MenuCard("Link app or contact", R.drawable.ic_link, false) {
+                setOverlay(Overlay.PickTarget(item.contact.key, fromCard = false))
+            }
+            if (linked) {
+                cards[ItemMenuAction.Unlink] = MenuCard("Unlink all (${item.linkedCount})", R.drawable.ic_close, false) {
+                    vm.unlinkAll(item.contact.key)
+                    dismiss()
+                }
+            }
+            cards[ItemMenuAction.OpenInContacts] = MenuCard("Open in Contacts", R.drawable.ic_open_in_new, false) {
+                vm.launchContactAction(item.contact, Intent(Intent.ACTION_VIEW, item.contact.lookupUri))
+                dismiss()
+            }
+        }
+        is AppItem -> {
+            val hidden = item.app.key in hiddenKeys
+            val excluded = item.app.key in excludedKeys
+            cards[ItemMenuAction.Hide] = MenuCard(if (hidden) "Unhide app" else "Hide app", if (hidden) R.drawable.ic_visibility else R.drawable.ic_visibility_off, false) {
+                if (hidden) vm.unhideApp(item.app) else vm.hideApp(item.app)
+                dismiss()
+            }
+            cards[ItemMenuAction.ExcludeFromHistory] = MenuCard(if (excluded) "Include in history" else "Exclude from history", R.drawable.ic_history, false) {
+                vm.setHistoryExcluded(item.app, !excluded)
+                dismiss()
+            }
+            cards[ItemMenuAction.AppInfo] = MenuCard("App info", R.drawable.ic_info, false) {
+                vm.openAppInfo(item.app)
+                dismiss()
+            }
+            cards[ItemMenuAction.Rename] = MenuCard("Rename", R.drawable.ic_edit, false) { setOverlay(Overlay.Rename(item.app.linkKey)) }
+            cards[ItemMenuAction.EditTags] = MenuCard("Edit tags", R.drawable.ic_label, false) { setOverlay(Overlay.EditTags(item.app.linkKey)) }
+            if (remember(item.app) { vm.canUninstall(item.app) }) {
+                cards[ItemMenuAction.Uninstall] = MenuCard("Uninstall", R.drawable.ic_delete, false) {
+                    vm.uninstall(item.app)
+                    dismiss()
+                }
+            }
+        }
+        is DeviceSettingItem, is CustomLinkItem -> Unit
+        is ShortcutItem -> {
+            val childKey = item.shortcut.key
+            val owner = links.primaryOf(childKey)
+            val ownerName = owner?.let(dir::labelOf)
+            linked = owner != null
+            cards[ItemMenuAction.Link] = MenuCard(
+                if (owner != null) "Linked contact: ${ownerName ?: "contact"}" else "Link to contact",
+                R.drawable.ic_link,
+                false,
+            ) {
+                if (dir.contacts.isEmpty()) {
+                    vm.toast("Turn on Contacts in Settings to link")
+                    dismiss()
+                } else {
+                    setOverlay(Overlay.PickContact(childKey))
+                }
+            }
+            if (owner != null) {
+                cards[ItemMenuAction.Unlink] = MenuCard("Unlink", R.drawable.ic_close, false) {
+                    vm.unlink(childKey)
+                    dismiss()
+                }
+            }
+        }
+    }
+    val facts = ItemMenuFacts(
+        source = when (source) {
+            MenuSource.Grid -> ItemMenuSource.Grid
+            MenuSource.History -> ItemMenuSource.History
+            MenuSource.Dock -> ItemMenuSource.Dock
+            MenuSource.Home -> ItemMenuSource.Home
+        },
+        homeActions = homeActions,
+        onHome = onHome,
+        canFavorite = placeable,
+        isFavorite = isFavorite,
+        isApp = item is AppItem,
+        isContact = item is ContactItem,
+        isShortcut = item is ShortcutItem,
+        linked = linked,
+        canUninstall = ItemMenuAction.Uninstall in cards,
+    )
+    val ordered = ItemMenu.actions(facts).mapNotNull { cards[it] }
+    // The pressed card's own colour tints the menu's cards, like the grid it came from.
+    val icon by produceState(vm.cachedIcon(item.iconKey), item.iconKey) {
+        if (value == null) value = vm.loadIcon(item.iconKey)
+    }
+    val tint = cardFill(icon)
+
     LauncherDialog(dismiss) {
         DialogTitle(item.label, alignEnd = true)
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
-            val dockSort by vm.dockSort.collectAsState()
-            if (source == MenuSource.Dock && DockOrder.canReorder(dockSort)) {
-                // Moves follow the screen: the favorite next to it in that direction, never around a row edge.
-                val leftHanded by vm.leftHanded.collectAsState()
-                val favorites by vm.favorites.collectAsState()
-                val dockRowsShown by vm.dockRowsShownForMenu.collectAsState()
-                val moves = remember(item, favorites, dockSort, leftHanded, dockRowsShown) { vm.dockMenuMoves(item) }
-                for ((direction, label) in moves) {
-                    ActionRow(
-                        iconRes = when (direction) {
-                            HomeGrid.Direction.Left -> R.drawable.ic_arrow_left
-                            HomeGrid.Direction.Right -> R.drawable.ic_arrow_right
-                            else -> null
-                        },
-                        text = label,
-                        leading = when (direction) {
-                            HomeGrid.Direction.Up -> ({ TurnedArrow(-90f) })
-                            HomeGrid.Direction.Down -> ({ TurnedArrow(90f) })
-                            else -> null
-                        },
-                    ) {
-                        vm.moveFavoriteOnScreen(item, direction)
-                        dismiss()
+        MenuCardGrid(ordered, tint, leftHanded, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+    }
+}
+
+/** The menu's cards, two to a row, placed by [HandOrder.rows] with the grid's grouped corners. */
+@Composable
+private fun MenuCardGrid(cards: List<MenuCard>, tint: CardFill, leftHanded: Boolean, modifier: Modifier = Modifier) {
+    val columns = MENU_COLUMNS
+    val count = cards.size
+    if (count == 0) return
+    val rowCount = (count + columns - 1) / columns
+    // Drawing positions, to tell which neighbours hold a card (a partial top row leaves gaps).
+    val filled = HashSet<Int>()
+    for (i in 0 until count) filled += HandOrder.slotOf(i, count, columns, leftHanded)
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CardSpacing)) {
+        for (row in 0 until rowCount) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CardSpacing)) {
+                for (column in 0 until columns) {
+                    val slot = row * columns + column
+                    if (slot !in filled) {
+                        Spacer(Modifier.weight(1f))
+                        continue
                     }
-                }
-            }
-            val favoriteKeys by vm.favoriteKeys.collectAsState()
-            val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
-            val homeMode by vm.homeMode.collectAsState()
-            if (homeMode == com.psyberition.arcessa.data.HomeMode.Grid || source == MenuSource.Home) {
-                val homeKeys by vm.homeKeys.collectAsState()
-                val onHome = androidx.compose.runtime.remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
-                if (onHome && source == MenuSource.Home) {
-                    // Move within the grid without dragging: into the slot next to it on screen, never around a row edge.
-                    val leftHandedHome by vm.leftHanded.collectAsState()
-                    val homeMoves = remember(item, homeKeys, links, leftHandedHome) { vm.homeMenuMoves(item) }
-                    for ((direction, label) in homeMoves) {
-                        ActionRow(
-                            iconRes = when (direction) {
-                                HomeGrid.Direction.Left -> R.drawable.ic_arrow_left
-                                HomeGrid.Direction.Right -> R.drawable.ic_arrow_right
-                                else -> null
-                            },
-                            text = label,
-                            leading = when (direction) {
-                                HomeGrid.Direction.Up -> ({ TurnedArrow(-90f) })
-                                HomeGrid.Direction.Down -> ({ TurnedArrow(90f) })
-                                else -> null
-                            },
-                        ) {
-                            vm.moveHomeItemOnScreen(item, direction)
-                            dismiss()
-                        }
+                    val card = cards[HandOrder.indexAt(slot, count, columns, leftHanded)]
+                    val corners = cellCorners(row, column) { r, c ->
+                        r in 0 until rowCount && c in 0 until columns && (r * columns + c) in filled
                     }
-                    // Move between pages without dragging.
-                    val key = item.historyKey
-                    val page = remember(item, homeKeys, links) { com.psyberition.arcessa.data.HomeLayout.pageOf(homeKeys, key, links) }
-                    val shownOnPage = page?.let { p -> homeKeys.getOrNull(p)?.count { it != com.psyberition.arcessa.data.HomeLayout.EMPTY } } ?: 0
-                    if (page != null && page > 0) {
-                        ActionRow(R.drawable.ic_arrow_left, "Move to previous page") {
-                            vm.moveHomeItemToPage(key, item.label, page - 1)
-                            dismiss()
-                        }
-                    }
-                    if (page != null && (page < homeKeys.lastIndex || (shownOnPage > 1 && homeKeys.size < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES))) {
-                        ActionRow(R.drawable.ic_arrow_right, if (page < homeKeys.lastIndex) "Move to next page" else "Move to a new page") {
-                            vm.moveHomeItemToPage(key, item.label, page + 1)
-                            dismiss()
-                        }
-                    }
-                }
-                if (onHome) {
-                    ActionRow(R.drawable.ic_home, "Remove from Home") {
-                        vm.removeFromHome(item)
-                        dismiss()
-                    }
-                } else {
-                    ActionRow(R.drawable.ic_home, "Add to Home") {
-                        vm.addToHome(item)
-                        dismiss()
-                    }
-                }
-            }
-            // A settings page can't be favorited, linked or put in history; it only goes on the home page.
-            if (item is DeviceSettingItem || item is CustomLinkItem) {
-                Unit
-            } else if (isFavorite) {
-                ActionRow(R.drawable.ic_star, "Remove from favorites") {
-                    vm.removeFavorite(item)
-                    dismiss()
-                }
-            } else {
-                ActionRow(R.drawable.ic_star_border, "Add to favorites") {
-                    vm.addFavorite(item)
-                    dismiss()
-                }
-            }
-            if (source == MenuSource.History) {
-                ActionRow(R.drawable.ic_close, "Remove from history") {
-                    vm.removeFromHistory(item.historyKey)
-                    dismiss()
-                }
-            }
-            when (item) {
-                is ContactItem -> {
-                    ActionRow(R.drawable.ic_link, "Link app or contact") {
-                        setOverlay(Overlay.PickTarget(item.contact.key, fromCard = false))
-                    }
-                    if (item.linkedCount > 0) {
-                        ActionRow(R.drawable.ic_close, "Unlink all (${item.linkedCount})") {
-                            vm.unlinkAll(item.contact.key)
-                            dismiss()
-                        }
-                    }
-                    ActionRow(R.drawable.ic_open_in_new, "Open in Contacts") {
-                        vm.launchContactAction(item.contact, Intent(Intent.ACTION_VIEW, item.contact.lookupUri))
-                        dismiss()
-                    }
-                }
-                is AppItem -> {
-                    val hidden = item.app.key in hiddenKeys
-                    val excluded = item.app.key in excludedKeys
-                    ActionRow(R.drawable.ic_visibility_off, if (hidden) "Unhide app" else "Hide app") {
-                        if (hidden) vm.unhideApp(item.app) else vm.hideApp(item.app)
-                        dismiss()
-                    }
-                    ActionRow(R.drawable.ic_history, if (excluded) "Include in history" else "Exclude from history") {
-                        vm.setHistoryExcluded(item.app, !excluded)
-                        dismiss()
-                    }
-                    ActionRow(R.drawable.ic_info, "App info") {
-                        vm.openAppInfo(item.app)
-                        dismiss()
-                    }
-                    ActionRow(R.drawable.ic_edit, "Rename") { setOverlay(Overlay.Rename(item.app.linkKey)) }
-                    ActionRow(R.drawable.ic_label, "Edit tags") { setOverlay(Overlay.EditTags(item.app.linkKey)) }
-                    if (androidx.compose.runtime.remember(item.app) { vm.canUninstall(item.app) }) {
-                        ActionRow(R.drawable.ic_delete, "Uninstall") {
-                            vm.uninstall(item.app)
-                            dismiss()
-                        }
-                    }
-                }
-                is DeviceSettingItem, is CustomLinkItem -> Unit
-                is ShortcutItem -> {
-                    val childKey = item.shortcut.key
-                    val owner = links.primaryOf(childKey)
-                    val ownerName = owner?.let(dir::labelOf)
-                    ActionRow(
-                        R.drawable.ic_link,
-                        if (owner != null) "Linked contact: ${ownerName ?: "contact"}" else "Link to contact",
-                    ) {
-                        if (dir.contacts.isEmpty()) {
-                            vm.toast("Turn on Contacts in Settings to link")
-                            dismiss()
-                        } else {
-                            setOverlay(Overlay.PickContact(childKey))
-                        }
-                    }
-                    if (owner != null) {
-                        ActionRow(R.drawable.ic_close, "Unlink") {
-                            vm.unlink(childKey)
-                            dismiss()
-                        }
-                    }
+                    MenuCardTile(card, tint, corners, leftHanded, Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
+private const val MENU_COLUMNS = 2
+
+/** Remove cards: the error red of destructive actions, so Remove stands out wherever it sits. */
+private val MenuRemoveRed = Color(0xFFB3261E)
+
+@Composable
+private fun MenuCardTile(card: MenuCard, tint: CardFill, corners: CardCorners, leftHanded: Boolean, modifier: Modifier = Modifier) {
+    val surface = LocalSurface.current
+    val shape = corners.toShape()
+    val background = when {
+        card.remove -> MenuRemoveRed
+        tint.fill != null -> tint.fill
+        else -> surface.control
+    }
+    val foreground = when {
+        card.remove -> Color.White
+        tint.fill != null -> tint.label
+        else -> surface.content
+    }
+    Column(
+        modifier
+            .fillMaxHeight()
+            .heightIn(min = 72.dp)
+            .clip(shape)
+            .background(background)
+            .clickable(onClick = card.onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Image(
+            painter = painterResource(card.iconRes),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(foreground),
+            modifier = Modifier.size(26.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            card.text,
+            color = foreground,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = if (leftHanded) TextAlign.Start else TextAlign.End,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /** Long-press menu of a search app in the search apps bar, in the app long-press menu's style. */
 @Composable
@@ -460,15 +534,4 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
             }
         }
     }
-}
-
-/** The right arrow [degrees] turned: -90 points up, 90 points down. */
-@Composable
-private fun TurnedArrow(degrees: Float) {
-    Image(
-        painter = painterResource(R.drawable.ic_arrow_right),
-        contentDescription = null,
-        colorFilter = ColorFilter.tint(LocalSurface.current.content),
-        modifier = Modifier.size(24.dp).rotate(degrees),
-    )
 }
