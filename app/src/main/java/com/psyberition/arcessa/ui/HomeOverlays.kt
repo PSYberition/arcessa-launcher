@@ -1,7 +1,12 @@
 package com.psyberition.arcessa.ui
 
 import android.content.Intent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -11,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.DockOrder
+import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.SearchApp
 
 /** Where a long-pressed card is: the menu offers different extras (remove from history, move in the dock). */
@@ -209,23 +215,26 @@ private fun ItemMenuDialog(
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             val dockSort by vm.dockSort.collectAsState()
             if (source == MenuSource.Dock && DockOrder.canReorder(dockSort)) {
-                // Move left/right follow the screen, whichever side the first slot is on.
+                // Moves follow the screen: the favorite next to it in that direction, never around a row edge.
                 val leftHanded by vm.leftHanded.collectAsState()
                 val favorites by vm.favorites.collectAsState()
-                val capacity = remember { vm.favoriteCapacity() }
-                val drawn = remember(favorites, capacity, dockSort, leftHanded) {
-                    DockOrder.visual(favorites.take(capacity), dockSort, leftHanded)
-                }
-                val index = drawn.indexOfFirst { it.key == item.key }
-                if (index > 0) {
-                    ActionRow(R.drawable.ic_arrow_left, "Move left") {
-                        vm.moveFavoriteVisually(item, -1)
-                        dismiss()
-                    }
-                }
-                if (index in 0 until drawn.lastIndex) {
-                    ActionRow(R.drawable.ic_arrow_right, "Move right") {
-                        vm.moveFavoriteVisually(item, 1)
+                val dockRowsShown by vm.dockRowsShownForMenu.collectAsState()
+                val moves = remember(item, favorites, dockSort, leftHanded, dockRowsShown) { vm.dockMenuMoves(item) }
+                for ((direction, label) in moves) {
+                    ActionRow(
+                        iconRes = when (direction) {
+                            HomeGrid.Direction.Left -> R.drawable.ic_arrow_left
+                            HomeGrid.Direction.Right -> R.drawable.ic_arrow_right
+                            else -> null
+                        },
+                        text = label,
+                        leading = when (direction) {
+                            HomeGrid.Direction.Up -> ({ TurnedArrow(-90f) })
+                            HomeGrid.Direction.Down -> ({ TurnedArrow(90f) })
+                            else -> null
+                        },
+                    ) {
+                        vm.moveFavoriteOnScreen(item, direction)
                         dismiss()
                     }
                 }
@@ -430,4 +439,15 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
             }
         }
     }
+}
+
+/** The right arrow [degrees] turned: -90 points up, 90 points down. */
+@Composable
+private fun TurnedArrow(degrees: Float) {
+    Image(
+        painter = painterResource(R.drawable.ic_arrow_right),
+        contentDescription = null,
+        colorFilter = ColorFilter.tint(LocalSurface.current.content),
+        modifier = Modifier.size(24.dp).rotate(degrees),
+    )
 }

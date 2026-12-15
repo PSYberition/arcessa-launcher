@@ -68,4 +68,20 @@ object DockRows {
         val below = per * (max - 1)
         return listOf(HandOrder.arrange(logical.drop(below), leftHanded)) + HandOrder.rows(logical.take(below), per, leftHanded)
     }
+    /**
+     * The logical index (first favorite first) of the favorite next to logical [index] on screen in
+     * [direction], on a dock grid [columns] wide holding [count] favorites, or null at an edge. The one
+     * lookup behind the screen reader's Move actions and the long-press menu's Move actions, so neither
+     * wraps around a row edge to the far end of another row. [HomeGrid] places dock slots the same way.
+     */
+    fun neighbor(index: Int, direction: HomeGrid.Direction, columns: Int, count: Int, leftHanded: Boolean): Int? =
+        HomeGrid.neighbor(index, direction, columns, count, leftHanded)
+
+    /** The four Move directions with their menu and screen reader labels, in a stable order. */
+    val moveDirections: List<Pair<HomeGrid.Direction, String>> = listOf(
+        HomeGrid.Direction.Left to "Move left",
+        HomeGrid.Direction.Right to "Move right",
+        HomeGrid.Direction.Up to "Move up",
+        HomeGrid.Direction.Down to "Move down",
+    )
 }

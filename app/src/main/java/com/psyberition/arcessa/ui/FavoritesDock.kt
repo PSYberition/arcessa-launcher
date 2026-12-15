@@ -231,13 +231,8 @@ private fun dockMoveActions(
     columns: Int,
     count: Int,
     leftHanded: Boolean,
-): List<CustomAccessibilityAction> = listOf(
-    HomeGrid.Direction.Left to "Move left",
-    HomeGrid.Direction.Right to "Move right",
-    HomeGrid.Direction.Up to "Move up",
-    HomeGrid.Direction.Down to "Move down",
-).mapNotNull { (direction, label) ->
-    val target = HomeGrid.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
+): List<CustomAccessibilityAction> = DockRows.moveDirections.mapNotNull { (direction, label) ->
+    val target = DockRows.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
     CustomAccessibilityAction(label) { state.moveBy(key, target - index) }
 }
 

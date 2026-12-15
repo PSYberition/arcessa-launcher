@@ -1,6 +1,7 @@
 package com.psyberition.arcessa.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,5 +78,60 @@ class DockRowsTest {
         assertEquals(1, DockRows.step(1, up = false, max = 3))
         assertEquals(12, DockRows.capacity(perRow = 6, rows = 2))
         assertEquals(6, DockRows.capacity(perRow = 6, rows = 1))
+    }
+    /** The favorite (1 = first) drawn in drawing row [row] (0 = top), [column] from the left. */
+    private fun shownAt(row: Int, column: Int, columns: Int, count: Int, leftHanded: Boolean) =
+        DockRows.rows((1..count).toList(), columns, 2, leftHanded)[row][column]
+
+    @Test fun rightHandedRowEdgeMovesDoNotWrapToTheNextRow() {
+        // Right-handed, 4 per row, 8 favorites: top row (left to right) 8 7 6 5, bottom row 4 3 2 1.
+        val columns = 4
+        val count = 8
+        val bottomLeft = shownAt(1, 0, columns, count, leftHanded = false)
+        val topRight = shownAt(0, 3, columns, count, leftHanded = false)
+        assertEquals(4, bottomLeft)
+        assertEquals(5, topRight)
+        // Move left at the left edge of the bottom row has nowhere to go; it doesn't swap with the top-right one.
+        assertNull(DockRows.neighbor(bottomLeft - 1, HomeGrid.Direction.Left, columns, count, leftHanded = false))
+        // Move right at the right edge of the top row has nowhere to go either.
+        val topRightIndex = topRight - 1
+        assertNull(DockRows.neighbor(topRightIndex, HomeGrid.Direction.Right, columns, count, leftHanded = false))
+        // Inside a row, left and right go to the neighbour on screen.
+        val bottomSecondFromLeft = shownAt(1, 1, columns, count, leftHanded = false) - 1
+        assertEquals(bottomLeft - 1, DockRows.neighbor(bottomSecondFromLeft, HomeGrid.Direction.Left, columns, count, leftHanded = false))
+        // Up from the bottom-left one goes straight up, to the top-left one (8).
+        assertEquals(7, DockRows.neighbor(bottomLeft - 1, HomeGrid.Direction.Up, columns, count, leftHanded = false))
+    }
+
+    @Test fun leftHandedRowEdgeMovesDoNotWrapToTheNextRow() {
+        // Left-handed, 4 per row, 8 favorites: top row (left to right) 5 6 7 8, bottom row 1 2 3 4.
+        val columns = 4
+        val count = 8
+        val bottomRight = shownAt(1, 3, columns, count, leftHanded = true)
+        val topLeft = shownAt(0, 0, columns, count, leftHanded = true)
+        assertEquals(4, bottomRight)
+        assertEquals(5, topLeft)
+        assertNull(DockRows.neighbor(bottomRight - 1, HomeGrid.Direction.Right, columns, count, leftHanded = true))
+        assertNull(DockRows.neighbor(topLeft - 1, HomeGrid.Direction.Left, columns, count, leftHanded = true))
+        // Inside the bottom row, Move left goes to the one on its left (3).
+        val bottomSecondFromRight = shownAt(1, 2, columns, count, leftHanded = true) - 1
+        assertEquals(shownAt(1, 1, columns, count, leftHanded = true) - 1, DockRows.neighbor(bottomSecondFromRight, HomeGrid.Direction.Left, columns, count, leftHanded = true))
+        // Up from the bottom-right one goes to the top-right one (8).
+        assertEquals(7, DockRows.neighbor(bottomRight - 1, HomeGrid.Direction.Up, columns, count, leftHanded = true))
+    }
+
+    @Test fun singleRowMovesStepToTheNeighbourOnScreenInBothHands() {
+        for (left in listOf(false, true)) {
+            val count = 5
+            for (i in 0 until count) {
+                val cell = HomeGrid.cellOf(i, count, left)
+                val l = DockRows.neighbor(i, HomeGrid.Direction.Left, count, count, left)
+                val r = DockRows.neighbor(i, HomeGrid.Direction.Right, count, count, left)
+                if (l != null) assertEquals(cell.column - 1, HomeGrid.cellOf(l, count, left).column)
+                if (r != null) assertEquals(cell.column + 1, HomeGrid.cellOf(r, count, left).column)
+                assertNull(DockRows.neighbor(i, HomeGrid.Direction.Up, count, count, left))
+                assertNull(DockRows.neighbor(i, HomeGrid.Direction.Down, count, count, left))
+            }
+        }
     }
 }

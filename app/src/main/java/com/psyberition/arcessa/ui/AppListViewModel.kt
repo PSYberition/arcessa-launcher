@@ -43,6 +43,7 @@ import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.CustomLink
 import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.HomeSlot
@@ -194,10 +195,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val dockRowsMax: StateFlow<Int> = _dockRowsMax.asStateFlow()
     private val _dockRowsShown = MutableStateFlow(1)
 
+    /** How many rows the dock has right now, so the long-press menu updates its Move actions with it. */
+    val dockRowsShownForMenu: StateFlow<Int> = _dockRowsShown.asStateFlow()
+    private val _dockColumnsShown = MutableStateFlow(1)
+
     /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
-    fun reportDockRows(max: Int, rows: Int) {
+    fun reportDockRows(max: Int, rows: Int, perRow: Int) {
         _dockRowsMax.value = max
         _dockRowsShown.value = rows
+        _dockColumnsShown.value = perRow.coerceAtLeast(1)
     }
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
@@ -232,19 +238,43 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), ordered) }
     }
 
+    /** The favorites the dock shows, first slot first. */
+    private fun dockShown(): List<HomeItem> = favorites.value.take(favoriteCapacity())
+
     /**
-     * Moves [item] one place to the left ([delta] -1) or right (+1) as the dock is drawn, from the
-     * long-press menu. Only in the Custom order. Favorites past what fits the dock stay where they are.
+     * Where the long-press menu's Move actions send [item]: each direction it can go on screen, with its
+     * label, by [DockRows.neighbor] (the same lookup as the screen reader's actions). A single-row dock
+     * is one row of everything shown, so only left and right come up there, as before. Only in the
+     * Custom order.
      */
-    fun moveFavoriteVisually(item: HomeItem, delta: Int) {
+    fun dockMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
+        if (!DockOrder.canReorder(dockSort.value)) return emptyList()
+        val shown = dockShown()
+        val index = shown.indexOfFirst { it.key == item.key }
+        if (index < 0) return emptyList()
+        val rows = _dockRowsShown.value
+        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
+        return DockRows.moveDirections.filter { (direction, _) ->
+            (rows > 1 || direction == HomeGrid.Direction.Left || direction == HomeGrid.Direction.Right) &&
+                DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) != null
+        }
+    }
+
+    /**
+     * Moves [item] to the favorite next to it on screen in [direction], from the long-press menu. Only
+     * in the Custom order. Favorites past what fits the dock stay where they are.
+     */
+    fun moveFavoriteOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val shown = favorites.value.take(favoriteCapacity())
-        val drawn = DockOrder.visual(shown, dockSort.value, leftHanded.value)
-        val from = drawn.indexOfFirst { it.key == item.key }
-        val to = from + delta
-        if (from < 0 || to !in drawn.indices) return
-        setFavoriteOrder(Reorder.move(drawn, from, to))
+        val shown = dockShown()
+        val index = shown.indexOfFirst { it.key == item.key }
+        if (index < 0) return
+        val rows = _dockRowsShown.value
+        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
+        val target = DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) ?: return
+        val logical = Reorder.move(shown, index, target).map { History.canonicalKey(it.historyKey, links) }
+        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), logical) }
     }
 
     // ---- Home page (Settings > Home mode) ----
