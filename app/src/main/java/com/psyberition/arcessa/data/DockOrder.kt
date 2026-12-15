@@ -82,9 +82,11 @@ object DockOrder {
      * One-time change of saved Custom orders to logical order. Before, Custom was always saved and drawn
      * left to right, so a right-handed user's saved order is reversed once to keep the dock looking the
      * same now that right-handed Custom is drawn from the right. Left-handed orders already match.
+     * Only the [capacity] favorites the dock showed are reversed; any beyond that stay behind them, so the
+     * same favorites are visible after the change as before.
      */
-    fun migrateCustomOrder(saved: List<String>, leftHanded: Boolean): List<String> =
-        if (leftHanded) saved else saved.asReversed()
+    fun migrateCustomOrder(saved: List<String>, leftHanded: Boolean, capacity: Int = saved.size): List<String> =
+        if (leftHanded) saved else saved.take(capacity).asReversed() + saved.drop(capacity)
 }
 
 /**

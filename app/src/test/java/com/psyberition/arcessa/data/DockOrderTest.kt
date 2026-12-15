@@ -84,6 +84,18 @@ class DockOrderTest {
         assertEquals(emptyList<String>(), DockOrder.migrateCustomOrder(emptyList(), leftHanded = false))
     }
 
+    @Test fun migrationKeepsTheSameFavoritesVisibleWhenThereAreMoreThanFit() {
+        val saved = listOf("a", "b", "c", "d", "e", "f", "g")
+        val capacity = 4
+        val shownBefore = saved.take(capacity).toSet()
+        val migrated = DockOrder.migrateCustomOrder(saved, leftHanded = false, capacity = capacity)
+        assertEquals(listOf("d", "c", "b", "a", "e", "f", "g"), migrated)
+        assertEquals(shownBefore, migrated.take(capacity).toSet())
+        // Same look as before: the first four, left to right, drawn from the right.
+        assertEquals(saved.take(capacity), DockOrder.visual(migrated.take(capacity), DockSort.Custom, leftHanded = false))
+        assertEquals(saved, DockOrder.migrateCustomOrder(saved, leftHanded = true, capacity = capacity))
+    }
+
     @Test fun onlySortedModesSayTheDockIsSortedWhenADragIsBlocked() {
         assertFalse(DockOrder.dragBlockedBySort(DockSort.Custom))
         assertTrue(DockOrder.dragBlockedBySort(DockSort.Recent))

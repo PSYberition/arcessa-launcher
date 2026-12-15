@@ -156,6 +156,15 @@ class AppRepository(
         prefs.edit().putBoolean(PREF_LEFT_HANDED, on).apply()
     }
 
+    /** "Home mode": what the area above the dock shows while nothing is typed. [HomeMode.DEFAULT] (Off) unless chosen. */
+    private val _homeMode = MutableStateFlow(HomeMode.fromId(prefs.getString(PREF_HOME_MODE, null)))
+    val homeMode: StateFlow<HomeMode> = _homeMode.asStateFlow()
+
+    fun setHomeMode(mode: HomeMode) {
+        _homeMode.value = mode
+        prefs.edit().putString(PREF_HOME_MODE, mode.id).apply()
+    }
+
     /** "Dock order": how the dock's favorites are ordered. Custom (the user's own order) by default. */
     private val _dockSort = MutableStateFlow(DockSort.fromId(prefs.getString(PREF_DOCK_SORT, null)))
     val dockSort: StateFlow<DockSort> = _dockSort.asStateFlow()
@@ -719,6 +728,7 @@ class AppRepository(
         const val PREF_SINGLE_COLUMN = "single_column"
         const val PREF_LEFT_HANDED = "left_handed"
         const val PREF_DOCK_SORT = "dock_sort"
+        const val PREF_HOME_MODE = "home_mode"
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"

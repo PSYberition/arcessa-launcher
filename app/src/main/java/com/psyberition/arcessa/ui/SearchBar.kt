@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.onFocusChanged
 import com.psyberition.arcessa.R
 
 private val SearchBarHorizontalPadding = 18.dp
@@ -50,6 +51,7 @@ fun SearchBar(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     hint: String = "Search apps",
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     val shape = remember { searchBarShape(SearchBarPart.Pill) }
     val surface = LocalSurface.current
@@ -62,7 +64,8 @@ fun SearchBar(
         onValueChange = onQueryChange,
         modifier = modifier
             .fillMaxWidth()
-            .height(LocalSearchBarHeight.current),
+            .height(LocalSearchBarHeight.current)
+            .then(if (onFocusChange == null) Modifier else Modifier.onFocusChanged { onFocusChange(it.isFocused) }),
         singleLine = true,
         textStyle = textStyle,
         cursorBrush = SolidColor(surface.content),
@@ -160,6 +163,7 @@ fun BottomBar(
     onButtonLongClick: (() -> Unit)? = null,
     idleIcon: @Composable () -> Unit,
     searchDescription: String = "Search",
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     // Whitespace alone does not count as typing: the magnifier would have nothing to search.
     val typing = query.isNotBlank()
@@ -170,6 +174,7 @@ fun BottomBar(
             onSearch = onSearch,
             hint = hint,
             modifier = Modifier.weight(1f),
+            onFocusChange = onFocusChange,
         )
         // Same gap as between grid cards, so the pill and button read as one grouped block.
         Spacer(Modifier.width(CardSpacing))

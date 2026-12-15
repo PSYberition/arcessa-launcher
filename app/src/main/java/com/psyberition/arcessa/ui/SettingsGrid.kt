@@ -114,6 +114,7 @@ object SettingId {
     const val ForcePortrait = "force_portrait"
     const val SingleColumn = "single_column"
     const val LeftHanded = "left_handed"
+    const val HomeMode = "home_mode"
     const val ChangeWallpaper = "change_wallpaper"
     const val PickWallpaper = "pick_wallpaper"
     const val About = "about"
@@ -159,6 +160,7 @@ fun buildSettingEntries(
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
     dockOrderLabel: String = DockSort.Custom.label,
+    homeModeLabel: String = com.psyberition.arcessa.data.HomeMode.DEFAULT.label,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -184,6 +186,13 @@ fun buildSettingEntries(
         description = "Mirror the layout to the left",
         keywords = "left handed right handed hand mirror alignment side layout",
         checked = leftHanded,
+    ),
+    SettingEntry(
+        SettingId.HomeMode, "Home mode", SettingKind.Choice,
+        subtitle = homeModeLabel,
+        description = "What sits above the search bar while you aren't typing. Off shows your history. Free arrange is a home page you set up yourself: search for something, then press, hold and drag it up there",
+        keywords = "home screen page mode free arrange arrangement layout grid icons drag place pin desktop classic history",
+        iconRes = R.drawable.ic_home,
     ),
     SettingEntry(
         SettingId.HiddenApps, "Hidden apps", SettingKind.Choice,
