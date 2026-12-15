@@ -51,6 +51,7 @@ import com.psyberition.arcessa.data.AppEntry
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.IconPackInfo
 import com.psyberition.arcessa.data.IconShape
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
 import com.psyberition.arcessa.data.WallpaperTarget
 import com.psyberition.arcessa.data.filterByLabel
@@ -60,7 +61,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, UnhideAll }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp
@@ -349,6 +350,38 @@ fun SurfaceStyleDialog(
                 { if (unavailable == null) onSelect(style) },
                 unavailableReason = unavailable,
             ) { SurfacePreview(style) }
+        }
+    }
+}
+
+/** Dock order: Custom, Recent or Most used. */
+@Composable
+fun DockOrderDialog(
+    selected: DockSort,
+    onSelect: (DockSort) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SettingsDialogFrame(title = "Dock order", onDismiss = onDismiss) {
+        for (mode in DockSort.entries) {
+            DialogOptionRow(
+                label = mode.label,
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                subtitle = mode.summary,
+            ) {
+                Image(
+                    painter = painterResource(
+                        when (mode) {
+                            DockSort.Custom -> R.drawable.ic_edit
+                            DockSort.Recent -> R.drawable.ic_history
+                            DockSort.MostUsed -> R.drawable.ic_star
+                        },
+                    ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(LocalSurface.current.content),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }

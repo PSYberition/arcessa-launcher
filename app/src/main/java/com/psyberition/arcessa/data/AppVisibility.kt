@@ -137,7 +137,7 @@ class AppVisibilityStore(context: Context) {
 
     fun setHidden(appKey: String, hidden: Boolean) = update(_hidden, PREF_HIDDEN, appKey, hidden)
 
-    /** Unhides every app (Settings > Unhide all). History exclusions are separate and stay. */
+    /** Unhides every app (Hidden apps page > Unhide all). History exclusions are separate and stay. */
     fun clearHidden() {
         if (_hidden.value.isEmpty()) return
         _hidden.value = emptySet()

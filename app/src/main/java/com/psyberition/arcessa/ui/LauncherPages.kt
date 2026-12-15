@@ -3,6 +3,7 @@ package com.psyberition.arcessa.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import com.psyberition.arcessa.R
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
@@ -89,7 +91,12 @@ fun HistoryScreen(
     // The favorites dock: capped to what fits, hidden when empty.
     val favorites by viewModel.favorites.collectAsState()
     val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
-    val dockItems = remember(favorites, capacity) { favorites.take(capacity) }
+    val dockSort by viewModel.dockSort.collectAsState()
+    val leftHanded by viewModel.leftHanded.collectAsState()
+    // What fits, first slot first; a sorted dock is drawn from the thumb's side.
+    val dockItems = remember(favorites, capacity, dockSort, leftHanded) {
+        DockOrder.visual(favorites.take(capacity), dockSort, leftHanded)
+    }
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
@@ -160,6 +167,11 @@ fun HistoryScreen(
                     iconSize = iconSize,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
+                    reorderEnabled = DockOrder.canReorder(dockSort),
+                    onReorder = viewModel::setFavoriteOrder,
+                    onReorderBlocked = {
+                        viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
+                    },
                 )
             },
             bottomBar = {
@@ -372,6 +384,7 @@ fun HiddenAppsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     // The lock picker and what it leads to. The page is already unlocked while it is open.
     var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
+    var confirmUnhideAll by remember { mutableStateOf(false) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -421,6 +434,22 @@ fun HiddenAppsScreen(
         )
         null -> Unit
     }
+    if (confirmUnhideAll) {
+        UnhideAllDialog(
+            count = directory.hiddenCount,
+            lockSet = lock.mode != HiddenLockMode.None,
+            onConfirm = {
+                confirmUnhideAll = false
+                // Unhide all removes the lock too, so a lock that is set is asked for first.
+                if (lock.needsLockForUnhideAll) {
+                    lock.verifyCurrent("Confirm it's you to unhide all apps") { ok -> if (ok) lock.unhideAll() }
+                } else {
+                    lock.unhideAll()
+                }
+            },
+            onDismiss = { confirmUnhideAll = false },
+        )
+    }
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
@@ -450,16 +479,40 @@ fun HiddenAppsScreen(
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
             )
-            // The lock: a round button in the top corner on the side away from the thumb.
-            RoundIconButton(
-                iconRes = if (lock.mode == HiddenLockMode.None) R.drawable.ic_lock_open else R.drawable.ic_lock,
-                description = "Hidden apps lock",
-                onClick = { lockDialog = HiddenLockDialog.Picker },
+            // The lock and Unhide all: round buttons in the top corner on the side away from the thumb,
+            // the lock in the outer corner. Unhide all is only there while something is hidden.
+            val leftHanded = LocalHandedness.current == Handedness.Left
+            Row(
                 modifier = Modifier
-                    .align(if (LocalHandedness.current == Handedness.Left) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (leftHanded) Alignment.TopStart else Alignment.TopEnd)
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(12.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val lockButton = @Composable {
+                    RoundIconButton(
+                        iconRes = if (lock.mode == HiddenLockMode.None) R.drawable.ic_lock_open else R.drawable.ic_lock,
+                        description = "Hidden apps lock",
+                        onClick = { lockDialog = HiddenLockDialog.Picker },
+                    )
+                }
+                val unhideButton = @Composable {
+                    if (directory.hiddenCount > 0) {
+                        RoundIconButton(
+                            iconRes = R.drawable.ic_visibility,
+                            description = "Unhide all apps",
+                            onClick = { confirmUnhideAll = true },
+                        )
+                    }
+                }
+                if (leftHanded) {
+                    lockButton()
+                    unhideButton()
+                } else {
+                    unhideButton()
+                    lockButton()
+                }
+            }
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {

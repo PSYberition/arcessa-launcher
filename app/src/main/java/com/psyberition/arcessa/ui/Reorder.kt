@@ -1,0 +1,472 @@
+package com.psyberition.arcessa.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.Reorder
+import com.psyberition.arcessa.data.SlotRect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/*
+ * Drag-and-drop reordering for a row or grid of slots, reusable by any layout (the favorites dock
+ * today, a free-arranged home grid later). The pieces:
+ *
+ *  - [rememberReorderState]: one state per list, keyed by the items' keys, with what a tap, a
+ *    long-press (without moving) and a finished drag do.
+ *  - [reorderContainer]: goes on the one container that holds all the slots. It handles the whole
+ *    gesture there, because a slot that moves under the finger would confuse its own touch handling.
+ *  - [ReorderSlot]: wraps each slot's content. It reports its place, animates to its new place when
+ *    the others shift, and while lifted follows the finger with a shadow.
+ *
+ * The container shows [ReorderState.shownKeys] in that order; during a drag that is a live preview.
+ * Geometry is by slot number (drawing order), so mirrored or right-to-left layouts need no special
+ * case: slots are found where they are drawn. The rules themselves live in [Reorder] and are tested.
+ */
+
+/** How much a picked-up slot grows, and how high its shadow is. */
+private const val LIFT_SCALE = 1.08f
+private val LiftShadow = 14.dp
+
+@Stable
+class ReorderState<K : Any> internal constructor(
+    private val scope: CoroutineScope,
+    private var haptics: HapticFeedback,
+    private var cancelMarginPx: Float,
+) {
+    // What the caller last handed in (updated on every composition).
+    private var upstream: List<K> = emptyList()
+    private var enabled = false
+    // Whether reordering is allowed by the caller at all (the mode), apart from having enough items to move.
+    private var reorderable = false
+    private var onReorder: (List<K>) -> Unit = {}
+    private var onClick: (K) -> Unit = {}
+    private var onLongClick: (K) -> Unit = {}
+    private var onBlocked: () -> Unit = {}
+
+    // The live preview and the lifted slot.
+    private var order by mutableStateOf<List<K>?>(null)
+    private var original: List<K> = emptyList()
+    private var lifted by mutableStateOf<K?>(null)
+    private var pointer by mutableStateOf(Offset.Zero)
+    private var grab = Offset.Zero
+    private var outside by mutableStateOf(false)
+    var pressedKey by mutableStateOf<K?>(null)
+        private set
+
+    // A finished drag: shown until the caller's list catches up with it, and the slot easing home.
+    private var pending: List<K>? = null
+    private var pendingBase: List<K>? = null
+    private var settleKey by mutableStateOf<K?>(null)
+    private var settleOffset by mutableStateOf(Offset.Zero)
+    private var settleJob: Job? = null
+
+    // Where the slots are, read live from their layout coordinates and measured from the container's
+    // top-left corner (the same space as the container's pointer positions), so a moving screen or an
+    // animating ancestor never leaves stale numbers behind. Slots are numbered in drawing order.
+    private val slotCoords = HashMap<Int, LayoutCoordinates>()
+    private var containerCoords: LayoutCoordinates? = null
+
+    internal fun update(
+        keys: List<K>,
+        enabled: Boolean,
+        haptics: HapticFeedback,
+        cancelMarginPx: Float,
+        onReorder: (List<K>) -> Unit,
+        onClick: (K) -> Unit,
+        onLongClick: (K) -> Unit,
+        onBlocked: () -> Unit,
+    ) {
+        upstream = keys
+        reorderable = enabled
+        this.enabled = enabled && keys.size > 1
+        this.haptics = haptics
+        this.cancelMarginPx = cancelMarginPx
+        this.onReorder = onReorder
+        this.onClick = onClick
+        this.onLongClick = onLongClick
+        this.onBlocked = onBlocked
+        if (pendingBase != null && keys != pendingBase) {
+            pending = null
+            pendingBase = null
+        }
+        for (stale in slotCoords.keys.filter { it >= keys.size }) slotCoords.remove(stale)
+    }
+
+    /** The keys in the order to draw them: the live preview while dragging, otherwise the caller's own list. */
+    val shownKeys: List<K> get() = order ?: pending ?: upstream
+
+    /** True while a slot is picked up or still settling into place, so the list can be drawn above its neighbours. */
+    val isBusy: Boolean get() = lifted != null || settleKey != null
+
+    /** True when [key] is the slot being dragged. */
+    fun isLifted(key: K): Boolean = lifted == key
+
+    /** Whether reordering by drag is on at all. */
+    val canReorder: Boolean get() = enabled
+
+    /** Moves [key] by [delta] places (the accessibility alternative to dragging). False if it can't move that way. */
+    fun moveBy(key: K, delta: Int): Boolean {
+        if (!enabled) return false
+        val list = shownKeys
+        val from = list.indexOf(key)
+        val to = from + delta
+        if (from < 0 || to !in list.indices) return false
+        commit(Reorder.move(list, from, to))
+        return true
+    }
+
+    internal fun reportSlot(index: Int, coords: LayoutCoordinates) {
+        slotCoords[index] = coords
+    }
+
+    internal fun reportContainer(coords: LayoutCoordinates) {
+        containerCoords = coords
+    }
+
+    private fun slotRect(index: Int): SlotRect? {
+        val container = containerCoords?.takeIf { it.isAttached } ?: return null
+        val slot = slotCoords[index]?.takeIf { it.isAttached } ?: return null
+        val p = container.localPositionOf(slot, Offset.Zero)
+        return SlotRect(p.x, p.y, p.x + slot.size.width, p.y + slot.size.height)
+    }
+
+    private fun slotList(): List<SlotRect>? {
+        val count = shownKeys.size
+        val rects = (0 until count).map { slotRect(it) ?: return null }
+        return rects
+    }
+
+    /** The key of the slot under [point] (in container coordinates), if the point is really inside one. */
+    internal fun keyAt(point: Offset): K? {
+        val rects = slotList() ?: return null
+        return Reorder.slotHit(point.x, point.y, rects)?.let(shownKeys::getOrNull)
+    }
+
+    internal fun press(key: K?) {
+        pressedKey = key
+    }
+
+    internal fun tap(key: K) = onClick(key)
+
+    internal fun longPress(key: K) = onLongClick(key)
+
+    internal fun pickUp(key: K, point: Offset) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (!enabled) return
+        val index = shownKeys.indexOf(key)
+        val rect = slotRect(index) ?: return
+        settleJob?.cancel()
+        settleKey = null
+        original = shownKeys
+        order = original
+        lifted = key
+        outside = false
+        pointer = point
+        grab = point - Offset(rect.left, rect.top)
+    }
+
+    /** Whether a drag that can't reorder should tell the user why: only when the caller turned reordering off. */
+    internal val blockedByCaller: Boolean get() = !reorderable
+
+    internal fun blocked() = onBlocked()
+
+    internal fun dragTo(point: Offset) {
+        val key = lifted ?: return
+        val container = containerCoords?.takeIf { it.isAttached } ?: return
+        pointer = point
+        val away = Reorder.isOutside(
+            point.x, point.y, 0f, 0f, container.size.width.toFloat(), container.size.height.toFloat(), cancelMarginPx,
+        )
+        val previous = order
+        // Away from the list the preview goes back to how it was, showing that a drop there cancels.
+        val next = if (away) {
+            original
+        } else {
+            val target = Reorder.slotAt(point.x, point.y, slotList() ?: return) ?: return
+            Reorder.move(original, original.indexOf(key), target)
+        }
+        outside = away
+        if (next != previous) {
+            order = next
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+    }
+
+    /** Puts the lifted slot down: keeps the previewed order, or drops it when [cancel] or it ended outside. */
+    internal fun drop(cancel: Boolean = false) {
+        val key = lifted ?: return
+        val final = if (cancel || outside) original else order ?: original
+        val index = final.indexOf(key)
+        // Where the slot is drawn now, relative to where it belongs: it eases home from there.
+        val residual = liftOffset(key, index)
+        lifted = null
+        order = null
+        outside = false
+        if (final != original) commit(final) else pending = null
+        settle(key, residual)
+    }
+
+    private fun commit(newOrder: List<K>) {
+        pending = newOrder
+        pendingBase = upstream
+        onReorder(newOrder)
+        haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+    }
+
+    private fun settle(key: K, from: Offset) {
+        settleJob?.cancel()
+        settleKey = key
+        settleOffset = from
+        settleJob = scope.launch {
+            animate(Offset.VectorConverter, from, Offset.Zero, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                settleOffset = value
+            }
+            settleKey = null
+        }
+    }
+
+    /** The distance [key], drawn at slot number [index], is from its slot: the drag, or the settling after it. */
+    internal fun liftOffset(key: K, index: Int): Offset = when (key) {
+        lifted -> {
+            val rect = slotRect(index)
+            if (rect == null) Offset.Zero else pointer - grab - Offset(rect.left, rect.top)
+        }
+        settleKey -> settleOffset
+        else -> Offset.Zero
+    }
+
+    internal fun isSettling(key: K): Boolean = key == settleKey
+
+    internal fun isOutsideNow(): Boolean = outside
+}
+
+/**
+ * The state of one reorderable list. [keys] are the items' keys in the order they are drawn;
+ * [onReorder] receives them in the new order when a drag ends inside the list or an accessibility
+ * action moves one. A tap calls [onClick]; pressing and holding without moving calls [onLongClick]
+ * when the finger lifts (a lifted slot and a menu can't both be on screen). [enabled] false turns
+ * dragging off: taps and long-presses still work, and [onBlocked] is called when a drag is tried.
+ */
+@Composable
+fun <K : Any> rememberReorderState(
+    keys: List<K>,
+    enabled: Boolean,
+    onReorder: (List<K>) -> Unit,
+    onClick: (K) -> Unit,
+    onLongClick: (K) -> Unit,
+    onBlocked: () -> Unit = {},
+    cancelMargin: Dp = 48.dp,
+): ReorderState<K> {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val marginPx = with(LocalDensity.current) { cancelMargin.toPx() }
+    val state = remember { ReorderState<K>(scope, haptics, marginPx) }
+    state.update(keys, enabled, haptics, marginPx, onReorder, onClick, onLongClick, onBlocked)
+    return state
+}
+
+private enum class FirstPhase { Tap, Cancelled }
+
+/** Puts the whole gesture on the container: tap, press-and-hold (menu), or pick up and drag. */
+fun <K : Any> Modifier.reorderContainer(state: ReorderState<K>): Modifier =
+    this
+        .onGloballyPositioned { state.reportContainer(it) }
+        .pointerInput(state) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val origin = down.position
+                val key = state.keyAt(down.position)
+                if (key != null) {
+                    state.press(key)
+                    try {
+                        gesture(state, down.id, origin, key)
+                    } finally {
+                        state.press(null)
+                        // A gesture cut short (the list changed, the pointer was lost) puts a lifted slot back.
+                        state.drop(cancel = true)
+                    }
+                }
+            }
+        }
+
+private suspend fun <K : Any> AwaitPointerEventScope.gesture(
+    state: ReorderState<K>,
+    id: PointerId,
+    start: Offset,
+    key: K,
+) {
+    val slop = viewConfiguration.touchSlop
+    fun PointerInputChange.far() = (position - start).getDistance() > slop
+
+    // Until the long-press time: a lift of the finger is a tap; sliding away is not ours.
+    val first = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var result: FirstPhase? = null
+        while (result == null) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == id }
+            result = when {
+                change == null || change.isConsumed -> FirstPhase.Cancelled
+                !change.pressed -> FirstPhase.Tap.also { change.consume() }
+                change.far() -> FirstPhase.Cancelled
+                else -> null
+            }
+        }
+        result
+    }
+    when (first) {
+        FirstPhase.Tap -> { state.tap(key); return }
+        FirstPhase.Cancelled -> return
+        null -> Unit
+    }
+
+    // Held long enough: the slot lifts. It follows the finger once the finger moves.
+    state.pickUp(key, start)
+    var moved = false
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return
+        if (!change.pressed) {
+            change.consume()
+            when {
+                !moved -> { state.drop(cancel = true); state.longPress(key) }
+                else -> state.drop()
+            }
+            return
+        }
+        if (!moved && change.far()) {
+            moved = true
+            if (!state.canReorder && state.blockedByCaller) state.blocked()
+        }
+        if (moved && state.canReorder) {
+            state.dragTo(change.position)
+            change.consume()
+        }
+    }
+}
+
+/**
+ * One slot of a reorderable list at drawing position [index]: [content] sits in a box that follows
+ * the reorder. Put your own size, clip and background in [modifier]; they lift together. [shape] is
+ * the slot's outline, used for the drag shadow. [label] is spoken by screen readers; [onClick] and
+ * [onLongClick] are what their double-tap and long-press do. [moveActions] adds the accessibility
+ * alternatives to dragging (for example "Move left").
+ */
+@Composable
+fun <K : Any> ReorderSlot(
+    state: ReorderState<K>,
+    key: K,
+    index: Int,
+    shape: Shape,
+    label: String,
+    modifier: Modifier = Modifier,
+    moveActions: List<CustomAccessibilityAction> = emptyList(),
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val lifted = state.isLifted(key)
+    val busy = lifted || state.isSettling(key)
+    val lift by animateFloatAsState(if (lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "lift")
+    val pressed = state.pressedKey == key && !lifted
+    val press by animateFloatAsState(if (pressed) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "press")
+    Box(
+        modifier = Modifier
+            .zIndex(if (busy) 1f else 0f)
+            .onPlaced { coords -> state.reportSlot(index, coords) }
+            .animatePlacement(snap = { state.isLifted(key) })
+            .graphicsLayer {
+                val move = state.liftOffset(key, index)
+                translationX = move.x
+                translationY = move.y
+                val scale = 1f + (LIFT_SCALE - 1f) * lift - 0.05f * press
+                scaleX = scale
+                scaleY = scale
+                alpha = if (lifted && state.isOutsideNow()) 0.6f else 1f
+                shadowElevation = LiftShadow.toPx() * lift
+                this.shape = shape
+                clip = false
+            }
+            .then(modifier)
+            .semantics(mergeDescendants = false) {
+                contentDescription = label
+                role = Role.Button
+                onClick { state.tap(key); true }
+                onLongClick { state.longPress(key); true }
+                if (moveActions.isNotEmpty()) customActions = moveActions
+            },
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
+/**
+ * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true
+ * (the slot is in the user's hand) follows the layout at once. Must be on a direct child of the container.
+ */
+private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf<IntOffset?>(null) }
+    val animated = remember { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
+    var ready by remember { mutableStateOf(false) }
+    this
+        .onPlaced { coords ->
+            val place = coords.positionInParent().round()
+            if (place != target) {
+                val first = target == null
+                target = place
+                scope.launch {
+                    if (first || snap()) {
+                        animated.snapTo(place)
+                        ready = true
+                    } else animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1)))
+                }
+            }
+        }
+        .offset { if (ready) target?.let { animated.value - it } ?: IntOffset.Zero else IntOffset.Zero }
+}

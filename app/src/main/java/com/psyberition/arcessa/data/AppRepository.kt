@@ -156,6 +156,15 @@ class AppRepository(
         prefs.edit().putBoolean(PREF_LEFT_HANDED, on).apply()
     }
 
+    /** "Dock order": how the dock's favorites are ordered. Custom (the user's own order) by default. */
+    private val _dockSort = MutableStateFlow(DockSort.fromId(prefs.getString(PREF_DOCK_SORT, null)))
+    val dockSort: StateFlow<DockSort> = _dockSort.asStateFlow()
+
+    fun setDockSort(mode: DockSort) {
+        _dockSort.value = mode
+        prefs.edit().putString(PREF_DOCK_SORT, mode.id).apply()
+    }
+
     /** "Max history": how many entries the History page shows; null = as many as fit on the screen. */
     private val _historyMax = MutableStateFlow(
         if (prefs.contains(PREF_HISTORY_MAX)) prefs.getInt(PREF_HISTORY_MAX, 0).takeIf { it > 0 } else null,
@@ -709,6 +718,7 @@ class AppRepository(
         const val PREF_FORCE_PORTRAIT = "force_portrait"
         const val PREF_SINGLE_COLUMN = "single_column"
         const val PREF_LEFT_HANDED = "left_handed"
+        const val PREF_DOCK_SORT = "dock_sort"
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"

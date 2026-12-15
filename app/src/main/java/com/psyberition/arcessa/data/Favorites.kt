@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * The rules of the favorites dock, as plain functions over a list of link keys (see [ItemKeys]) in
- * dock order, left to right. Nothing here touches the platform, so it is unit tested.
+ * logical dock order, first slot first. Nothing here touches the platform, so it is unit tested.
  */
 object Favorites {
     private const val MIN_CAPACITY = 3
@@ -53,6 +53,19 @@ object Favorites {
         return favorites.toMutableList().also { it[i] = b; it[j] = a }
     }
 
+    /**
+     * [current] with the favorites in [ordered] arranged in that order, within the places they already
+     * hold. Favorites not in [ordered] (for example hidden apps, or ones that don't fit the dock) keep
+     * their places, so a drag of the visible dock never disturbs them.
+     */
+    fun applyOrder(current: List<String>, ordered: List<String>): List<String> {
+        val moving = ordered.filter { it in current }.distinct()
+        val places = current.indices.filter { current[it] in moving }
+        val next = current.toMutableList()
+        places.forEachIndexed { i, place -> next[place] = moving[i] }
+        return next
+    }
+
     fun encode(favorites: List<String>): String = favorites.joinToString("\n")
 
     fun decode(text: String?): List<String> =
@@ -62,7 +75,23 @@ object Favorites {
 /** The persisted favorites, in dock order. Small, so it is read straight away. */
 class FavoritesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
-    private val _entries = MutableStateFlow(Favorites.decode(prefs.getString(PREF_FAVORITES, null)))
+    private val _entries = MutableStateFlow(loadMigrated())
+
+    /**
+     * The saved order, in logical order (first slot first). Once, orders saved when Custom was always
+     * drawn left to right are turned into logical order (see [DockOrder.migrateCustomOrder]); the flag
+     * [PREF_LOGICAL_ORDER] records that it happened.
+     */
+    private fun loadMigrated(): List<String> {
+        val saved = Favorites.decode(prefs.getString(PREF_FAVORITES, null))
+        if (prefs.getBoolean(PREF_LOGICAL_ORDER, false)) return saved
+        val leftHanded = prefs.getBoolean(PREF_LEFT_HANDED, false)
+        val migrated = DockOrder.migrateCustomOrder(saved, leftHanded)
+        val edit = prefs.edit().putBoolean(PREF_LOGICAL_ORDER, true)
+        if (migrated != saved) edit.putString(PREF_FAVORITES, Favorites.encode(migrated))
+        edit.apply()
+        return migrated
+    }
 
     /** Stored keys in dock order. Turn them into cards with [com.psyberition.arcessa.ui.Directory.favorites]. */
     val entries: StateFlow<List<String>> = _entries
@@ -75,5 +104,7 @@ class FavoritesStore(context: Context) {
 
     private companion object {
         const val PREF_FAVORITES = "favorites"
+        const val PREF_LOGICAL_ORDER = "favorites_logical_order"
+        const val PREF_LEFT_HANDED = "left_handed"
     }
 }

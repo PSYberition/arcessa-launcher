@@ -1,4 +1,5 @@
 package com.psyberition.arcessa.ui
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import androidx.compose.animation.animateColorAsState
@@ -99,11 +100,11 @@ object SettingId {
     const val CompactSearchBar = "compact_search_bar"
     const val ColoredCards = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
+    const val DockOrder = "dock_order"
     const val HistoryMax = "history_max"
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
-    const val UnhideAll = "unhide_all"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
@@ -157,6 +158,7 @@ fun buildSettingEntries(
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
+    dockOrderLabel: String = DockSort.Custom.label,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -186,15 +188,9 @@ fun buildSettingEntries(
     SettingEntry(
         SettingId.HiddenApps, "Hidden apps", SettingKind.Choice,
         subtitle = hiddenAppsSummary,
-        description = "Left out of the drawer, search and history. Open this list to launch or unhide them. The lock icon on the list sets a Device lock or a Custom PIN",
-        keywords = "hidden hide apps drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
+        description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN",
+        keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
         aliases = "hidden lock pin",
-        iconRes = R.drawable.ic_visibility_off,
-    ),
-    SettingEntry(
-        SettingId.UnhideAll, "Unhide all apps", SettingKind.Action,
-        description = "Show every hidden app again. This also removes the hidden apps lock, and asks for it first if one is set",
-        keywords = "hidden hide apps unhide all show reset forgot pin lock",
         iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
@@ -222,6 +218,13 @@ fun buildSettingEntries(
         description = "Clear recent items",
         keywords = "history reset clear recent recents",
         iconRes = R.drawable.ic_delete,
+    ),
+    SettingEntry(
+        SettingId.DockOrder, "Dock order", SettingKind.Choice,
+        subtitle = dockOrderLabel,
+        description = "Custom keeps the order you drag your favorites into. Recent puts the last opened first, and Most used the ones you open most. The first one is always the one nearest your thumb. Counts stay on this device, and Custom comes back as you left it",
+        keywords = "dock favorites order sort sorting recent most used frequent custom arrange drag reorder",
+        iconRes = R.drawable.ic_star,
     ),
     SettingEntry(
         SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,

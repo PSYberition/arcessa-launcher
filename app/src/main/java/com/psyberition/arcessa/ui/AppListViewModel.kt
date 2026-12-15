@@ -26,7 +26,12 @@ import com.psyberition.arcessa.data.DemoMode
 import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.Favorites
+import com.psyberition.arcessa.data.DockOrder
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.FavoritesStore
+import com.psyberition.arcessa.data.Reorder
+import com.psyberition.arcessa.data.LaunchCounts
+import com.psyberition.arcessa.data.LaunchCountsStore
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.HiddenLockStore
 import com.psyberition.arcessa.data.History
@@ -69,6 +74,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     private val historyStore = HistoryStore(application, viewModelScope)
     private val favoriteStore = FavoritesStore(application)
+    private val launchCounts = LaunchCountsStore(application)
     private val visibility = AppVisibilityStore(application)
     private val hiddenLock = HiddenLockStore(application)
     private val tutorials = TutorialStore(application)
@@ -131,9 +137,21 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         HistoryState(items = dir.history(stored, favorites, showFavorites = !excludeFavorites), ready = loaded && dir.apps.isNotEmpty())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, HistoryState(emptyList(), false))
 
-    /** The favorites dock's items in order, built off the main thread whenever something changes. */
-    val favorites: StateFlow<List<HomeItem>> = combine(directory, favoriteStore.entries) { dir, stored ->
-        dir.favorites(stored)
+    /** How the dock's favorites are ordered (Settings > Dock order). */
+    val dockSort: StateFlow<DockSort> = repository.dockSort
+    fun setDockSort(mode: DockSort) = repository.setDockSort(mode)
+
+    /**
+     * The favorites dock's items, first slot first, built off the main thread whenever something
+     * changes. In Custom that is the user's saved order; Recent and Most used only arrange a copy of it,
+     * so Custom comes back untouched. The dock draws the list from the thumb's side (see [DockOrder.visual]).
+     */
+    val favorites: StateFlow<List<HomeItem>> = combine(
+        directory, favoriteStore.entries, historyStore.entries, launchCounts.counts, dockSort,
+    ) { dir, stored, recent, counts, mode ->
+        val links = dir.links
+        val custom = Favorites.normalize(stored, links)
+        dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** How many favorites the dock holds on this screen at the current icon size. */
@@ -160,14 +178,33 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun removeFavorite(item: HomeItem) =
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
-    /** Moves [item] one place left ([delta] -1) or right (+1) in the dock. */
-    fun moveFavorite(item: HomeItem, delta: Int) {
+    /**
+     * The user's new manual order for the dock, [items] in their new places as drawn, left to right (a
+     * drag, or the screen reader's Move actions). It is turned back into logical order (first slot
+     * first) for saving. Favorites not among [items], such as hidden ones, keep their places.
+     * Only the Custom order is ever changed this way.
+     */
+    fun setFavoriteOrder(items: List<HomeItem>) {
+        if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val visible = favorites.value.map { History.canonicalKey(it.historyKey, links) }
-        val from = visible.indexOf(History.canonicalKey(item.historyKey, links))
+        val drawn = items.map { History.canonicalKey(it.historyKey, links) }
+        val ordered = DockOrder.logical(drawn, dockSort.value, leftHanded.value)
+        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), ordered) }
+    }
+
+    /**
+     * Moves [item] one place to the left ([delta] -1) or right (+1) as the dock is drawn, from the
+     * long-press menu. Only in the Custom order. Favorites past what fits the dock stay where they are.
+     */
+    fun moveFavoriteVisually(item: HomeItem, delta: Int) {
+        if (!DockOrder.canReorder(dockSort.value)) return
+        val links = directory.value.links
+        val shown = favorites.value.take(favoriteCapacity())
+        val drawn = DockOrder.visual(shown, dockSort.value, leftHanded.value)
+        val from = drawn.indexOfFirst { it.key == item.key }
         val to = from + delta
-        if (from < 0 || to !in visible.indices) return
-        favoriteStore.change { Favorites.swap(Favorites.normalize(it, links), visible[from], visible[to]) }
+        if (from < 0 || to !in drawn.indices) return
+        setFavoriteOrder(Reorder.move(drawn, from, to))
     }
 
     /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
@@ -263,7 +300,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Time left, in ms, before a PIN can be tried again (0 when it can). */
     fun hiddenPinWaitMs(): Long = hiddenLock.pinWaitMs()
 
-    /** Settings > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
+    /** Hidden apps page > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
     fun unhideAllApps() {
         visibility.clearHidden()
         hiddenLock.setNone()
@@ -297,7 +334,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Empties the launch history. Favorites, tags and custom names are untouched. */
-    fun clearHistory() = historyStore.clear()
+    fun clearHistory() {
+        historyStore.clear()
+        // The launch counts behind Most used go with it.
+        launchCounts.clear()
+    }
 
     /** Re-queries apps, re-reads the icon pack and redraws all icons. */
     fun reloadAll() {
@@ -394,9 +435,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val concealed = AppVisibility.fullyHiddenPackages(dir.apps.map { it.componentName.packageName to it.key }, hidden)
         if (!AppVisibility.recordsHistory(canonical, hidden, visibility.historyExcluded.value, concealed)) return
         historyStore.record(key, links)
+        launchCounts.record(key, links)
     }
 
-    fun removeFromHistory(key: String) = historyStore.remove(key, directory.value.links)
+    fun removeFromHistory(key: String) {
+        historyStore.remove(key, directory.value.links)
+        launchCounts.remove(key, directory.value.links)
+    }
 
     fun isAppHidden(app: AppEntry): Boolean = app.key in visibility.hidden.value
 
@@ -427,6 +472,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             dir.apps.map { it.componentName.packageName to it.key },
             hidden,
         )
+        launchCounts.remove(app.linkKey, dir.links)
+        // Like history, the shortcuts of a fully hidden package lose their counts too.
+        if (fullyHidden) launchCounts.removeShortcutsOf(pkg)
         historyStore.edit(
             transform = {
                 if (hiding) AppVisibility.purgeOnHide(it, app.linkKey, pkg, fullyHidden, dir.links)
