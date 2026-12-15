@@ -61,13 +61,16 @@ object HomeModeMigration {
 }
 
 /**
- * What a new install's first Grid page holds, so it never opens empty: the dock's favorites first, then
- * the device's default apps (phone, messages, browser, camera), then other apps, up to [count] (one
- * row of the grid). Keys are kept once, in that order; slot 0 is the thumb corner.
+ * What a new install's first Grid page holds, so it never opens empty: the device's default apps (phone,
+ * messages, browser, camera) first, then the other apps A to Z, up to [count] (one row of the grid). The
+ * dock's favorites ([dock]) are left out: they are on screen in the dock already. Keys are kept once, in
+ * that order; slot 0 is the thumb corner. [apps] come in the order wanted (A to Z).
  */
 object HomeSeed {
-    fun pick(favorites: List<String>, defaults: List<String>, apps: List<String>, count: Int): List<String> =
-        (favorites + defaults + apps).filter { it.isNotBlank() }.distinct().take(count.coerceAtLeast(0))
+    fun pick(dock: List<String>, defaults: List<String>, apps: List<String>, count: Int): List<String> {
+        val inDock = dock.toHashSet()
+        return (defaults + apps).filter { it.isNotBlank() && it !in inDock }.distinct().take(count.coerceAtLeast(0))
+    }
 }
 
 /**
@@ -311,11 +314,14 @@ object HomeLayout {
      * of the grid on screen, slot 0 first, null for an empty one. A key that was on another page (carried
      * over, or dropped in from search) leaves that page, whose slot is left empty. Keys stored on [page]
      * but not on screen (hidden apps, items not loaded, slots past the grid) keep their slot when it is
-     * still free, otherwise they go to the first free slot past the grid.
+     * still free; otherwise they are displaced to the next truly free slot of the visible grid ([capacity]
+     * slots, [slots].size when null): on this page, then the next pages, then a new page, then earlier pages,
+     * so nothing ends up where it can't be seen. Only past the grid when every page is full.
      */
-    fun applySlots(pages: HomePages, slots: List<String?>, links: LinkState, page: Int = FIRST_PAGE): HomePages {
+    fun applySlots(pages: HomePages, slots: List<String?>, links: LinkState, page: Int = FIRST_PAGE, capacity: Int? = null): HomePages {
         val normalized = normalize(pages, links)
         val grown = normalized + List((page + 1 - normalized.size).coerceAtLeast(0)) { emptyList<String>() }
+        val cap = (capacity ?: slots.size).coerceAtLeast(1)
         val seen = HashSet<String>()
         val wanted = slots.map { key -> key?.let { canonicalKey(it, links) }?.takeIf(seen::add) }
         val moving = wanted.filterNotNull().toSet()
@@ -330,12 +336,96 @@ object HomeLayout {
                 else -> bumped += key
             }
         }
+        val out = cleared.toMutableList<List<String>>()
+        out[page] = result.toList()
         for (key in bumped) {
-            val free = (slots.size until result.size).firstOrNull { result[it] == EMPTY }
-            if (free != null) result[free] = key else result.add(key)
+            if (!spill(out, key, cap, page)) out[page] = out[page] + key
         }
-        return cleared.mapIndexed { i, keys -> if (i == page) trimSlots(result) else keys }
+        return out.map(::trimSlots)
     }
+
+    /** The first slot of the visible grid ([capacity] slots) of [page] with nothing in it (a hidden or unloaded item is something). */
+    private fun firstFreeSlot(page: List<String>, capacity: Int): Int? =
+        (0 until capacity).firstOrNull { it >= page.size || page[it] == EMPTY }
+
+    /**
+     * Puts [key] in the next truly free slot of the visible grid: on page [from], then the pages after it, then
+     * a new page (up to [MAX_PAGES]), then the pages before it. False when every page is full.
+     */
+    private fun spill(pages: MutableList<List<String>>, key: String, capacity: Int, from: Int): Boolean {
+        fun tryPage(p: Int): Boolean {
+            val slot = firstFreeSlot(pages[p], capacity) ?: return false
+            val list = pages[p].toMutableList()
+            while (list.size <= slot) list.add(EMPTY)
+            list[slot] = key
+            pages[p] = list
+            return true
+        }
+        for (p in from.coerceAtLeast(0) until pages.size) if (tryPage(p)) return true
+        if (pages.size < MAX_PAGES) {
+            pages.add(emptyList())
+            return tryPage(pages.lastIndex)
+        }
+        for (p in 0 until from.coerceAtMost(pages.size)) if (tryPage(p)) return true
+        return false
+    }
+
+    /**
+     * [pages] for a grid that went from [oldColumns] columns to [newColumns] columns with [newCapacity] slots.
+     * Slots count from the thumb corner (see [HomeGrid.cellOf]), so each item keeps its row and its column
+     * counted from the thumb's side when that cell still exists; only what no longer fits moves, to the next
+     * free slot of the page, or of the next page (a new one if need be). Nothing is hidden or dropped.
+     */
+    fun resize(pages: HomePages, oldColumns: Int, newColumns: Int, newCapacity: Int, links: LinkState): HomePages {
+        val oldCols = oldColumns.coerceAtLeast(1)
+        val newCols = newColumns.coerceAtLeast(1)
+        val cap = newCapacity.coerceAtLeast(1)
+        val current = normalize(pages, links)
+        val out = ArrayList<List<String>>()
+        val overflow = ArrayList<List<String>>()
+        for (page in current) {
+            val placed = ArrayList<String>()
+            val over = ArrayList<String>()
+            page.forEachIndexed { i, key ->
+                if (key == EMPTY) return@forEachIndexed
+                val column = i % oldCols
+                val slot = (i / oldCols) * newCols + column
+                if (column < newCols && slot < cap) {
+                    while (placed.size <= slot) placed.add(EMPTY)
+                    placed[slot] = key
+                } else {
+                    over += key
+                }
+            }
+            out += placed
+            overflow += over
+        }
+        overflow.forEachIndexed { p, keys ->
+            for (key in keys) if (!spill(out, key, cap, p)) out[p] = out[p] + key
+        }
+        return out.map(::trimSlots)
+    }
+
+    /** How many slots of each page's visible grid ([capacity] slots) hold something: hidden and unloaded items count, they are there. */
+    fun usedCounts(pages: HomePages, links: LinkState, capacity: Int): List<Int> =
+        normalize(pages, links).map { page -> page.take(capacity.coerceAtLeast(0)).count { it != EMPTY } }
+
+    /** Whether a source (contacts, shortcuts) is on, allowed to read, and has not delivered anything yet: its items will appear. */
+    fun sourceLoading(enabled: Boolean, permitted: Boolean, loaded: Boolean): Boolean = enabled && permitted && !loaded
+
+    /**
+     * Whether [key] took a slot before free placement, when the shown items of a page filled slots 0, 1, 2...
+     * [resolves]: it can be shown now. A contact or shortcut that can't be found yet only counts while
+     * its source is on and still loading ([contactsLoading], [shortcutsLoading]); with the source off (or
+     * its permission or access gone) it was never shown, so it took no slot.
+     */
+    fun tookSlotBeforeFreePlacement(
+        resolves: Boolean,
+        isContact: Boolean,
+        isShortcut: Boolean,
+        contactsLoading: Boolean,
+        shortcutsLoading: Boolean,
+    ): Boolean = resolves || (isContact && contactsLoading) || (isShortcut && shortcutsLoading)
 
     /**
      * [pages] with [key] (or what counts as it) moved to the first free slot of page [to] (or slot [at] there
@@ -417,7 +507,8 @@ object HomeLayout {
     /**
      * Where something added from a menu goes: [preferred] (the page on screen) when it has room, else the
      * first page with room, else a new page after the last (index [shownCounts].size), or null when every
-     * page is full and there are already [MAX_PAGES]. [shownCounts] is how many items each page shows.
+     * page is full and there are already [MAX_PAGES]. [shownCounts] is how many slots of each page's grid are taken
+     * (see [usedCounts]): a hidden app or an item not loaded takes its slot too, only empty slots are room.
      */
     fun pageWithRoom(shownCounts: List<Int>, capacity: Int, preferred: Int): Int? {
         if (preferred in shownCounts.indices && shownCounts[preferred] < capacity) return preferred

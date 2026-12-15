@@ -161,8 +161,9 @@ class HomeLayoutTest {
         // app:h is hidden, so the screen shows a, empty, b, c; c dragged onto a swaps them.
         val stored = one("app:a", "app:h", "app:b", "app:c")
         assertEquals(one("app:c", "app:h", "app:b", "app:a"), HomeLayout.applySlots(stored, listOf("app:c", null, "app:b", "app:a"), none))
-        // Dropped where the hidden app sits (it looks empty): the hidden app moves past the grid.
-        assertEquals(one("app:a", "app:c", "app:b", E, "app:h"), HomeLayout.applySlots(stored, listOf("app:a", "app:c", "app:b", null), none))
+        // Dropped where the hidden app sits (it looks empty): the hidden app moves to the next free slot on screen,
+        // here the one c left, not past the grid where it could not be seen.
+        assertEquals(one("app:a", "app:c", "app:b", "app:h"), HomeLayout.applySlots(stored, listOf("app:a", "app:c", "app:b", null), none))
     }
 
     @Test fun droppingANewItemTakesItsSlotOnly() {
