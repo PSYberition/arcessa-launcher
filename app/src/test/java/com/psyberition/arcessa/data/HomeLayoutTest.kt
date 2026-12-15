@@ -45,6 +45,23 @@ class HomeLayoutTest {
         }
     }
 
+    @Test fun placementMatchesTheSharedHandOrderRows() {
+        for (hand in listOf(false, true)) for (columns in 1..5) for (count in 1..13) {
+            val rows = HandOrder.rows((0 until count).toList(), columns, hand)
+            val rowCount = rows.size
+            for (i in 0 until count) {
+                val cell = HomeGrid.cellOf(i, columns, hand)
+                val drawnRow = rows[rowCount - 1 - cell.row]
+                // A full row lists every column; a partial top row only the filled ones, in column order.
+                val filled = (0 until columns).filter { col ->
+                    val idx = HomeGrid.indexOf(HomeGrid.Cell(cell.row, col), columns, hand)
+                    idx < count
+                }
+                assertEquals(i, drawnRow[filled.indexOf(cell.column)])
+            }
+        }
+    }
+
     @Test fun indexOfInvertsCellOf() {
         for (hand in listOf(false, true)) for (i in 0 until 30) {
             assertEquals(i, HomeGrid.indexOf(HomeGrid.cellOf(i, 5, hand), 5, hand))

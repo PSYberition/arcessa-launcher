@@ -27,8 +27,8 @@ enum class HomeMode(val id: String, val label: String, val summary: String) {
 
 /**
  * The geometry of the free-arranged home page: an ordered list of items laid on a snapping grid.
- * Slot 0 sits in the bottom corner on the thumb's side (bottom-right for right-handed, bottom-left
- * for left-handed); slots fill along the bottom row away from the thumb, then the row above. So
+ * The order follows [HandOrder]: slot 0 sits in the bottom corner on the thumb's side (bottom-right
+ * for right-handed, bottom-left for left-handed); slots fill the bottom row away from the thumb, then the row above. So
  * the first items are always the easiest to reach, and the grid grows upwards only as needed.
  */
 object HomeGrid {
@@ -51,18 +51,22 @@ object HomeGrid {
     /** A cell: [row] 0 is the bottom row; [column] 0 is the leftmost column. */
     data class Cell(val row: Int, val column: Int)
 
-    /** The cell of slot [index] on a grid [columns] wide. */
+    /**
+     * The cell of slot [index] on a grid [columns] wide, by the app's one handedness rule
+     * ([HandOrder]): bottom row first, starting in the thumb corner.
+     */
     fun cellOf(index: Int, columns: Int, leftHanded: Boolean): Cell {
         val cols = columns.coerceAtLeast(1)
-        val inRow = index % cols
-        return Cell(row = index / cols, column = if (leftHanded) inRow else cols - 1 - inRow)
+        // Within a row the column doesn't depend on how many items follow, so the grid is sized to this one.
+        val column = HandOrder.slotOf(index, index + 1, cols, leftHanded) % cols
+        return Cell(row = index / cols, column = column)
     }
 
     /** The slot shown in [cell], the inverse of [cellOf]. */
     fun indexOf(cell: Cell, columns: Int, leftHanded: Boolean): Int {
         val cols = columns.coerceAtLeast(1)
-        val inRow = if (leftHanded) cell.column else cols - 1 - cell.column
-        return cell.row * cols + inRow
+        // In a grid of exactly cell.row + 1 rows, the cell's row is the top one (drawing row 0).
+        return HandOrder.indexAt(cell.column, (cell.row + 1) * cols, cols, leftHanded)
     }
 
     enum class Direction { Left, Right, Up, Down }
