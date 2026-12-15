@@ -108,14 +108,15 @@ class GridSizeTest {
     }
 
     @Test fun iconsShrinkOnlyAtHighColumnCounts() {
-        for (c in 1..3) assertEquals(1f, GridSize.iconScale(c))
+        for (c in 1..2) assertEquals(1f, GridSize.iconScale(c))
         var last = 1f
-        for (c in 4..10) {
+        for (c in 3..10) {
             val scale = GridSize.iconScale(c)
             assertTrue(scale <= last && scale > 0.5f)
             last = scale
         }
-        assertFalse(GridSize.isTile(3))
+        assertFalse(GridSize.isTile(2))
+        assertTrue(GridSize.isTile(3))
         assertTrue(GridSize.isTile(4))
     }
 

@@ -36,7 +36,8 @@ import com.psyberition.arcessa.data.HandOrder
  * 1 2
  * ```
  * Item 1 sits in the bottom corner nearest the thumb, item 2 beside it, item 3 above item 1, and so
- * on upward. A partly filled top row keeps each card in its column, so a lone last card sits above
+ * on upward. With two columns a trailing odd item takes the whole top row; with three or more a
+ * partly filled top row keeps each card in its column, so a lone last card sits above
  * item 1, in the thumb's column.
  *
  * Implemented as a reversed [LazyColumn] of rows (first row anchored at the bottom, initial scroll
@@ -153,7 +154,7 @@ internal sealed interface GridRow<out T> {
         override fun key(itemKey: (T) -> Any): Any = itemKey(item)
     }
 
-    /** The only card of its row, full width (one column). */
+    /** The only card of its row, full width (one column, or a lone card in two-column mode). */
     data class Single<T>(val item: T) : GridRow<T> {
         override val type get() = "single"
         override fun key(itemKey: (T) -> Any): Any = itemKey(item)
@@ -223,8 +224,9 @@ internal fun <T : Any> tileCells(
  * column, 2 beside it), 3 and 4 the next, and so on; with three or more each row is a
  * [GridRow.Tiles]. A row left partly filled (the leftover last items, which are the top row of a
  * bottom-up list and the last row of a top-down one, or the cards just before a full-width item
- * ([fullSpan], e.g. a section header)) keeps each card in its column: a lone card stays in the
- * thumb's column instead of stretching across the row.
+ * ([fullSpan], e.g. a section header)) is drawn differently by grid size. With two columns a lone
+ * card takes the whole row (a [GridRow.Single]), as it always has. With three or more columns each
+ * card keeps its column: a lone card stays in the thumb's column instead of stretching across the row.
  *
  * With one column every card gets its own full-width row ([GridRow.Single]); full-width items stay as they are.
  */
@@ -238,7 +240,11 @@ internal fun <T : Any> gridRows(
     val pending = ArrayList<T>(cols)
     fun flush() {
         if (pending.isEmpty()) return
-        rows += if (cols == 2) GridRow.Pair(pending[0], pending.getOrNull(1)) else GridRow.Tiles(pending.toList())
+        rows += when {
+            cols == 2 && pending.size == 1 -> GridRow.Single(pending[0])
+            cols == 2 -> GridRow.Pair(pending[0], pending[1])
+            else -> GridRow.Tiles(pending.toList())
+        }
         pending.clear()
     }
     for (item in items) {
