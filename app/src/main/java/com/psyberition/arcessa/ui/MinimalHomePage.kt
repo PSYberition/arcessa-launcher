@@ -97,11 +97,14 @@ fun MinimalHomePage(
         ) {
             // A list that scrolls hands the pull past its end up through nested scrolling; a history
             // that all fits does not scroll, so its pull is read from the drag itself.
+            val dragPull = remember { MinimalHome.PullToHide() }
             val pull = remember {
                 object : NestedScrollConnection {
                     var pulledPx = 0f
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         if (available.y < 0f) pulledPx = 0f
+                        // The list is working on this drag: it is a scroll, and only what it leaves over is a pull.
+                        if (source == NestedScrollSource.UserInput && available.y != 0f) dragPull.listTookPart()
                         return Offset.Zero
                     }
 
@@ -127,17 +130,12 @@ fun MinimalHomePage(
                     .fillMaxSize()
                     .nestedScroll(pull)
                     .pointerInput(Unit) {
-                        var total = 0f
                         detectVerticalDragGestures(
-                            onDragStart = { total = 0f },
-                            onDragEnd = { total = 0f },
-                            onDragCancel = { total = 0f },
+                            onDragStart = { dragPull.start() },
+                            onDragEnd = { dragPull.start() },
+                            onDragCancel = { dragPull.start() },
                             onVerticalDrag = { _, dy ->
-                                total += dy
-                                if (MinimalHome.hidesOnPull(total / density.density)) {
-                                    total = 0f
-                                    currentHide()
-                                }
+                                if (dragPull.onDrag(dy / density.density)) currentHide()
                             },
                         )
                     }
