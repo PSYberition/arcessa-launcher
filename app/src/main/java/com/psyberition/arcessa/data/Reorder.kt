@@ -77,4 +77,22 @@ object Reorder {
      * cancelled or ended outside, so it goes back: a drop the user finished inside the list stays put.
      */
     fun settlesAfterDrop(cancel: Boolean, outside: Boolean): Boolean = cancel || outside
+
+    /**
+     * How a lifted slot ends up once it is put down. Decided from the release as it happened, before the
+     * drag state is cleared, so the release path can't read a flag that was already reset.
+     */
+    enum class Release { SNAP, SETTLE_BACK, REMOVE }
+
+    /**
+     * The release of a lifted slot: [REMOVE] when it was let go outside a list that removes on drop (not
+     * an external drag, not [cancel]); otherwise [SETTLE_BACK] when the drag was cancelled or ended
+     * outside, so the slot eases home; otherwise [SNAP], a drop the user finished inside the list, which
+     * lands where it was released.
+     */
+    fun release(cancel: Boolean, outside: Boolean, external: Boolean, removesOutside: Boolean): Release = when {
+        !external && !cancel && outside && removesOutside -> Release.REMOVE
+        settlesAfterDrop(cancel, outside) -> Release.SETTLE_BACK
+        else -> Release.SNAP
+    }
 }

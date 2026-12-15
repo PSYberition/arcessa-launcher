@@ -144,6 +144,18 @@ class ReorderState<K : Any> internal constructor(
     // The slot the user just put down inside the list: it takes its new place at once (see [Reorder.snapsIntoPlace]).
     private var droppedKey by mutableStateOf<K?>(null)
     private var droppedJob: Job? = null
+    /** What the last [drop] decided (see [Reorder.release]); for tests of the release path. */
+    internal var lastRelease: Reorder.Release? = null
+        private set
+    internal val settlingKeyForTest: K? get() = settleKey
+
+    /** Picks [key] up without a layout, so a unit test can drive [drop]. */
+    internal fun liftForTest(key: K, outside: Boolean) {
+        original = shownKeys
+        order = original
+        lifted = key
+        this.outside = outside
+    }
 
     // Where the slots are, read live from their layout coordinates and measured from the container's
     // top-left corner (the same space as the container's pointer positions), so a moving screen or an
@@ -428,7 +440,10 @@ class ReorderState<K : Any> internal constructor(
         external = false
         externalWindowPoint = null
         val dropOutside = onDropOutside
-        if (!wasExternal && !cancel && outside && dropOutside != null) {
+        // Decided before anything below resets [outside] (issue #47 review).
+        val release = Reorder.release(cancel, outside, wasExternal, dropOutside != null)
+        lastRelease = release
+        if (release == Reorder.Release.REMOVE && dropOutside != null) {
             // Let go outside a list that removes on drop: the slot leaves at once.
             lifted = null
             order = null
@@ -456,7 +471,7 @@ class ReorderState<K : Any> internal constructor(
         outside = false
         if (final != original) commit(final) else pending = null
         if (index >= 0) {
-            if (Reorder.settlesAfterDrop(cancel, outside)) {
+            if (release == Reorder.Release.SETTLE_BACK) {
                 settle(key, residual)
             } else {
                 // Put down by the user: no settle from the finger, and no ease from its old slot.

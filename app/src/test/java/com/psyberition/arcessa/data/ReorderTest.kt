@@ -86,4 +86,15 @@ class ReorderTest {
         assertTrue(Reorder.settlesAfterDrop(cancel = false, outside = true))
         assertTrue(Reorder.settlesAfterDrop(cancel = true, outside = true))
     }
+
+    @Test fun releaseOutsideSettlesBackAndAnInsideDropSnaps() {
+        assertEquals(Reorder.Release.SNAP, Reorder.release(cancel = false, outside = false, external = false, removesOutside = false))
+        assertEquals(Reorder.Release.SNAP, Reorder.release(cancel = false, outside = false, external = false, removesOutside = true))
+        // Released outside a list that doesn't remove on drop: the slot goes back, easing.
+        assertEquals(Reorder.Release.SETTLE_BACK, Reorder.release(cancel = false, outside = true, external = false, removesOutside = false))
+        assertEquals(Reorder.Release.SETTLE_BACK, Reorder.release(cancel = false, outside = true, external = true, removesOutside = true))
+        assertEquals(Reorder.Release.SETTLE_BACK, Reorder.release(cancel = true, outside = false, external = false, removesOutside = true))
+        // Released outside a list that removes on drop: the slot leaves.
+        assertEquals(Reorder.Release.REMOVE, Reorder.release(cancel = false, outside = true, external = false, removesOutside = true))
+    }
 }
