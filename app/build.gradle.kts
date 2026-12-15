@@ -156,6 +156,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.palette)
+    // Screen-lock prompt for hidden apps (Apache-2.0). Brings androidx.fragment, for FragmentActivity.
+    implementation(libs.androidx.biometric)
 
     testImplementation(libs.junit)
     // Real org.json for the updater's release-parsing tests (the Android stubs throw on the JVM).

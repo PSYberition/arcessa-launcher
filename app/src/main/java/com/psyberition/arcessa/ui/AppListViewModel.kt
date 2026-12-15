@@ -235,6 +235,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val addNewAppsToHistory: StateFlow<Boolean> = repository.addNewAppsToHistory
     fun setAddNewAppsToHistory(on: Boolean) = repository.setAddNewAppsToHistory(on)
 
+    val hiddenAppsLock: StateFlow<Boolean> = repository.hiddenAppsLock
+
+    /**
+     * Whether the hidden-apps list was unlocked this visit. Kept in the ViewModel so a rotation
+     * doesn't lock it; cleared when leaving the list or the app goes to the background. Never saved.
+     */
+    var hiddenAppsUnlocked: Boolean = false
+    fun setHiddenAppsLock(on: Boolean) = repository.setHiddenAppsLock(on)
+
     val excludeFavorites: StateFlow<Boolean> = repository.excludeFavorites
     fun setExcludeFavorites(on: Boolean) = repository.setExcludeFavorites(on)
 
