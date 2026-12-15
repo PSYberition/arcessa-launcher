@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- **Hidden apps** now open only from **Settings > Hidden apps**. The Hidden apps row in the app drawer is gone, and nothing in the drawer, search, history or dock shows that you have hidden apps.
+- New setting **Require screen lock for hidden apps** (off by default). When it is on, Arcessa asks for your fingerprint, face, PIN, pattern or password before showing the hidden apps, and before turning the setting off. The list locks again when you leave it or Arcessa goes to the background. It needs a screen lock set up on the device; without one the setting is shown as disabled.
+- **Excluded from history** no longer lists hidden apps.
+
 ## 1.3.2
 
 - New app icon: the summoning circle.

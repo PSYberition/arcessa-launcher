@@ -1,0 +1,3 @@
+- Hidden apps now open only from Settings > Hidden apps.
+- New setting: require your screen lock (fingerprint, face, PIN, pattern or password) to see hidden apps. The list locks again when you leave it.
+- Excluded from history no longer lists hidden apps.
