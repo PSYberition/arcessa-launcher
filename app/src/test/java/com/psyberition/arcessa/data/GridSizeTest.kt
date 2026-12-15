@@ -1,0 +1,138 @@
+package com.psyberition.arcessa.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GridSizeTest {
+    /** An in-memory [GridStore] that counts writes. */
+    private class MapStore(val values: MutableMap<String, Any> = mutableMapOf()) : GridStore {
+        var edits = 0
+        override fun contains(key: String) = key in values
+        override fun getInt(key: String) = values[key] as Int
+        override fun getBoolean(key: String, default: Boolean) = values[key] as? Boolean ?: default
+        override fun edit(block: GridStoreEditor.() -> Unit) {
+            edits++
+            object : GridStoreEditor {
+                override fun putInt(key: String, value: Int) { values[key] = value }
+                override fun putBoolean(key: String, value: Boolean) { values[key] = value }
+                override fun remove(key: String) { values.remove(key) }
+            }.block()
+        }
+    }
+
+    private val lists = listOf(GridSurface.History, GridSurface.Drawer, GridSurface.Results)
+
+    @Test fun singleColumnOnBecomesOneColumnOnEveryCardList() {
+        val settings = GridSettingsStore(MapStore()).load(singleColumnChoice = true)
+        for (surface in lists) assertEquals(1, settings[surface].columns)
+        assertNull(settings[GridSurface.Home].columns)
+        assertNull(settings[GridSurface.Dock].columns)
+    }
+
+    @Test fun singleColumnOffBecomesTwoColumns() {
+        val settings = GridSettingsStore(MapStore()).load(singleColumnChoice = false)
+        for (surface in lists) assertEquals(2, settings[surface].columns)
+    }
+
+    @Test fun neverSetStaysAutoSoTheScreenSizeDefaultStillApplies() {
+        val store = MapStore()
+        val settings = GridSettingsStore(store).load(singleColumnChoice = null)
+        for (surface in GridSurface.entries) assertNull(settings[surface].columns)
+        assertEquals(true, store.values[GridSize.PREF_MIGRATED])
+        // Auto resolves exactly like the old setting did when never set.
+        assertEquals(1, GridSize.listColumns(settings[GridSurface.History], autoSingleColumn = true, smallestWidthDp = 360))
+        assertEquals(2, GridSize.listColumns(settings[GridSurface.History], autoSingleColumn = false, smallestWidthDp = 412))
+    }
+
+    @Test fun migratedLayoutsMatchTheOldColumnsExactly() {
+        for (choice in listOf(true, false)) {
+            val settings = GridSettingsStore(MapStore()).load(choice)
+            for (surface in lists) {
+                // Whatever the screen's Auto default, the old explicit choice wins, as it used to.
+                for (auto in listOf(true, false)) {
+                    assertEquals(SingleColumn.resolve(choice, 412), GridSize.listColumns(settings[surface], auto, 412) == 1)
+                }
+            }
+        }
+    }
+
+    @Test fun migrationRunsOnlyOnce() {
+        val store = MapStore()
+        val grid = GridSettingsStore(store)
+        grid.load(singleColumnChoice = true)
+        grid.save(GridSurface.History, GridSpec(columns = 4, labels = false))
+        // A later launch, with the old key still saying single column, keeps the user's new choice.
+        val again = grid.load(singleColumnChoice = true)
+        assertEquals(GridSpec(4, false), again[GridSurface.History])
+        assertEquals(1, again[GridSurface.Drawer].columns)
+        assertEquals(2, store.edits)
+    }
+
+    @Test fun migrationKeepsAValueAlreadyThere() {
+        val store = MapStore(mutableMapOf(GridSize.columnsKey(GridSurface.Drawer) to 3))
+        val settings = GridSettingsStore(store).load(singleColumnChoice = false)
+        assertEquals(3, settings[GridSurface.Drawer].columns)
+        assertEquals(2, settings[GridSurface.History].columns)
+    }
+
+    @Test fun nameTagDefaults() {
+        val settings = GridSettingsStore(MapStore()).load(null)
+        assertTrue(settings[GridSurface.Home].labels)
+        assertFalse(settings[GridSurface.Dock].labels)
+        for (surface in lists) assertTrue(settings[surface].labels)
+        assertEquals("Auto on every screen", GridSize.summary(settings))
+        assertEquals("Set per screen", GridSize.summary(settings.with(GridSurface.Dock, GridSpec(null, true))))
+    }
+
+    @Test fun autoIsSavedAsNoValue() {
+        val store = MapStore()
+        val grid = GridSettingsStore(store)
+        grid.save(GridSurface.Home, GridSpec(5, true))
+        assertEquals(5, store.values[GridSize.columnsKey(GridSurface.Home)])
+        grid.save(GridSurface.Home, GridSpec(null, true))
+        assertFalse(store.contains(GridSize.columnsKey(GridSurface.Home)))
+    }
+
+    @Test fun columnsAreCappedPerFormFactor() {
+        assertEquals(6, GridSize.maxColumns(360))
+        assertEquals(6, GridSize.maxColumns(599))
+        assertEquals(8, GridSize.maxColumns(600))
+        assertEquals(10, GridSize.maxColumns(840))
+        assertEquals(6, GridSize.clamp(9, 411))
+        assertEquals(1, GridSize.clamp(0, 411))
+        assertNull(GridSize.clamp(null, 411))
+        assertEquals(6, GridSize.listColumns(GridSpec(8), autoSingleColumn = false, smallestWidthDp = 411))
+    }
+
+    @Test fun iconsShrinkOnlyAtHighColumnCounts() {
+        for (c in 1..3) assertEquals(1f, GridSize.iconScale(c))
+        var last = 1f
+        for (c in 4..10) {
+            val scale = GridSize.iconScale(c)
+            assertTrue(scale <= last && scale > 0.5f)
+            last = scale
+        }
+        assertFalse(GridSize.isTile(3))
+        assertTrue(GridSize.isTile(4))
+    }
+
+    @Test fun stepGoesFromAutoThroughOneToTheMaximum() {
+        assertEquals(1, GridSize.step(null, up = true, max = 6))
+        assertEquals(2, GridSize.step(1, up = true, max = 6))
+        assertEquals(6, GridSize.step(6, up = true, max = 6))
+        assertEquals(5, GridSize.step(6, up = false, max = 6))
+        assertNull(GridSize.step(1, up = false, max = 6))
+        assertNull(GridSize.step(null, up = false, max = 6))
+    }
+
+    @Test fun homeIconsShrinkOnlyWhenCellsGetTooNarrow() {
+        // Auto columns always leave room, so the icon keeps its size.
+        val auto = HomeGrid.columns(411f, HomeGrid.minCellWidth(48f))
+        assertEquals(48f, HomeGrid.iconSize(48f, 411f, auto))
+        assertTrue(HomeGrid.iconSize(48f, 360f, 6) < 48f)
+        assertTrue(HomeGrid.iconSize(48f, 360f, 6) >= 24f)
+    }
+}

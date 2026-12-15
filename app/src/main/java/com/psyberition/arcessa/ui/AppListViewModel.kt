@@ -1,4 +1,8 @@
 package com.psyberition.arcessa.ui
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import android.app.Application
@@ -357,8 +361,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val forcePortrait: StateFlow<Boolean> = repository.forcePortrait
     fun setForcePortrait(on: Boolean) = repository.setForcePortrait(on)
 
-    val singleColumn: StateFlow<Boolean> = repository.singleColumn
-    fun setSingleColumn(on: Boolean) = repository.setSingleColumn(on)
+    /** The card lists' Auto columns: true when the screen-size default is one column. */
+    val autoSingleColumn: StateFlow<Boolean> = repository.autoSingleColumn
+    val gridSettings: StateFlow<GridSettings> = repository.gridSettings
+    fun setGridSpec(surface: GridSurface, spec: GridSpec) = repository.setGridSpec(surface, spec)
+
+    /** The most columns any surface may have on this screen. */
+    fun maxGridColumns(): Int = GridSize.maxColumns(getApplication<Application>().resources.configuration.smallestScreenWidthDp)
     fun refreshSingleColumnDefault() = repository.refreshSingleColumnDefault()
     fun refreshLargeIconsDefault() = repository.refreshLargeIconsDefault()
 

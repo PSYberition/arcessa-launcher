@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,35 +102,41 @@ class AppRepository(
     }
 
     /**
-     * "Single column": shows every card list as one column instead of the two-column grid. Until the
-     * user flips it, the default follows the screen size and font size (on when smallest width / font scale
-     * is below 400). The key is
-     * only written by [setSingleColumn], so a missing key means never set.
+     * The screen-size default of the card lists' columns (Auto under Settings > Grid size): one
+     * column when smallest width / font scale is below 400, two otherwise (see [SingleColumn]).
      */
-    private var singleColumnChoice: Boolean? = SingleColumn.storedChoice(
-        prefs.contains(PREF_SINGLE_COLUMN),
-        prefs.getBoolean(PREF_SINGLE_COLUMN, false),
-    )
-    private val _singleColumn = MutableStateFlow(resolveSingleColumn())
-    val singleColumn: StateFlow<Boolean> = _singleColumn.asStateFlow()
+    private val _autoSingleColumn = MutableStateFlow(resolveAutoSingleColumn())
+    val autoSingleColumn: StateFlow<Boolean> = _autoSingleColumn.asStateFlow()
 
-    private fun resolveSingleColumn(): Boolean =
+    private fun resolveAutoSingleColumn(): Boolean =
         appContext.resources.configuration.let {
-            SingleColumn.resolve(singleColumnChoice, it.smallestScreenWidthDp, it.fontScale)
+            SingleColumn.resolve(null, it.smallestScreenWidthDp, it.fontScale)
         }
 
-    fun setSingleColumn(on: Boolean) {
-        singleColumnChoice = on
-        _singleColumn.value = on
-        prefs.edit().putBoolean(PREF_SINGLE_COLUMN, on).apply()
+    /**
+     * Re-applies the screen-size and font-size default after a configuration change (for example the
+     * system display or font size). Surfaces with a chosen number of columns are not affected.
+     */
+    fun refreshSingleColumnDefault() {
+        _autoSingleColumn.value = resolveAutoSingleColumn()
     }
 
     /**
-     * Re-applies the screen-size and font-size default after a configuration change (for example the system
-     * display or font size). Does nothing once the user has chosen.
+     * Grid size and name tags for each surface (Settings > Grid size). The first launch after the
+     * update turns the old "Single column" choice (only written when the user flipped it, so a
+     * missing key means never set) into the matching grid sizes, so no layout changes.
      */
-    fun refreshSingleColumnDefault() {
-        if (singleColumnChoice == null) _singleColumn.value = resolveSingleColumn()
+    private val gridStore = GridSettingsStore(PrefsGridStore(prefs))
+    private val _gridSettings = MutableStateFlow(
+        gridStore.load(
+            SingleColumn.storedChoice(prefs.contains(PREF_SINGLE_COLUMN), prefs.getBoolean(PREF_SINGLE_COLUMN, false)),
+        ),
+    )
+    val gridSettings: StateFlow<GridSettings> = _gridSettings.asStateFlow()
+
+    fun setGridSpec(surface: GridSurface, spec: GridSpec) {
+        _gridSettings.update { it.with(surface, spec) }
+        gridStore.save(surface, spec)
     }
 
     /**
@@ -711,6 +718,22 @@ class AppRepository(
     fun launch(entry: AppEntry) {
         runCatching {
             launcherApps.startMainActivity(entry.componentName, entry.user, null, null)
+        }
+    }
+
+    /** [GridStore] over the launcher's SharedPreferences. */
+    private class PrefsGridStore(private val prefs: android.content.SharedPreferences) : GridStore {
+        override fun contains(key: String) = prefs.contains(key)
+        override fun getInt(key: String) = prefs.getInt(key, 0)
+        override fun getBoolean(key: String, default: Boolean) = prefs.getBoolean(key, default)
+        override fun edit(block: GridStoreEditor.() -> Unit) {
+            val editor = prefs.edit()
+            object : GridStoreEditor {
+                override fun putInt(key: String, value: Int) { editor.putInt(key, value) }
+                override fun putBoolean(key: String, value: Boolean) { editor.putBoolean(key, value) }
+                override fun remove(key: String) { editor.remove(key) }
+            }.block()
+            editor.apply()
         }
     }
 

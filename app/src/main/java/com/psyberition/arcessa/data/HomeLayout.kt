@@ -45,6 +45,15 @@ object HomeGrid {
     /** The narrowest a cell may be for icons of [iconDp]: the icon plus room for a short label. */
     fun minCellWidth(iconDp: Float): Float = iconDp + 36f
 
+    /**
+     * The icon size on a grid [columns] wide across [widthDp]: [iconDp], or smaller when a chosen
+     * column count makes cells narrower than [minCellWidth] asks for (never below half of [iconDp]).
+     */
+    fun iconSize(iconDp: Float, widthDp: Float, columns: Int, sideMarginDp: Float = 12f): Float {
+        val cell = (widthDp - sideMarginDp * 2) / columns.coerceAtLeast(1)
+        return minOf(iconDp, (cell - (minCellWidth(iconDp) - iconDp)).coerceAtLeast(iconDp / 2f))
+    }
+
     /** How many whole rows of [cellDp] fit [heightDp]. */
     fun rows(heightDp: Float, cellDp: Float): Int =
         if (cellDp <= 0f || heightDp <= 0f) 0 else (heightDp / cellDp).toInt()
