@@ -1,6 +1,6 @@
 package com.psyberition.arcessa.data
 
-/** What the screen and the launcher say about the sizes a grid card can offer. */
+/** What the screen and the launcher say about the sizes a grid card can offer. Nothing here depends on a grid size the user chose. */
 data class GridEnv(
     /** The most columns a surface may have on this screen (see [GridSize.maxColumns]). */
     val maxColumns: Int = GridSize.PHONE_MAX_COLUMNS,
@@ -12,8 +12,8 @@ data class GridEnv(
     val dockRows: Int = DockRows.DEFAULT,
     val dockRowsAuto: Boolean = false,
     val dockRowsMax: Int = 1,
-    /** How many dock positions a row has right now, which is what Auto columns means for the dock. */
-    val dockPerRow: Int? = null,
+    /** How many favorites fit in one dock row on this screen: the dock's Auto columns and its default columns. */
+    val dockFitPerRow: Int? = null,
 )
 
 /**
@@ -48,7 +48,7 @@ object GridCards {
         val home = GridSize.firstRunHome(env.smallestWidthDp)
         val autoColumns = when {
             surface.isCardList -> if (env.autoSingleColumn) 1 else 2
-            surface == GridSurface.Dock -> env.dockPerRow
+            surface == GridSurface.Dock -> env.dockFitPerRow
             else -> null
         }
         return when (surface) {
@@ -63,13 +63,15 @@ object GridCards {
                 GridCardState(
                     surface, spec.columns?.coerceAtMost(maxColumns), if (env.dockRowsAuto) null else DockRows.clamp(env.dockRows, maxRows), spec.labels,
                     autoColumns = autoColumns, autoRows = maxRows,
-                    defaultColumns = autoColumns, defaultRows = DockRows.DEFAULT,
+                    // The out-of-box dock: Auto columns (what fits a row) and one row. Never the chosen size.
+                    defaultColumns = env.dockFitPerRow, defaultRows = DockRows.DEFAULT,
                     maxColumns = maxColumns, maxRows = maxRows, rowsChoosable = true,
                 )
             }
             else -> GridCardState(
                 surface, spec.columns?.coerceAtMost(maxColumns), null, spec.labels,
                 autoColumns = autoColumns, autoRows = null,
+                // The out-of-box list: Auto columns, which is one or two by screen size and font size.
                 defaultColumns = autoColumns, defaultRows = null,
                 maxColumns = maxColumns, maxRows = 1, rowsChoosable = false,
             )

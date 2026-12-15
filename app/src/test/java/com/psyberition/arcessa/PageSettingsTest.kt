@@ -27,7 +27,7 @@ import org.junit.Test
 /** The per-page grid size cards (#49), the Dock category (#45) and the dock-full jump (#52). */
 class PageSettingsTest {
     private val app = AppInfo("Arcessa Launcher", "1.5.0", 40, "com.psyberition.arcessa")
-    private val env = GridEnv(maxColumns = 6, smallestWidthDp = 360, autoSingleColumn = false, dockRows = 2, dockRowsMax = 3, dockPerRow = 5)
+    private val env = GridEnv(maxColumns = 6, smallestWidthDp = 360, autoSingleColumn = false, dockRows = 2, dockRowsMax = 3, dockFitPerRow = 5)
     private fun entries(settings: GridSettings = GridSettings(), env: GridEnv = this.env) =
         buildSettingEntries(isDefaultLauncher = true, iconPackLabel = "System icons", style = IconStyle(), app = app, gridSettings = settings, gridEnv = env)
 
@@ -116,6 +116,47 @@ class PageSettingsTest {
         assertEquals(3, DockRows.effective(chosen = 1, auto = true, max = 3))
         assertEquals(1, DockRows.effective(chosen = 3, auto = false, max = 1))
         assertEquals(1, DockRows.effective(chosen = 1, auto = true, max = 0))
+    }
+
+    @Test fun theDefaultSizeIsFixedAndDoesNotFollowAManualSetOrAnAutoToggle() {
+        for (surface in GridSurface.entries.filter { it.configurable }) {
+            val fresh = card(surface)
+            val manual = GridSettings().with(surface, GridSpec(columns = 2, labels = fresh.labels, rows = if (fresh.rowsChoosable) 2 else null))
+            val afterManual = card(surface, manual)
+            assertEquals("$surface default columns after a manual set", fresh.defaultColumns, afterManual.defaultColumns)
+            assertEquals("$surface default rows after a manual set", fresh.defaultRows, afterManual.defaultRows)
+            assertEquals("$surface default label after a manual set", GridPicker.defaultLabel(fresh), GridPicker.defaultLabel(afterManual))
+            // Auto toggled off on each axis, then back on.
+            val toggled = afterManual.spec(columns = GridPicker.toggleColumnsAuto(afterManual), rows = GridPicker.toggleRowsAuto(afterManual))
+            val afterToggle = card(surface, manual.with(surface, toggled))
+            assertEquals("$surface default columns after an Auto toggle", fresh.defaultColumns, afterToggle.defaultColumns)
+            assertEquals("$surface default rows after an Auto toggle", fresh.defaultRows, afterToggle.defaultRows)
+            val back = afterToggle.spec(columns = GridPicker.toggleColumnsAuto(afterToggle), rows = GridPicker.toggleRowsAuto(afterToggle))
+            val afterBack = card(surface, manual.with(surface, back))
+            assertEquals("$surface default columns after Auto is back on", fresh.defaultColumns, afterBack.defaultColumns)
+            assertEquals("$surface default rows after Auto is back on", fresh.defaultRows, afterBack.defaultRows)
+        }
+    }
+
+    @Test fun theDockDefaultIsWhatFitsARowAndOneRowWhateverIsChosen() {
+        // Auto showed 5 × 1, then a manual 2 columns showed 2 × 1. It stays 5 × 1.
+        val two = card(GridSurface.Dock, GridSettings().with(GridSurface.Dock, GridSpec(columns = 2)))
+        assertEquals("5 × 1", GridPicker.defaultLabel(card(GridSurface.Dock)))
+        assertEquals("5 × 1", GridPicker.defaultLabel(two))
+        assertEquals(5, two.autoColumns)
+        assertTrue(GridPicker.isDefault(two, 5, 1))
+        assertFalse(GridPicker.isDefault(two, 2, 1))
+        // Rows set by hand, or rows on Auto, don't move it either.
+        assertEquals("5 × 1", GridPicker.defaultLabel(GridCards.state(GridSurface.Dock, GridSettings(), env.copy(dockRows = 3, dockRowsAuto = true))))
+        assertEquals("5 × 1", GridPicker.defaultLabel(GridCards.state(GridSurface.Dock, GridSettings(), env.copy(dockRows = 2))))
+    }
+
+    @Test fun listAndHomeDefaultsAreTheOutOfBoxSizes() {
+        for (surface in listOf(GridSurface.History, GridSurface.Drawer, GridSurface.Results, GridSurface.HiddenApps)) {
+            assertEquals("$surface", "2", GridPicker.defaultLabel(card(surface)))
+            assertEquals("$surface", "1", GridPicker.defaultLabel(GridCards.state(surface, GridSettings().with(surface, GridSpec(columns = 4)), env.copy(autoSingleColumn = true))))
+        }
+        assertEquals("4 × 5", GridPicker.defaultLabel(card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(columns = 6, rows = 3)))))
     }
 
     // ---- Settings structure ----

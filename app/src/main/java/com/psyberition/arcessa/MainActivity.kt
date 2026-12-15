@@ -878,8 +878,10 @@ private fun SettingsScreen(
     // Settings is one column on every screen; it no longer follows the App drawer.
     val settingsColumns = ScreenSpecs.listColumns(GridSurface.Settings, gridSettings[GridSurface.Settings], autoSingleColumn, smallestWidth)
     val dockRowsAuto by viewModel.dockRowsAuto.collectAsState()
-    val dockPerRow by viewModel.dockPerRow.collectAsState()
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockPerRow) {
+    // What fits one dock row, the dock's Auto and default columns: from the screen and the icon size only, never the chosen dock size.
+    val configuration = LocalConfiguration.current
+    val dockFitPerRow = remember(configuration, style.large) { viewModel.favoriteRowCapacity() }
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -887,7 +889,7 @@ private fun SettingsScreen(
             dockRows = dockRows,
             dockRowsAuto = dockRowsAuto,
             dockRowsMax = dockRowsMax,
-            dockPerRow = dockPerRow,
+            dockFitPerRow = dockFitPerRow,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()
