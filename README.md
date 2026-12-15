@@ -159,7 +159,7 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 | Page | What it is | Round button |
 |---|---|---|
 | **History** (home) | Recently launched apps, contacts and shortcuts, newest at the bottom. Typing searches everything (apps, plus contacts and shortcuts when enabled). | Tap: app drawer. Hold: Settings |
-| **App drawer** | Every visible installed app, A to Z, starting at the bottom. Typing searches apps. A **Hidden apps** row appears above the search bar when you have hidden apps. | Back to History. Hold: Settings |
+| **App drawer** | Every visible installed app, A to Z, starting at the bottom. Typing searches apps. | Back to History. Hold: Settings |
 | **Settings** | All options, grouped in sections, with its own search. | Back to History |
 | **Credits & Info** | Version, package, open-source credits and a Support / Donate link. | Back to Settings |
 
@@ -182,9 +182,14 @@ Pressing Home returns to History and clears the search.
 - **Exclude from history** in an app's long-press menu keeps that app out of history until you choose **Include in history**. Manage these apps in Settings > History > **Excluded from history**.
 
 **Hidden apps**
-- Hidden apps are left out of the drawer, search (even an exact name), history and the favorites dock. They appear only in the **Hidden apps** list, opened from the bottom of the drawer or from Settings > General, where they can still be launched and unhidden.
+- Hidden apps are left out of the drawer, search (even an exact name), history and the favorites dock. They appear only in the **Hidden apps** list, opened from Settings > General, where they can still be launched and unhidden.
+- The lock icon in the corner of the Hidden apps list sets how it is protected: **None** (default), **Device** (your fingerprint, face, PIN, pattern or password) or **Custom PIN** (used only in Arcessa, stored as a salted hash and excluded from Android backup). The list locks again when you leave it or Arcessa goes to the background. Switching away from a lock, or changing the PIN, asks for the current lock first.
+- Forgot the Custom PIN? Your device lock can open the list. Without a device lock, **Factory reset** is the only way out, and it clears the hidden list. **Unhide all apps** in Settings asks for the lock too.
 - Hiding an app clears its history. Exclude from history is a separate setting that stays on after unhiding.
 - A hidden app stays hidden after the app updates or is reinstalled.
+
+**Device settings search** (off by default)
+- Finds Android settings pages (Wi-Fi, Bluetooth, Display, Battery, App info, Security, Developer options and more) from search and opens them directly. It uses a built-in list of system settings screens and only shows the ones your phone can open. No network and no extra permission.
 
 **Contacts and shortcuts** (both off by default)
 - A contact card offers call (direct call, or the dialer if phone permission is declined), message, email, postal addresses and Open in Contacts. If a person can be called or messaged in more than one app, a sheet lets you pick one with **Just once** or **Always**.
