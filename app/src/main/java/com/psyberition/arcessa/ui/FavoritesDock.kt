@@ -175,6 +175,12 @@ private fun MultiRowDock(
     val indexOfKey = remember(shownKeys) { shownKeys.withIndex().associate { it.value to it.index } }
     val drawnRows = DockRows.rows(shownKeys.mapNotNull(byKey::get), perRow, rows, leftHanded)
     val columns = perRow.coerceAtLeast(1)
+    // Colored cards: the whole dock is one group, so corners shared with a card above or below are small
+    // too (the shared grid's corner rule). A dock with more than fits scrolls its top row; that keeps row corners.
+    val fits = shownKeys.size <= columns * rows
+    val groups = remember(shownKeys.size, columns, leftHanded, fits) {
+        if (fits) slotGridCorners(List(shownKeys.size) { true }, columns, leftHanded) else null
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -202,6 +208,7 @@ private fun MultiRowDock(
                     iconEpoch = iconEpoch,
                     slots = columns,
                     labels = labels,
+                    cornersOf = groups?.let { g -> { local -> g.getOrElse(indexOfKey[row[local].key] ?: -1) { CardCorners.All } } },
                     reorder = DockReorder(
                         state = reorder,
                         keyOf = { row[it].key },
@@ -293,9 +300,12 @@ internal fun IconDockRow(
     startAtEnd: Boolean = false,
     slots: Int? = null,
     labels: Boolean = false,
+    /** Colored cards' corners per item, when the row is part of a bigger group (a dock of several rows); null = this row alone. */
+    cornersOf: ((Int) -> CardCorners)? = null,
     icon: @Composable (index: Int, corners: CardCorners) -> Unit,
 ) {
     val leftHanded = LocalHandedness.current == Handedness.Left
+    val cornersAt: (Int) -> CardCorners = cornersOf ?: { index -> rowCorners(index, count) }
     // What goes inside a slot: the icon, with its name under it when name tags are on. The slot
     // already tells the screen reader the name, so the drawn one is left out of its semantics.
     val cell: @Composable (Int, CardCorners) -> Unit = if (!labels) icon else { index, corners ->
@@ -357,12 +367,12 @@ internal fun IconDockRow(
             repeat(emptyBefore) { Spacer(Modifier.weight(1f)) }
             for (index in 0 until count) {
                 DockSlot(
-                    iconKey(index), label(index), rowCorners(index, count), height, actions, iconEpoch,
+                    iconKey(index), label(index), cornersAt(index), height, actions, iconEpoch,
                     onClick = { onClick(index) },
                     onLongClick = onLongClick?.let { l -> { l(index) } },
                     modifier = if (overflow) Modifier.width(cardWidth) else Modifier.weight(1f),
                     reorder = reorder?.let { SlotReorder(it, index) },
-                ) { cell(index, rowCorners(index, count)) }
+                ) { cell(index, cornersAt(index)) }
             }
             repeat(emptyAfter) { Spacer(Modifier.weight(1f)) }
         }
@@ -398,7 +408,7 @@ internal fun IconDockRow(
         ) {
             repeat(emptyBefore) { Spacer(Modifier.width(itemWidth)) }
             for (index in 0 until count) {
-                val corners = rowCorners(index, count)
+                val corners = cornersAt(index)
                 DockSlot(
                     iconKey(index), label(index), corners, height, actions, iconEpoch,
                     onClick = { onClick(index) },

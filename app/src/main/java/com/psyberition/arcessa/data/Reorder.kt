@@ -21,6 +21,24 @@ object Reorder {
         return list.toMutableList().also { it.add(to, it.removeAt(from)) }
     }
 
+    /** [list] with the items at [from] and [to] swapped; nothing else moves (a free grid). Bad indexes change nothing. */
+    fun <T> swap(list: List<T>, from: Int, to: Int): List<T> {
+        if (from !in list.indices || to !in list.indices || from == to) return list
+        return list.toMutableList().also { val a = it[from]; it[from] = it[to]; it[to] = a }
+    }
+
+    /**
+     * [slots] (a free grid, one key per slot) after dropping [key] on slot [target]: an item already in the
+     * grid swaps with what is there (an empty slot just moves); a new one (or one trailing past the grid)
+     * takes the slot, which must be empty for it. Nothing else moves.
+     */
+    fun <T> place(slots: List<T>, key: T, target: Int): List<T> {
+        if (target !in slots.indices) return slots
+        val from = slots.indexOf(key)
+        if (from >= 0) return swap(slots, from, target)
+        return slots.toMutableList().also { it[target] = key }
+    }
+
     /**
      * The slot a drag at ([x], [y]) is over: the one containing the point, otherwise the one whose
      * centre is nearest (the gaps between slots belong to their neighbours). Null when there are no slots.

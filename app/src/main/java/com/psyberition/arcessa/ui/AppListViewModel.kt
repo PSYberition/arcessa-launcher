@@ -3,6 +3,7 @@ import com.psyberition.arcessa.data.GridSettings
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.HomeSeed
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import android.app.Application
@@ -286,9 +287,14 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The stored home page keys, per page in slot order (hidden apps included). */
     val homeKeys: StateFlow<HomePages> = homeStore.entries
 
-    /** The free-arranged home pages' items, one list per page, slot 0 first, built off the main thread. Hidden apps are left out. */
-    val homePages: StateFlow<List<List<HomeItem>>> = combine(directory, homeStore.entries) { dir, stored ->
-        stored.indices.map { dir.home(stored, it) }
+    /**
+     * The Grid home pages, one list per page, slot by slot (slot 0 first, null = empty), built off the main
+     * thread. The first time apps are loaded after the update, today's packed pages are stored as the
+     * same-looking slots (see [HomeLayout.packedToSlots]).
+     */
+    val homePages: StateFlow<List<List<HomeItem?>>> = combine(directory, homeStore.entries) { dir, stored ->
+        val pages = if (!homeStore.cellsMigrated && dir.apps.isNotEmpty()) migrateHomeCells(dir, stored) else stored
+        pages.indices.map { dir.home(pages, it) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, listOf(emptyList()))
 
     // The home page on screen, as the pager last settled.
@@ -309,12 +315,105 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         homeStore.change { HomeLayout.trimEmptyTail(it, keep = page) }
     }
 
-    private fun homeShownCounts(): List<Int> = homePages.value.map { it.size }
+    /** How many slots of each page's grid on screen hold an item. */
+    private fun homeShownCounts(): List<Int> = homePages.value.map { page -> page.take(_homeCapacity.value).count { it != null } }
+
+    /**
+     * Today's packed pages as slots that look the same: what each page shows now fills slots 0, 1, 2...
+     * as before, and what it doesn't show (hidden apps, items that can't be found) follows. Contacts and
+     * shortcuts that aren't loaded yet count as shown, as they will be.
+     */
+    private fun migrateHomeCells(dir: Directory, stored: HomePages): HomePages {
+        val shown: (String) -> Boolean = { key ->
+            val visible = HomeLayout.slotKeys(listOf(listOf(key)), dir.links, dir.hiddenAppKeys, dir.concealedPackages).firstOrNull()
+            visible != null && (
+                dir.homeItem(visible) != null ||
+                    (ItemKeys.isContact(visible) && dir.contacts.isEmpty()) ||
+                    (ItemKeys.isShortcut(visible) && dir.shortcuts.isEmpty())
+                )
+        }
+        val migrated = HomeLayout.packedToSlots(HomeLayout.normalize(stored, dir.links), shown)
+        homeStore.migrateCells { migrated }
+        return migrated
+    }
+
+    /**
+     * A new install's first Grid page, once apps are loaded: one row from the dock's favorites, the
+     * device's default apps and then other apps (see [HomeSeed]), so Grid never opens empty.
+     */
+    private fun seedHomeIfNew(dir: Directory) {
+        if (dir.apps.isEmpty() || !repository.homeSeedPending()) return
+        if (homeStore.entries.value.any { page -> page.any { it != HomeLayout.EMPTY } }) {
+            repository.homeSeedDone()
+            return
+        }
+        val visible = dir.apps.filter { app ->
+            AppVisibility.dockKeys(listOf(app.linkKey), dir.hiddenAppKeys, dir.concealedPackages).isNotEmpty()
+        }
+        val byPackage = visible.groupBy { it.componentName.packageName }
+        val defaults = defaultAppPackages().mapNotNull { pkg -> byPackage[pkg]?.firstOrNull()?.linkKey }
+        val others = visible.sortedBy { it.label.lowercase() }.map { it.linkKey }
+        val columns = repository.gridSettings.value[GridSurface.Home].columns ?: GridSize.firstRunHome(0).columns ?: 4
+        val seed = HomeSeed.pick(favorites.value.map { it.historyKey }, defaults, others, columns)
+        if (seed.isNotEmpty()) homeStore.change { listOf(seed) }
+        repository.homeSeedDone()
+    }
+
+    /** The packages of the device's default phone, messages, browser and camera apps, in that order. */
+    private fun defaultAppPackages(): List<String> {
+        val pm = getApplication<Application>().packageManager
+        val intents = listOf(
+            android.content.Intent(android.content.Intent.ACTION_DIAL),
+            android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")),
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://")),
+            android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),
+        )
+        return intents.mapNotNull { intent ->
+            runCatching { pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
+                .getOrNull()?.takeUnless { it == "android" }
+        }.distinct()
+    }
 
     private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
 
-    /** How many slots the home grid has on screen right now (it measures itself). */
-    fun reportHomeCapacity(capacity: Int) { _homeCapacity.value = capacity }
+    private val _homeColumns = MutableStateFlow(1)
+
+    /** How many slots, and how many columns, the home grid has on screen right now (it measures itself). */
+    fun reportHomeCapacity(capacity: Int, columns: Int) {
+        _homeCapacity.value = capacity
+        _homeColumns.value = columns.coerceAtLeast(1)
+    }
+
+    /** Where [item] is on the home grid: its page and slot, or null when it isn't there. */
+    private fun homeSlotOf(item: HomeItem): HomeSlot? {
+        val links = directory.value.links
+        val pages = HomeLayout.normalize(homeStore.entries.value, links)
+        val page = HomeLayout.pageOf(pages, item.historyKey, links) ?: return null
+        val slot = pages[page].indexOf(HomeLayout.canonicalKey(item.historyKey, links))
+        return if (slot < 0) null else HomeSlot(page, slot)
+    }
+
+    /**
+     * The long-press menu's Move actions for [item] on the Grid home: the directions with a slot next to it
+     * on screen, by the same screen-neighbour lookup as the screen reader's ([HomeGrid.neighbor]).
+     */
+    fun homeMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
+        val at = homeSlotOf(item) ?: return emptyList()
+        val capacity = _homeCapacity.value
+        if (capacity == Int.MAX_VALUE || at.index >= capacity) return emptyList()
+        return DockRows.moveDirections.filter { (direction, _) ->
+            HomeGrid.neighbor(at.index, direction, _homeColumns.value, capacity, leftHanded.value) != null
+        }
+    }
+
+    /** Moves [item] into the slot next to it on screen in [direction], swapping with what is there; nothing else moves. */
+    fun moveHomeItemOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
+        val at = homeSlotOf(item) ?: return
+        val capacity = _homeCapacity.value
+        if (capacity == Int.MAX_VALUE) return
+        val target = HomeGrid.neighbor(at.index, direction, _homeColumns.value, capacity, leftHanded.value) ?: return
+        homeStore.change { HomeLayout.swapSlots(HomeLayout.normalize(it, directory.value.links), at.page, at.index, target) }
+    }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
     data class HomeRemoval(
@@ -394,12 +493,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Page [page]'s new order: [shownKeys] are the keys on screen there, slot 0 first (a drag, a drop
-     * from search or from another page, or the screen reader's Move actions). Stored keys not on screen
-     * keep their places; a key that was on another page moves here.
+     * Page [page]'s slots after a drag, a drop from search or from another page, or a Move action:
+     * [slots] is every slot on screen there, slot 0 first, null when empty (see [HomeLayout.applySlots]).
      */
-    fun setHomeOrder(page: Int, shownKeys: List<String>) =
-        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links, page) }
+    fun setHomeOrder(page: Int, slots: List<String?>) =
+        homeStore.change { HomeLayout.applySlots(it, slots, directory.value.links, page) }
 
     /**
      * Moves [key] to the end of page [to] (the screen reader's Move to next/previous page, and the menu).
@@ -439,7 +537,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             keys = removed
             next
         }
-        if (keys.isNotEmpty()) {
+        if (keys.any { it != HomeLayout.EMPTY }) {
             _homeRemoval.value = HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys)
         }
         requestHomePage((page - 1).coerceAtLeast(0))
@@ -663,6 +761,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         viewModelScope.launch(Dispatchers.Default) { directory.collect(::pruneHome) }
+        viewModelScope.launch(Dispatchers.Default) { directory.collect(::seedHomeIfNew) }
         // "Add new apps to history": put each newly installed app at the front of the history, through
         // the same rules as a launch, so hidden and excluded apps stay out.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {

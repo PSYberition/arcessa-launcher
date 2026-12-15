@@ -340,7 +340,9 @@ fun HistoryScreen(
                         selectedKey = selectedKey,
                         modifier = frost,
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
+                        fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
+                        coloredCards = coloredCards,
                     )
                 }
                 val resultList: @Composable () -> Unit = {

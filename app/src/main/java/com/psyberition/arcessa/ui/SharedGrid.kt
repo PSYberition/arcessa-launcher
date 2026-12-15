@@ -22,6 +22,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.data.GridPlacement
 import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.HomeGrid
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import com.psyberition.arcessa.data.ScreenSpec
 
 /**
@@ -279,3 +291,61 @@ internal fun <T : Any> gridRows(
  */
 internal fun <T : Any> visualRowsTopToBottom(rows: List<GridRow<T>>, bottomUp: Boolean): List<GridRow<T>> =
     if (bottomUp) rows.asReversed() else rows
+
+/**
+ * Free placement on the shared grid: lays its children out as the slots of a fixed grid [columns] wide,
+ * child i in the cell of slot i ([HomeGrid.cellOf], which goes through [HandOrder]: the bottom row
+ * first, from the thumb corner). Rows count up from the bottom; every child is measured at the cell's
+ * size, [sideMargin] in from each side. Empty slots are children too (see [EmptySlot]).
+ */
+@Composable
+internal fun SharedSlotGrid(
+    columns: Int,
+    cellHeight: Dp,
+    sideMargin: Dp,
+    leftHanded: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val side = sideMargin.roundToPx()
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val cellW = ((width - side * 2) / columns.coerceAtLeast(1)).coerceAtLeast(0)
+        val cellH = cellHeight.roundToPx()
+        val placeables = measurables.map { it.measure(Constraints.fixed(cellW, cellH)) }
+        layout(width, height) {
+            placeables.forEachIndexed { i, p ->
+                val cell = HomeGrid.cellOf(i, columns, leftHanded)
+                p.place(side + cell.column * cellW, height - (cell.row + 1) * cellH)
+            }
+        }
+    }
+}
+
+/**
+ * An empty slot of a free grid: nothing at rest; while something is dragged ([showing]) a faint outline,
+ * and a bright one with a light fill where it will land ([target]). It reports its place, so a drag can
+ * aim at it.
+ */
+@Composable
+internal fun <K : Any> EmptySlot(state: ReorderState<K>, index: Int, showing: Boolean, target: Boolean) {
+    val level by animateFloatAsState(
+        when {
+            target -> 1f
+            showing -> 0.35f
+            else -> 0f
+        },
+        label = "emptySlot",
+    )
+    val shape = RoundedCornerShape(CardInnerCornerRadius * 2)
+    Box(
+        Modifier
+            .onPlaced { state.reportSlot(index, it) }
+            .fillMaxSize()
+            .padding(6.dp)
+            .graphicsLayer { alpha = level }
+            .then(if (target) Modifier.background(Color.White.copy(alpha = 0.16f), shape) else Modifier)
+            .border(1.5.dp, Color.White.copy(alpha = 0.7f), shape),
+    )
+}
