@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -155,8 +156,8 @@ class MainActivity : FragmentActivity() {
     /** Bumped whenever the launcher comes back to the foreground or Home is pressed again. */
     private val homeResetCount = mutableIntStateOf(0)
 
-    /** Bumped when the launcher stops for anything but a system screen: home is reset then, out of sight (#39). */
-    private val stopResetCount = mutableIntStateOf(0)
+    /** Run in onStop for anything but a system screen: home is reset right then, out of sight (#39). */
+    private val stopResets = MinimalHome.StopResets()
 
     /** Bumped on every resume, so screens can refresh state such as "is the default launcher". */
     private val resumeTick = mutableIntStateOf(0)
@@ -208,7 +209,7 @@ class MainActivity : FragmentActivity() {
         // An app was launched or the launcher left the foreground: collapse the history, drop the search
         // focus, keyboard and query now, so coming back shows Home as it is, with nothing animating away.
         if (MinimalHome.resetsOnStop(isChangingConfigurations, skipNextHomeReset || viewModel.isLeavingForSystemScreen())) {
-            stopResetCount.intValue++
+            stopResets.run()
         }
     }
 
@@ -531,13 +532,14 @@ class MainActivity : FragmentActivity() {
                         query = ""
                     }
                 }
-                val stopCount = stopResetCount.intValue
-                LaunchedEffect(stopCount) {
-                    if (stopCount > 0) {
+                // Reset in onStop itself (not from an effect), so the first frame back is already reset.
+                DisposableEffect(Unit) {
+                    stopResets.register(this) {
                         query = MinimalHome.onStop.query
                         focusManager.clearFocus(force = true)
                         keyboard?.hide()
                     }
+                    onDispose { stopResets.unregister(this) }
                 }
                 LaunchedEffect(resetCount) {
                     if (resetCount > 0) {
@@ -561,7 +563,7 @@ class MainActivity : FragmentActivity() {
                         query = query,
                         onQueryChange = { query = it },
                         resetTick = resetCount,
-                        stopTick = stopCount,
+                        stopResets = stopResets,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         coloredCards = iconStyle.coloredCards,

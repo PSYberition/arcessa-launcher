@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,8 +76,8 @@ fun HistoryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     resetTick: Int,
-    /** Bumped when the launcher stops (an app was launched, or it left the foreground): reset Home out of sight. */
-    stopTick: Int = 0,
+    /** Resets Home in onStop (an app was launched, or the launcher left the foreground), out of sight. */
+    stopResets: MinimalHome.StopResets? = null,
     iconEpoch: Int,
     iconLarge: Boolean,
     coloredCards: Boolean,
@@ -153,18 +154,19 @@ fun HistoryScreen(
         // Back on screen, already reset: later hides animate again.
         animateHistoryHide = true
     }
-    // The launcher stopped: collapse the history and drop the focus at once, so coming back shows Home
-    // already reset instead of the history animating away (#39). History mode's list starts at the bottom.
-    LaunchedEffect(stopTick) {
-        if (stopTick > 0) {
+    // The launcher stopped: onStop collapses the history and drops the focus right then (registered below), so
+    // coming back shows Home already reset instead of the history animating away (#39). History mode's list starts at the bottom.
+    DisposableEffect(stopResets) {
+        stopResets?.register(this) {
             val reset = MinimalHome.onStop
             animateHistoryHide = reset.animateHide
             historyRevealed = reset.revealed
             searchFocused = reset.searchFocused
             focusManager.clearFocus(force = true)
             keyboard?.hide()
-            gridState.scrollToItem(0)
+            gridState.requestScrollToItem(0)
         }
+        onDispose { stopResets?.unregister(this) }
     }
 
     // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).

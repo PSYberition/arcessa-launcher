@@ -85,4 +85,22 @@ class MinimalHomeTest {
         assertFalse(MinimalHome.resetsOnStop(changingConfigurations = true, toSystemScreen = false))
         assertFalse(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = true))
     }
+
+    @Test fun stopResetsRunRightInOnStopUntilUnregistered() {
+        val resets = MinimalHome.StopResets()
+        val ran = ArrayList<String>()
+        val a = Any()
+        val b = Any()
+        resets.register(a) { ran += "query" }
+        resets.register(b) { ran += "history" }
+        // Nothing happens until the launcher stops; then every screen's reset has run by the time run() returns.
+        assertTrue(ran.isEmpty())
+        resets.run()
+        assertEquals(listOf("query", "history"), ran)
+        // A screen that left the composition is not reset any more, and registering again replaces its reset.
+        resets.unregister(a)
+        resets.register(b) { ran += "history2" }
+        resets.run()
+        assertEquals(listOf("query", "history", "history2"), ran)
+    }
 }

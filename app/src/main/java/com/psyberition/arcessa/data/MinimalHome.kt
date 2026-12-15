@@ -37,6 +37,23 @@ object MinimalHome {
     /** The state set when the launcher stops (see [resetsOnStop]); the hide is not animated. */
     val onStop = Reset()
 
+    /**
+     * The resets to run the moment the launcher stops, in [MainActivity.onStop] itself, so that the state
+     * they change is already reset in the first frame after coming back (a reset run from a Compose effect
+     * would only be applied once the screen is on again). Each screen registers its own under an [owner].
+     */
+    class StopResets {
+        private val actions = LinkedHashMap<Any, () -> Unit>()
+
+        /** Runs [action] on every [run] until [unregister]; one per [owner] (registering again replaces it). */
+        fun register(owner: Any, action: () -> Unit) { actions[owner] = action }
+
+        fun unregister(owner: Any) { actions.remove(owner) }
+
+        /** Runs every registered reset, in the order they were registered. */
+        fun run() { actions.values.toList().forEach { it() } }
+    }
+
     /** A vertical drag of [totalDragDp] (up is negative, as on screen) reveals the history. */
     fun revealsOnSwipe(totalDragDp: Float): Boolean = totalDragDp <= -SWIPE_UP_DP
 
