@@ -6,6 +6,7 @@ import org.junit.Test
 
 class HomePagesTest {
     private val none = LinkState()
+    private val E = HomeLayout.EMPTY
 
     // ---- Storage and migration ----
 
@@ -23,21 +24,30 @@ class HomePagesTest {
         assertEquals(trailing, HomeLayout.decode(HomeLayout.encode(trailing)))
     }
 
+    @Test fun emptySlotsRoundTripAndOldTextHasNone() {
+        val pages = listOf(listOf("app:a", E, "app:b"), listOf(E, E, "app:c"))
+        assertEquals("app:a\n#empty\napp:b\n#page\n#empty\n#empty\napp:c", HomeLayout.encode(pages))
+        assertEquals(pages, HomeLayout.decode(HomeLayout.encode(pages)))
+        // Empty slots at the end of a page are implied.
+        assertEquals("app:a", HomeLayout.encode(listOf(listOf("app:a", E, E))))
+    }
+
     @Test fun aKeyIsKeptOnceAcrossPages() {
         assertEquals(listOf(listOf("app:a"), listOf("app:b")), HomeLayout.decode("app:a\n#page\napp:a\napp:b"))
     }
 
     // ---- Moving between pages ----
 
-    @Test fun movingToAPageAppendsAndLeavesTheOldOne() {
+    @Test fun movingToAPageTakesAFreeSlotAndLeavesTheOldOneEmpty() {
         val pages = listOf(listOf("app:a", "app:b"), listOf("app:c"))
-        assertEquals(listOf(listOf("app:b"), listOf("app:c", "app:a")), HomeLayout.moveToPage(pages, "app:a", none, to = 1))
-        assertEquals(listOf(listOf("app:b"), listOf("app:a", "app:c")), HomeLayout.moveToPage(pages, "app:a", none, to = 1, at = 0))
+        assertEquals(listOf(listOf(E, "app:b"), listOf("app:c", "app:a")), HomeLayout.moveToPage(pages, "app:a", none, to = 1))
+        assertEquals(listOf(listOf(E, "app:b"), listOf("app:c", E, "app:a")), HomeLayout.moveToPage(pages, "app:a", none, to = 1, at = 2))
+        assertEquals(listOf(listOf(E, "app:b"), listOf("app:a", "app:c")), HomeLayout.moveToPage(listOf(listOf("app:a", "app:b"), listOf(E, "app:c")), "app:a", none, to = 1))
     }
 
     @Test fun movingPastTheLastPageMakesANewOne() {
         val pages = listOf(listOf("app:a", "app:b"))
-        assertEquals(listOf(listOf("app:b"), listOf("app:a")), HomeLayout.moveToPage(pages, "app:a", none, to = 1))
+        assertEquals(listOf(listOf(E, "app:b"), listOf("app:a")), HomeLayout.moveToPage(pages, "app:a", none, to = 1))
     }
 
     @Test fun movingWhatIsNotOnHomeOrToItsOwnPageChangesNothing() {
@@ -51,14 +61,14 @@ class HomePagesTest {
         // A drag carried over from page 0 lands between c and d on page 1.
         val pages = listOf(listOf("app:a", "app:b"), listOf("app:c", "app:d"))
         assertEquals(
-            listOf(listOf("app:b"), listOf("app:c", "app:a", "app:d")),
-            HomeLayout.applyShownOrder(pages, listOf("app:c", "app:a", "app:d"), none, page = 1),
+            listOf(listOf(E, "app:b"), listOf("app:c", "app:a", "app:d")),
+            HomeLayout.applySlots(pages, listOf("app:c", "app:a", "app:d"), none, page = 1),
         )
     }
 
     @Test fun droppingOnANewPageCreatesIt() {
         val pages = listOf(listOf("app:a", "app:b"))
-        assertEquals(listOf(listOf("app:b"), listOf("app:a")), HomeLayout.applyShownOrder(pages, listOf("app:a"), none, page = 1))
+        assertEquals(listOf(listOf(E, "app:b"), listOf("app:a")), HomeLayout.applySlots(pages, listOf("app:a"), none, page = 1))
     }
 
     // ---- Managing pages ----
@@ -90,7 +100,7 @@ class HomePagesTest {
         assertEquals(pages, HomeLayout.insertPage(left, 1, keys, none))
         // Something put back on Home meanwhile stays where it is now.
         val moved = HomeLayout.add(left, "app:b", none, page = 0)
-        assertEquals(listOf(listOf("app:a", "app:b"), listOf("app:c"), listOf("app:d")), HomeLayout.insertPage(moved, 1, keys, none))
+        assertEquals(listOf(listOf("app:a", "app:b"), listOf(E, "app:c"), listOf("app:d")), HomeLayout.insertPage(moved, 1, keys, none))
         // The only page was emptied: undo fills it again rather than adding a page.
         val (only, onlyKeys) = HomeLayout.removePage(listOf(listOf("app:a")), 0)
         assertEquals(listOf(listOf("app:a")), HomeLayout.insertPage(only, 0, onlyKeys, none))

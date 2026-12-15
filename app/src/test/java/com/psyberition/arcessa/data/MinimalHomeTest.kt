@@ -7,15 +7,15 @@ import org.junit.Test
 
 class MinimalHomeTest {
     @Test fun minimalIsAThirdModeAndOffStaysTheDefault() {
-        assertEquals(listOf(HomeMode.Off, HomeMode.FreeArrange, HomeMode.Minimal), HomeMode.entries)
-        assertEquals(HomeMode.Off, HomeMode.DEFAULT)
+        assertEquals(listOf(HomeMode.Minimal, HomeMode.History, HomeMode.Grid), HomeMode.entries)
+        assertEquals(HomeMode.History, HomeMode.DEFAULT)
         assertEquals(HomeMode.Minimal, HomeMode.fromId("minimal"))
         assertEquals(HomeMode.Minimal, HomeMode.fromId(HomeMode.Minimal.id))
-        assertEquals(listOf("off", "free_arrange", "minimal"), HomeMode.entries.map { it.id })
+        assertEquals(listOf("minimal", "off", "free_arrange"), HomeMode.entries.map { it.id })
     }
 
     @Test fun modeNamesInSettingsAreOffFreeArrangeMinimal() {
-        assertEquals(listOf("Off", "Free arrange", "Minimal"), HomeMode.entries.map { it.label })
+        assertEquals(listOf("Minimal", "History", "Grid"), HomeMode.entries.map { it.label })
         assertTrue(HomeMode.Minimal.summary.contains("dock"))
     }
 
@@ -72,5 +72,35 @@ class MinimalHomeTest {
         assertEquals("Show history", MinimalHome.SHOW_ACTION)
         assertEquals("Hide history", MinimalHome.HIDE_ACTION)
         assertTrue(MinimalHome.HOME_DESCRIPTION.contains("History is hidden"))
+    }
+
+    @Test fun leavingTheLauncherResetsHomeOutOfSight() {
+        // #39: launching an app (the launcher stops) collapses the history at once, with no animation.
+        assertTrue(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = false))
+        val reset = MinimalHome.onStop
+        assertFalse(MinimalHome.historyShown(reset.revealed, reset.searchFocused))
+        assertFalse(reset.animateHide)
+        assertEquals("", reset.query)
+        // A rotation, or a trip to App info or the uninstall prompt, keeps things as they are.
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = true, toSystemScreen = false))
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = true))
+    }
+
+    @Test fun stopResetsRunRightInOnStopUntilUnregistered() {
+        val resets = MinimalHome.StopResets()
+        val ran = ArrayList<String>()
+        val a = Any()
+        val b = Any()
+        resets.register(a) { ran += "query" }
+        resets.register(b) { ran += "history" }
+        // Nothing happens until the launcher stops; then every screen's reset has run by the time run() returns.
+        assertTrue(ran.isEmpty())
+        resets.run()
+        assertEquals(listOf("query", "history"), ran)
+        // A screen that left the composition is not reset any more, and registering again replaces its reset.
+        resets.unregister(a)
+        resets.register(b) { ran += "history2" }
+        resets.run()
+        assertEquals(listOf("query", "history", "history2"), ran)
     }
 }

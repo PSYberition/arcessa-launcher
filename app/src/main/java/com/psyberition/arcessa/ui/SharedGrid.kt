@@ -1,4 +1,26 @@
 package com.psyberition.arcessa.ui
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import com.psyberition.arcessa.data.SlotMetrics
+import com.psyberition.arcessa.data.SlotPlacement
+import com.psyberition.arcessa.data.DockScroll
+import kotlin.math.roundToInt
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +42,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.psyberition.arcessa.data.GridPlacement
 import com.psyberition.arcessa.data.HandOrder
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import com.psyberition.arcessa.data.ScreenSpec
 
 /**
- * The launcher's shared list layout, used for history, search results, the apps and the settings: a
- * scrolling two-column grid that fills from the bottom row up, starting in the thumb's corner (the
+ * The launcher's shared grid. Every screen renders through it, by its [ScreenSpec] (see
+ * [com.psyberition.arcessa.data.ScreenSpecs]):
+ * - [GridPlacement.Packed] screens (history and the History home, search results, the app drawer,
+ *   hidden apps and settings) use [SharedGrid] below;
+ * - [GridPlacement.Free] screens (the Grid home) use [SharedSlotGrid], a fixed columns x rows grid of
+ *   slots where every item keeps its slot and slots may be empty.
+ * Both place items only through [HandOrder] (bottom row first, from the thumb corner).
+ *
+ * Packed placement: a scrolling grid that fills from the bottom row up, starting in the thumb's corner (the
  * rule lives in [HandOrder]). Right-handed, in order the layout is:
  * ```
  * 4 3
@@ -60,7 +102,7 @@ import com.psyberition.arcessa.data.HandOrder
  * It should fill the width it is given and set its own fixed height.
  */
 @Composable
-fun <T : Any> BottomUpGrid(
+fun <T : Any> SharedGrid(
     items: List<T>,
     key: (T) -> Any,
     modifier: Modifier = Modifier,
@@ -217,7 +259,7 @@ internal fun <T : Any> tileCells(
 }
 
 /**
- * The one row-chunking helper for the card grids, shared by every list that uses [BottomUpGrid]
+ * The one row-chunking helper for the card grids, shared by every list that uses [SharedGrid]
  * (history, search results, the app drawer and settings), and usable for a top-down list too.
  *
  * Items fill rows of [columns] in order: with two, items 1 and 2 share a row (1 in the thumb's
@@ -270,3 +312,214 @@ internal fun <T : Any> gridRows(
  */
 internal fun <T : Any> visualRowsTopToBottom(rows: List<GridRow<T>>, bottomUp: Boolean): List<GridRow<T>> =
     if (bottomUp) rows.asReversed() else rows
+
+/** How the cells of one row of a slot grid are sized across the width (see [SlotMetrics]). */
+internal sealed interface SlotSizing {
+    /** Equal cells, [sideMargin] in from the edges and [gap] apart: the Grid home's tiles and the colored dock cards. */
+    data class Equal(val sideMargin: Dp, val gap: Dp = 0.dp) : SlotSizing
+
+    /** Cells [itemWidth] wide spread edge to edge: the icon-only dock. */
+    data class Spread(val itemWidth: Dp, val sideMargin: Dp) : SlotSizing
+
+    /** Cells [cellWidth] wide with [gap] between: a row wider than the screen, which scrolls. */
+    data class Fixed(val cellWidth: Dp, val gap: Dp, val sideMargin: Dp) : SlotSizing
+}
+
+private fun Density.spanOf(sizing: SlotSizing, column: Int, columns: Int, width: Int, leftHanded: Boolean): SlotMetrics.Span = when (sizing) {
+    is SlotSizing.Equal -> SlotMetrics.equal(column, columns, width.toFloat(), sizing.sideMargin.toPx(), sizing.gap.toPx())
+    is SlotSizing.Spread -> SlotMetrics.spread(column, columns, width.toFloat(), sizing.sideMargin.toPx(), sizing.itemWidth.toPx(), leftHanded)
+    is SlotSizing.Fixed -> SlotMetrics.fixed(column, sizing.cellWidth.toPx(), sizing.gap.toPx(), sizing.sideMargin.toPx())
+}
+
+/**
+ * The slot layout of the shared grid, for every screen that draws a fixed grid of slots: the Grid home,
+ * the dock (every row of it) and the search apps bar. Logical item i, drawn by [slot], goes where
+ * [SlotPlacement.place] puts it, which goes through [HandOrder]: the bottom row first, from the thumb
+ * corner. Cells are [cellHeight] tall, sized across the width by [sizing] and [rowGap] apart; a
+ * [wrapHeight] grid is only as tall as its rows, otherwise it fills its height and sits at the bottom.
+ *
+ * With [scrollOverflow], more items than [columns] x [maxRows] make the top row one row that takes all
+ * the rest and scrolls sideways (sized by it), opening at the thumb's end; the rows below stay full.
+ * Children are keyed by [slotKey] so a reorder moves the same slot instead of reusing positions.
+ */
+@Composable
+internal fun SharedSlotGrid(
+    count: Int,
+    columns: Int,
+    maxRows: Int,
+    leftHanded: Boolean,
+    cellHeight: Dp,
+    sizing: SlotSizing,
+    modifier: Modifier = Modifier,
+    rowGap: Dp = 0.dp,
+    wrapHeight: Boolean = false,
+    scrollOverflow: SlotSizing.Fixed? = null,
+    slotKey: (Int) -> Any = { it },
+    slot: @Composable (index: Int) -> Unit,
+) {
+    val cols = columns.coerceAtLeast(1)
+    val max = maxRows.coerceAtLeast(1)
+    val scrolls = scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
+    val below = if (scrolls) cols * (max - 1) else count
+    val used = if (wrapHeight) SlotPlacement.usedRows(count, cols, max) else 0
+    Layout(
+        content = {
+            for (i in 0 until below) key(slotKey(i)) { slot(i) }
+            if (scrolls && scrollOverflow != null) {
+                ScrollingSlotRow(leftHanded, cellHeight, scrollOverflow) {
+                    for (i in below until count) key(slotKey(i)) { slot(i) }
+                }
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val cellH = cellHeight.roundToPx()
+        val gap = rowGap.roundToPx()
+        val height = if (wrapHeight) used * cellH + (used - 1).coerceAtLeast(0) * gap else constraints.maxHeight
+        val rowOf = IntArray(measurables.size)
+        val placeables = measurables.mapIndexed { i, measurable ->
+            if (i < below) {
+                val pos = SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                rowOf[i] = pos.row
+                val span = spanOf(sizing, pos.column, cols, width, leftHanded)
+                val left = span.left.roundToInt()
+                val right = (span.left + span.width).roundToInt()
+                val placeable = measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH))
+                Triple(placeable, left, pos.row)
+            } else {
+                // The scrolling row takes the whole top row.
+                Triple(measurable.measure(Constraints.fixed(width, cellH)), 0, max - 1)
+            }
+        }
+        layout(width, height) {
+            for ((placeable, left, row) in placeables) {
+                placeable.place(left, height - (row + 1) * cellH - row * gap)
+            }
+        }
+    }
+}
+
+/**
+ * The scrolling top row of a [SharedSlotGrid]: its slots in one row of [sizing] cells, placed by the same
+ * [SlotPlacement] (a single row of every item, thumb corner first), inside a horizontal scroll that opens
+ * at the thumb's end, where the first item is, and follows that end while the content changes. Once the
+ * user has dragged it, it stays where they left it.
+ */
+@Composable
+private fun ScrollingSlotRow(leftHanded: Boolean, cellHeight: Dp, sizing: SlotSizing.Fixed, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val openAtEnd = !leftHanded
+    var userScrolled by remember(openAtEnd) { mutableStateOf(false) }
+    LaunchedEffect(scroll, openAtEnd) {
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) userScrolled = true }
+    }
+    LaunchedEffect(scroll.maxValue, openAtEnd, userScrolled) {
+        if (DockScroll.snapsToThumbEnd(true, openAtEnd, userScrolled)) scroll.scrollTo(scroll.maxValue)
+    }
+    Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
+        Layout(content = content) { measurables, _ ->
+            val n = measurables.size
+            val cellH = cellHeight.roundToPx()
+            val width = SlotMetrics.fixedWidth(n, sizing.cellWidth.toPx(), sizing.gap.toPx(), sizing.sideMargin.toPx()).roundToInt()
+            val placed = measurables.mapIndexed { i, measurable ->
+                val pos = SlotPlacement.place(i, n, n, 1, leftHanded, scrollOverflow = false)
+                val span = spanOf(sizing, pos.column, n, width, leftHanded)
+                val left = span.left.roundToInt()
+                val right = (span.left + span.width).roundToInt()
+                measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH)) to left
+            }
+            layout(width, cellH) { placed.forEach { (placeable, left) -> placeable.place(left, 0) } }
+        }
+    }
+}
+
+/** What a slot needs to be dragged and moved by the reorder state: its key, its slot number and its Move actions. */
+internal class SlotReorder(
+    val state: ReorderState<String>,
+    val key: String,
+    val index: Int,
+    val moveActions: List<CustomAccessibilityAction>,
+)
+
+/**
+ * The one slot composable of the shared grid: a card of [shape] holding [content], drawn the same on
+ * every screen. With [reorder] it is a [ReorderSlot] (taps, long-presses and drags are handled by the
+ * grid's container); without, it is a plain button that calls [onClick] and [onLongClick]. [fill] is the
+ * card's colour (Colored cards) and [overlay] draws on top of it (an outline, a selection accent).
+ * [label] is what the screen reader hears, with the Move actions of [reorder].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun GridSlot(
+    shape: Shape,
+    label: String,
+    modifier: Modifier = Modifier,
+    fill: Color? = null,
+    overlay: Modifier = Modifier,
+    reorder: SlotReorder? = null,
+    onClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val look = modifier
+        .clip(shape)
+        .then(if (fill != null) Modifier.background(fill) else Modifier)
+        .then(overlay)
+    if (reorder != null) {
+        ReorderSlot(
+            state = reorder.state,
+            key = reorder.key,
+            index = reorder.index,
+            shape = shape,
+            label = label,
+            modifier = look,
+            moveActions = reorder.moveActions,
+            content = content,
+        )
+        return
+    }
+    val haptics = LocalHapticFeedback.current
+    Box(
+        modifier = look
+            .semantics { contentDescription = label }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick?.let { long ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        long()
+                    }
+                },
+            ),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+/**
+ * An empty slot of a free grid: nothing at rest; while something is dragged ([showing]) a faint outline,
+ * and a bright one with a light fill where it will land ([target]). It reports its place, so a drag can
+ * aim at it.
+ */
+@Composable
+internal fun <K : Any> EmptySlot(state: ReorderState<K>, index: Int, showing: Boolean, target: Boolean) {
+    val level by animateFloatAsState(
+        when {
+            target -> 1f
+            showing -> 0.35f
+            else -> 0f
+        },
+        label = "emptySlot",
+    )
+    val shape = RoundedCornerShape(CardInnerCornerRadius * 2)
+    Box(
+        Modifier
+            .onPlaced { state.reportSlot(index, it) }
+            .fillMaxSize()
+            .padding(6.dp)
+            .graphicsLayer { alpha = level }
+            .then(if (target) Modifier.background(Color.White.copy(alpha = 0.16f), shape) else Modifier)
+            .border(1.5.dp, Color.White.copy(alpha = 0.7f), shape),
+    )
+}

@@ -242,14 +242,35 @@ private fun ItemMenuDialog(
             val favoriteKeys by vm.favoriteKeys.collectAsState()
             val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
             val homeMode by vm.homeMode.collectAsState()
-            if (homeMode == com.psyberition.arcessa.data.HomeMode.FreeArrange || source == MenuSource.Home) {
+            if (homeMode == com.psyberition.arcessa.data.HomeMode.Grid || source == MenuSource.Home) {
                 val homeKeys by vm.homeKeys.collectAsState()
                 val onHome = androidx.compose.runtime.remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
                 if (onHome && source == MenuSource.Home) {
+                    // Move within the grid without dragging: into the slot next to it on screen, never around a row edge.
+                    val leftHandedHome by vm.leftHanded.collectAsState()
+                    val homeMoves = remember(item, homeKeys, links, leftHandedHome) { vm.homeMenuMoves(item) }
+                    for ((direction, label) in homeMoves) {
+                        ActionRow(
+                            iconRes = when (direction) {
+                                HomeGrid.Direction.Left -> R.drawable.ic_arrow_left
+                                HomeGrid.Direction.Right -> R.drawable.ic_arrow_right
+                                else -> null
+                            },
+                            text = label,
+                            leading = when (direction) {
+                                HomeGrid.Direction.Up -> ({ TurnedArrow(-90f) })
+                                HomeGrid.Direction.Down -> ({ TurnedArrow(90f) })
+                                else -> null
+                            },
+                        ) {
+                            vm.moveHomeItemOnScreen(item, direction)
+                            dismiss()
+                        }
+                    }
                     // Move between pages without dragging.
                     val key = item.historyKey
                     val page = remember(item, homeKeys, links) { com.psyberition.arcessa.data.HomeLayout.pageOf(homeKeys, key, links) }
-                    val shownOnPage = page?.let { homeKeys.getOrNull(it)?.size } ?: 0
+                    val shownOnPage = page?.let { p -> homeKeys.getOrNull(p)?.count { it != com.psyberition.arcessa.data.HomeLayout.EMPTY } } ?: 0
                     if (page != null && page > 0) {
                         ActionRow(R.drawable.ic_arrow_left, "Move to previous page") {
                             vm.moveHomeItemToPage(key, item.label, page - 1)

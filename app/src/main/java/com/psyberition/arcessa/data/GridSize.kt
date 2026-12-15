@@ -1,9 +1,9 @@
 package com.psyberition.arcessa.data
 
 /**
- * The screens whose layout has its own grid size (columns) and its own name tag (labels) toggle,
- * set under Settings > Grid size. Each home page and the dock are grids like the card lists, so
- * more home pages or dock rows only need another surface or another page of the same one.
+ * The screens that render through the shared grid, each with its own grid size (columns x rows) and
+ * its own name tag (labels) toggle, set under Settings > Grid size. What each screen is (placement,
+ * card style, which sizes can be chosen) is its [ScreenSpec] in [ScreenSpecs].
  */
 enum class GridSurface(val id: String, val label: String, val labelsByDefault: Boolean) {
     Home("home", "Home pages", true),
@@ -11,14 +11,25 @@ enum class GridSurface(val id: String, val label: String, val labelsByDefault: B
     History("history", "History", true),
     Drawer("drawer", "App drawer", true),
     Results("results", "Search results", true),
+    HiddenApps("hidden_apps", "Hidden apps", true),
+    Settings("settings", "Settings", true),
     ;
 
-    /** The card lists drawn by the shared bottom-up grid; the old "Single column" setting covered exactly these. */
-    val isCardList: Boolean get() = this == History || this == Drawer || this == Results
+    /** The packed card lists of the shared grid whose columns can be chosen; the old "Single column" setting covered these. */
+    val isCardList: Boolean get() = this == History || this == Drawer || this == Results || this == HiddenApps
+
+    /** This screen's definition. */
+    val screen: ScreenSpec get() = ScreenSpecs.of(this)
+
+    /** Whether Settings > Grid size offers this screen (Settings is fixed at one column, with no option). */
+    val configurable: Boolean get() = screen.fixedColumns == null
 }
 
-/** One surface's choice: [columns] (null = Auto, the screen-size default) and whether names show under or beside icons. */
-data class GridSpec(val columns: Int? = null, val labels: Boolean = true)
+/**
+ * One surface's choice: [columns] and [rows] (null = Auto, the screen-size default; rows Auto on a
+ * packed list is "what fits", and the list scrolls) and whether names show with the icons.
+ */
+data class GridSpec(val columns: Int? = null, val labels: Boolean = true, val rows: Int? = null)
 
 /** Every surface's [GridSpec]; a surface never changed has Auto columns and its default name tags. */
 data class GridSettings(val specs: Map<GridSurface, GridSpec> = emptyMap()) {
@@ -36,6 +47,9 @@ object GridSize {
     const val PHONE_MAX_COLUMNS = 6
     const val TABLET_MAX_COLUMNS = 8
     const val LARGE_TABLET_MAX_COLUMNS = 10
+
+    /** The most rows the Grid home's size picker offers; on screen the grid takes no more than fit. */
+    const val MAX_HOME_ROWS = 8
 
     /** From this many columns a card is a tile: the icon with its name under it, instead of beside it. */
     const val TILE_MIN_COLUMNS = 3
@@ -78,7 +92,29 @@ object GridSize {
 
     /** The Grid size row's summary: whether every screen is still on its defaults. */
     fun summary(settings: GridSettings): String =
-        if (GridSurface.entries.all { settings[it] == GridSpec(null, it.labelsByDefault) }) "Auto on every screen" else "Set per screen"
+        if (GridSurface.entries.filter { it.configurable }.all { settings[it] == GridSpec(null, it.labelsByDefault) }) "Auto on every screen" else "Set per screen"
+
+    /** The value shown for a columns x rows choice: "4 × 5", "4 × Auto", or "Auto". */
+    fun sizeLabel(columns: Int?, rows: Int?): String = when {
+        columns == null && rows == null -> "Auto"
+        else -> "${columns?.toString() ?: "Auto"} × ${rows?.toString() ?: "Auto"}"
+    }
+
+    /**
+     * The Grid home's size on a new install, for the screen (smallest width [smallestWidthDp]): 4 x 5 on a
+     * phone, the size most launchers start with; 6 x 5 on a small tablet or unfolded foldable; 8 x 6 on
+     * a large tablet. Rows never exceed what fits; the home grid caps them on screen.
+     */
+    fun firstRunHome(smallestWidthDp: Int): GridSpec = when {
+        smallestWidthDp >= LARGE_TABLET_MIN_WIDTH_DP -> GridSpec(columns = 8, labels = true, rows = 6)
+        smallestWidthDp >= TABLET_MIN_WIDTH_DP -> GridSpec(columns = 6, labels = true, rows = 5)
+        else -> GridSpec(columns = 4, labels = true, rows = 5)
+    }
+
+    /** Set once the hidden apps list has its own grid size, copied from the app drawer it followed until now. */
+    const val PREF_HIDDEN_MIGRATED = "grid_hidden_migrated"
+
+    fun rowsKey(surface: GridSurface): String = "grid_rows_" + surface.id
 
     /** The value shown for a choice: "Auto" or the number of columns. */
     fun columnsLabel(columns: Int?): String = columns?.toString() ?: "Auto"
@@ -126,6 +162,7 @@ class GridSettingsStore(private val store: GridStore) {
      * flag is set so it never runs again and later changes are never overwritten.
      */
     fun load(singleColumnChoice: Boolean?): GridSettings {
+        migrateHiddenApps()
         if (!store.getBoolean(GridSize.PREF_MIGRATED, false)) {
             val migrated = GridSize.migrate(singleColumnChoice)
             store.edit {
@@ -138,19 +175,47 @@ class GridSettingsStore(private val store: GridStore) {
         }
         return GridSettings(
             GridSurface.entries.associateWith { surface ->
-                GridSpec(
-                    columns = GridSize.columnsKey(surface).takeIf(store::contains)?.let(store::getInt)?.takeIf { it >= 1 },
-                    labels = store.getBoolean(GridSize.labelsKey(surface), surface.labelsByDefault),
-                )
+                val fixed = surface.screen.fixedColumns
+                if (fixed != null) {
+                    GridSpec(columns = fixed, labels = surface.labelsByDefault)
+                } else {
+                    GridSpec(
+                        columns = GridSize.columnsKey(surface).takeIf(store::contains)?.let(store::getInt)?.takeIf { it >= 1 },
+                        labels = store.getBoolean(GridSize.labelsKey(surface), surface.labelsByDefault),
+                        rows = GridSize.rowsKey(surface).takeIf(store::contains)?.let(store::getInt)?.takeIf { it >= 1 },
+                    )
+                }
             },
         )
     }
 
+    /**
+     * The hidden apps list drew with the app drawer's grid size and name tags. The first time it has its
+     * own, the drawer's saved choices are copied to it, so it looks the same; later changes are its own.
+     */
+    private fun migrateHiddenApps() {
+        if (store.getBoolean(GridSize.PREF_HIDDEN_MIGRATED, false)) return
+        val drawer = GridSurface.Drawer
+        val hidden = GridSurface.HiddenApps
+        store.edit {
+            if (store.contains(GridSize.columnsKey(drawer)) && !store.contains(GridSize.columnsKey(hidden))) {
+                putInt(GridSize.columnsKey(hidden), store.getInt(GridSize.columnsKey(drawer)))
+            }
+            if (store.contains(GridSize.labelsKey(drawer)) && !store.contains(GridSize.labelsKey(hidden))) {
+                putBoolean(GridSize.labelsKey(hidden), store.getBoolean(GridSize.labelsKey(drawer), drawer.labelsByDefault))
+            }
+            putBoolean(GridSize.PREF_HIDDEN_MIGRATED, true)
+        }
+    }
+
     /** Saves one surface's [spec]; Auto columns are stored as no value. */
     fun save(surface: GridSurface, spec: GridSpec) {
+        if (surface.screen.fixedColumns != null) return
         store.edit {
             val columns = spec.columns
             if (columns == null) remove(GridSize.columnsKey(surface)) else putInt(GridSize.columnsKey(surface), columns)
+            val rows = spec.rows
+            if (rows == null) remove(GridSize.rowsKey(surface)) else putInt(GridSize.rowsKey(surface), rows)
             putBoolean(GridSize.labelsKey(surface), spec.labels)
         }
     }

@@ -5,6 +5,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.unit.Dp
+import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.SlotPlacement
 
 /**
  * Which corners of a card are large. Cards that touch form one block, so only the block's outer
@@ -92,6 +95,61 @@ internal fun <T> tileCorners(rows: List<GridRow<T>>, index: Int): List<CardCorne
     return row.items.indices.map { i ->
         cardCorners(occupied(above, i), occupied(below, i), left = i < row.items.lastIndex, right = i > 0)
     }
+}
+
+/**
+ * The corners of the cell in drawing [row] (0 = top) and [column] (0 = left) of any grid, from which
+ * cells around it hold a card ([filled], false outside the grid and for empty slots). The one rule for
+ * every mode of the shared grid (packed lists, the fixed-slot Grid home and the dock): a corner is
+ * large (the M3 outer radius) where it faces out of its group and small where the card shares an edge
+ * with an occupied neighbour, left, right, above or below. Empty slots break a group. Because it
+ * works on the grid as drawn, it holds for either hand.
+ */
+fun cellCorners(row: Int, column: Int, filled: (row: Int, column: Int) -> Boolean): CardCorners = cardCorners(
+    above = filled(row - 1, column),
+    below = filled(row + 1, column),
+    left = filled(row, column - 1),
+    right = filled(row, column + 1),
+)
+
+/**
+ * The corners of each slot of a fixed slot grid [columns] wide (the Grid home, the dock), by logical
+ * slot (0 = the thumb corner of the bottom row, see [HandOrder]); [occupied] says which slots hold a
+ * card. Empty slots get [CardCorners.All] (they draw no card).
+ */
+fun slotGridCorners(occupied: List<Boolean>, columns: Int, leftHanded: Boolean): List<CardCorners> {
+    val cols = columns.coerceAtLeast(1)
+    val cells = HashSet<HomeGrid.Cell>()
+    occupied.forEachIndexed { i, on -> if (on) cells += HomeGrid.cellOf(i, cols, leftHanded) }
+    return occupied.mapIndexed { i, on ->
+        if (!on) return@mapIndexed CardCorners.All
+        val cell = HomeGrid.cellOf(i, cols, leftHanded)
+        // HomeGrid counts rows from the bottom; drawing rows count from the top, so above is row + 1.
+        cardCorners(
+            above = HomeGrid.Cell(cell.row + 1, cell.column) in cells,
+            below = HomeGrid.Cell(cell.row - 1, cell.column) in cells,
+            left = HomeGrid.Cell(cell.row, cell.column - 1) in cells,
+            right = HomeGrid.Cell(cell.row, cell.column + 1) in cells,
+        )
+    }
+}
+
+/**
+ * The corners of every card of a dock (or the search apps bar) of [count] cards in a grid [columns] wide and
+ * [maxRows] tall, by logical index. A dock that fits is one group across its rows (see [slotGridCorners]); one
+ * with more than fits scrolls its top row, and then each row is a group of its own.
+ */
+fun dockCorners(count: Int, columns: Int, maxRows: Int, leftHanded: Boolean): List<CardCorners> {
+    val cols = columns.coerceAtLeast(1)
+    val max = maxRows.coerceAtLeast(1)
+    if (!SlotPlacement.overflows(count, cols, max)) return slotGridCorners(List(count) { true }, cols, leftHanded)
+    val pos = List(count) { SlotPlacement.place(it, count, cols, max, leftHanded, scrollOverflow = true) }
+    val out = Array(count) { CardCorners.All }
+    for ((_, indices) in pos.indices.groupBy { pos[it].row }) {
+        val inRow = indices.sortedBy { pos[it].column }
+        inRow.forEachIndexed { k, i -> out[i] = rowCorners(k, inRow.size) }
+    }
+    return out.toList()
 }
 
 /** The rounded shape for these corners: [large] where flagged, [small] elsewhere. Left and right stay put in right-to-left layouts. */

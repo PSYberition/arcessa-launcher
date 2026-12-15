@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -74,6 +76,8 @@ fun HistoryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     resetTick: Int,
+    /** Resets Home in onStop (an app was launched, or the launcher left the foreground), out of sight. */
+    stopResets: MinimalHome.StopResets? = null,
     iconEpoch: Int,
     iconLarge: Boolean,
     coloredCards: Boolean,
@@ -99,9 +103,10 @@ fun HistoryScreen(
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     // Grid size and name tags (Settings > Grid size): the list shows history or search results, each with its own.
     val historySpec = grid[GridSurface.History]
-    val historyColumns = GridSize.listColumns(historySpec, autoSingleColumn, smallestWidth)
-    val listSpec = grid[if (searching) GridSurface.Results else GridSurface.History]
-    val listColumns = GridSize.listColumns(listSpec, autoSingleColumn, smallestWidth)
+    val historyColumns = ScreenSpecs.listColumns(GridSurface.History, historySpec, autoSingleColumn, smallestWidth)
+    val listSurface = if (searching) GridSurface.Results else GridSurface.History
+    val listSpec = grid[listSurface]
+    val listColumns = ScreenSpecs.listColumns(listSurface, listSpec, autoSingleColumn, smallestWidth)
     val homeSpec = grid[GridSurface.Home]
     val dockSpec = grid[GridSurface.Dock]
     val dockSlots = GridSize.clamp(dockSpec.columns, smallestWidth)
@@ -141,9 +146,27 @@ fun HistoryScreen(
     // Coming back to the launcher closes it again, in every mode.
     var historyRevealed by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    // Whether hiding the history animates: not when it is reset while the launcher is out of sight.
+    var animateHistoryHide by remember { mutableStateOf(true) }
     LaunchedEffect(resetTick) {
         historyRevealed = false
         focusManager.clearFocus(force = true)
+        // Back on screen, already reset: later hides animate again.
+        animateHistoryHide = true
+    }
+    // The launcher stopped: onStop collapses the history and drops the focus right then (registered below), so
+    // coming back shows Home already reset instead of the history animating away (#39). History mode's list starts at the bottom.
+    DisposableEffect(stopResets) {
+        stopResets?.register(this) {
+            val reset = MinimalHome.onStop
+            animateHistoryHide = reset.animateHide
+            historyRevealed = reset.revealed
+            searchFocused = reset.searchFocused
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            gridState.requestScrollToItem(0)
+        }
+        onDispose { stopResets?.unregister(this) }
     }
 
     // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).
@@ -163,7 +186,7 @@ fun HistoryScreen(
     // Home mode (Settings > Home mode). Free arrange: the home page replaces the history while
     // nothing is typed, and search results can be dragged onto it.
     val homeMode by viewModel.homeMode.collectAsState()
-    val freeArrange = homeMode == HomeMode.FreeArrange
+    val freeArrange = homeMode == HomeMode.Grid
     val homePages by viewModel.homePages.collectAsState()
     val homePageRequest by viewModel.homePageRequest.collectAsState()
     // Kept here, so the home page on screen stays put while the history or results cover it.
@@ -338,7 +361,9 @@ fun HistoryScreen(
                         selectedKey = selectedKey,
                         modifier = frost,
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
+                        fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
+                        coloredCards = coloredCards,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
@@ -378,7 +403,11 @@ fun HistoryScreen(
                         minimal = { historyContent ->
                             MinimalHomePage(
                                 shown = MinimalHome.historyShown(historyRevealed, searchFocused),
-                                onShow = { historyRevealed = true },
+                                onShow = {
+                                    animateHistoryHide = true
+                                    historyRevealed = true
+                                },
+                                animate = animateHistoryHide,
                                 onHide = {
                                     historyRevealed = false
                                     focusManager.clearFocus(force = true)
@@ -443,7 +472,7 @@ fun AppDrawerScreen(
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
     val drawerSpec = grid[GridSurface.Drawer]
-    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
+    val drawerColumns = ScreenSpecs.listColumns(GridSurface.Drawer, drawerSpec, autoSingleColumn, smallestWidth)
 
     val back = {
         focusManager.clearFocus(force = true)
@@ -575,8 +604,8 @@ fun HiddenAppsScreen(
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    val drawerSpec = grid[GridSurface.Drawer]
-    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
+    val drawerSpec = grid[GridSurface.HiddenApps]
+    val drawerColumns = ScreenSpecs.listColumns(GridSurface.HiddenApps, drawerSpec, autoSingleColumn, smallestWidth)
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
 
     val back = {
@@ -746,7 +775,7 @@ private fun rememberResultActions(
             // A settings page has no menu: it can't be favorited, linked or put in history.
             // A settings page has no menu of its own; with the free-arranged home page on it gets one for Add to Home.
             onLongClick = {
-                if ((it !is DeviceSettingItem && it !is CustomLinkItem) || source == MenuSource.Home || vm.homeMode.value == HomeMode.FreeArrange) {
+                if ((it !is DeviceSettingItem && it !is CustomLinkItem) || source == MenuSource.Home || vm.homeMode.value == HomeMode.Grid) {
                     currentSetOverlay(Overlay.Menu(it, source))
                 }
             },

@@ -77,6 +77,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val LIFT_SCALE = 1.08f
 private val LiftShadow = 14.dp
 
+/** The empty slots of a free grid: which keys are empty, and a fresh empty key (each one unique). */
+class FreeSlots<K>(val isEmpty: (K) -> Boolean, val newEmpty: () -> K)
+
 @Stable
 class ReorderState<K : Any> internal constructor(
     private val scope: CoroutineScope,
@@ -91,6 +94,18 @@ class ReorderState<K : Any> internal constructor(
 
     /** Let a lone slot be picked up too (a list where dragging can also remove, like the home page). */
     var allowSingle = false
+
+    /**
+     * Free placement (the Grid home): the keys are every slot of a fixed grid, and [FreeSlots.isEmpty] tells
+     * the empty ones. A drag moves nothing else while it lasts: it only marks [targetSlot], and the drop
+     * moves the item there, or swaps it with what is there. Null (the default) is a packed list that
+     * reflows around the dragged slot.
+     */
+    var free: FreeSlots<K>? = null
+
+    /** While dragging with [free] placement: the slot the item would land in, or null (outside, or no room). */
+    var targetSlot by mutableStateOf<Int?>(null)
+        private set
 
     /**
      * What a drag that ends outside the list does with the lifted key. Null (the default) cancels the
@@ -240,7 +255,8 @@ class ReorderState<K : Any> internal constructor(
         lifted = null
         order = null
         outside = false
-        pending = original.filter { it != key }
+        targetSlot = null
+        pending = without(key)
         pendingBase = upstream
         handOff = HandOff(move, end)
         return key
@@ -256,7 +272,8 @@ class ReorderState<K : Any> internal constructor(
         val from = list.indexOf(key)
         val to = from + delta
         if (from < 0 || to !in list.indices) return false
-        commit(Reorder.move(list, from, to))
+        // Free placement: into the slot, swapping with what is there; nothing else moves.
+        commit(if (free != null) Reorder.swap(list, from, to) else Reorder.move(list, from, to))
         return true
     }
 
@@ -286,7 +303,9 @@ class ReorderState<K : Any> internal constructor(
     /** The key of the slot under [point] (in container coordinates), if the point is really inside one. */
     internal fun keyAt(point: Offset): K? {
         val rects = slotList() ?: return null
-        return Reorder.slotHit(point.x, point.y, rects)?.let(shownKeys::getOrNull)
+        val key = Reorder.slotHit(point.x, point.y, rects)?.let(shownKeys::getOrNull) ?: return null
+        // An empty slot of a free grid is not an item: pressing it is pressing the page.
+        return key.takeUnless { free?.isEmpty?.invoke(it) == true }
     }
 
     internal fun press(key: K?) {
@@ -329,6 +348,19 @@ class ReorderState<K : Any> internal constructor(
             point.x, point.y, 0f, 0f, container.size.width.toFloat(), container.size.height.toFloat(), cancelMarginPx,
         )
         val previous = order
+        free?.let { slots ->
+            // Free placement: nothing moves while dragging; only the slot it would land in is marked.
+            val rects = slotList()?.take(original.size) ?: return
+            val over = if (away) null else Reorder.slotAt(point.x, point.y, rects)
+            val target = over?.let { freeTarget(slots, key, it) }
+            if (order == null) order = if (key in original) original else original + key
+            outside = away || (external && target == null)
+            if (target != targetSlot) {
+                targetSlot = target
+                if (target != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+            return
+        }
         // Away from the list the preview goes back to how it was, showing that a drop there cancels.
         val next = if (external) {
             externalPreview(key, point, away) ?: return
@@ -342,6 +374,23 @@ class ReorderState<K : Any> internal constructor(
         if (next != previous) {
             order = next
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+    }
+
+    /**
+     * Where a free drag over slot [over] lands: that slot when it is empty or holds an item already on
+     * this page (they swap); for an item new to the page, the empty slot nearest to it, or null when
+     * there is none.
+     */
+    private fun freeTarget(slots: FreeSlots<K>, key: K, over: Int): Int? {
+        val list = original
+        if (key in list || slots.isEmpty(list[over])) return over
+        val rects = slotList() ?: return null
+        val centre = rects[over]
+        return list.indices.filter { slots.isEmpty(list[it]) }.minByOrNull { i ->
+            val dx = rects[i].centerX - centre.centerX
+            val dy = rects[i].centerY - centre.centerY
+            dx * dx + dy * dy
         }
     }
 
@@ -377,13 +426,21 @@ class ReorderState<K : Any> internal constructor(
             lifted = null
             order = null
             outside = false
-            pending = original.filter { it != key }
+            targetSlot = null
+            pending = without(key)
             pendingBase = upstream
             dropOutside(key)
             haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
             return
         }
-        val final = if (cancel || outside) original else order ?: original
+        val target = targetSlot
+        targetSlot = null
+        val slots = free
+        val final = when {
+            cancel || outside -> original
+            slots != null -> if (target == null) original else Reorder.place(original, key, target)
+            else -> order ?: original
+        }
         val index = final.indexOf(key)
         // Where the slot is drawn now, relative to where it belongs: it eases home from there.
         val residual = liftOffset(key, index)
@@ -392,6 +449,12 @@ class ReorderState<K : Any> internal constructor(
         outside = false
         if (final != original) commit(final) else pending = null
         if (index >= 0) settle(key, residual)
+    }
+
+    /** The list as it was without [key]: a packed list closes the gap, a free grid leaves the slot empty. */
+    private fun without(key: K): List<K> {
+        val slots = free ?: return original.filter { it != key }
+        return original.map { if (it == key) slots.newEmpty() else it }
     }
 
     private fun commit(newOrder: List<K>) {

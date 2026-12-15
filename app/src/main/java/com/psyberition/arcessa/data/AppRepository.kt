@@ -73,6 +73,12 @@ class AppRepository(
 
     private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
 
+    /** Whether this is a new install's first launch: read before anything is written (see [HomeModeMigration]). */
+    private val newInstall: Boolean = run {
+        val info = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0) }.getOrNull()
+        info != null && HomeModeMigration.isNewInstall(prefs.all.isEmpty(), info.firstInstallTime, info.lastUpdateTime)
+    }
+
     /** Selected icon pack package, or null for system icons. */
     private val _iconPack = MutableStateFlow(prefs.getString(PREF_ICON_PACK, null))
     val iconPack: StateFlow<String?> = _iconPack.asStateFlow()
@@ -177,8 +183,38 @@ class AppRepository(
         prefs.edit().putBoolean(PREF_LEFT_HANDED, on).apply()
     }
 
-    /** "Home mode": what the area above the dock shows while nothing is typed. [HomeMode.DEFAULT] (Off) unless chosen. */
-    private val _homeMode = MutableStateFlow(HomeMode.fromId(prefs.getString(PREF_HOME_MODE, null)))
+    /**
+     * "Home mode": what the area above the dock shows while nothing is typed. The first launch after the
+     * update saves the mode each user has (History when never chosen), and a new install starts in Grid
+     * with a grid size for its screen and a seeded first page (see [HomeModeMigration]).
+     */
+    private val _homeMode = MutableStateFlow(migrateHomeMode())
+
+    private fun migrateHomeMode(): HomeMode {
+        val plan = HomeModeMigration.plan(
+            migrated = prefs.getBoolean(HomeModeMigration.PREF_MIGRATED, false),
+            savedId = prefs.getString(PREF_HOME_MODE, null),
+            newInstall = newInstall,
+        )
+        if (plan.firstRun) {
+            val spec = GridSize.firstRunHome(appContext.resources.configuration.smallestScreenWidthDp)
+            setGridSpec(GridSurface.Home, spec)
+        }
+        if (!prefs.getBoolean(HomeModeMigration.PREF_MIGRATED, false)) {
+            prefs.edit().apply {
+                plan.write?.let { putString(PREF_HOME_MODE, it.id) }
+                if (plan.firstRun) putBoolean(HomeModeMigration.PREF_SEED_PENDING, true)
+                putBoolean(HomeModeMigration.PREF_MIGRATED, true)
+            }.apply()
+        }
+        return HomeMode.fromId(prefs.getString(PREF_HOME_MODE, null))
+    }
+
+    /** Whether a new install's first Grid page still has to be seeded. */
+    fun homeSeedPending(): Boolean = prefs.getBoolean(HomeModeMigration.PREF_SEED_PENDING, false)
+
+    /** The first Grid page was seeded (or there was nothing to seed it with that time). */
+    fun homeSeedDone() = prefs.edit().remove(HomeModeMigration.PREF_SEED_PENDING).apply()
     val homeMode: StateFlow<HomeMode> = _homeMode.asStateFlow()
 
     fun setHomeMode(mode: HomeMode) {

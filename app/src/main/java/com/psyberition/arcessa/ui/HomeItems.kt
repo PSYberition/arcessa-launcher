@@ -176,19 +176,21 @@ class Directory(
         itemsFor(AppVisibility.dockKeys(Favorites.normalize(stored, links), hiddenAppKeys, concealedPackages))
 
     /**
-     * The free-arranged home page: [stored] keys in slot order. Hidden apps (and shortcuts of fully
-     * hidden packages) are left out but stay stored, so they come back in place when unhidden. What
-     * can't be found right now is skipped. Device settings stay openable while their search is off.
+     * One page of the Grid home, slot by slot (slot 0 is the thumb corner): null is an empty slot. Hidden
+     * apps (and shortcuts of fully hidden packages) show as empty but keep their slot, so they come back
+     * in place when unhidden; so does what can't be found right now. Device settings stay openable while
+     * their search is off.
      */
-    fun home(stored: HomePages, page: Int = HomeLayout.FIRST_PAGE): List<HomeItem> =
-        HomeLayout.shownKeys(stored, links, hiddenAppKeys, concealedPackages, page).mapNotNull { key ->
-            when {
-                ItemKeys.isDeviceSetting(key) ->
-                    (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
-                ItemKeys.isCustom(key) -> custom(key)?.let(::CustomLinkItem)
-                else -> itemsFor(listOf(key)).firstOrNull()
-            }
-        }
+    fun home(stored: HomePages, page: Int = HomeLayout.FIRST_PAGE): List<HomeItem?> =
+        HomeLayout.slotKeys(stored, links, hiddenAppKeys, concealedPackages, page).map { key -> key?.let(::homeItem) }
+
+    /** The item [key] on the home grid is now, or null when it can't be shown. */
+    fun homeItem(key: String): HomeItem? = when {
+        ItemKeys.isDeviceSetting(key) ->
+            (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
+        ItemKeys.isCustom(key) -> custom(key)?.let(::CustomLinkItem)
+        else -> itemsFor(listOf(key)).firstOrNull()
+    }
 
     private fun itemsFor(keys: List<String>): List<HomeItem> =
         keys.mapNotNull { key ->

@@ -1,6 +1,7 @@
 package com.psyberition.arcessa.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -50,6 +51,8 @@ fun MinimalHomePage(
     onShow: () -> Unit,
     onHide: () -> Unit,
     contentPadding: PaddingValues,
+    /** False when [shown] goes off out of sight (the launcher stopped): the history is gone at once, with no exit animation. */
+    animate: Boolean = true,
     history: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -93,7 +96,7 @@ fun MinimalHomePage(
         AnimatedVisibility(
             visible = shown,
             enter = fadeIn() + slideInVertically { it / 8 },
-            exit = fadeOut() + slideOutVertically { it / 8 },
+            exit = if (animate) fadeOut() + slideOutVertically { it / 8 } else ExitTransition.None,
         ) {
             // A list that scrolls hands the pull past its end up through nested scrolling; a history
             // that all fits does not scroll, so its pull is read from the drag itself.

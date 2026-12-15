@@ -105,7 +105,7 @@ class ResultActions(
 
 /**
  * The scrolling two-column list of results (apps, plus contacts and shortcuts while searching),
- * laid out bottom-up and right to left by [BottomUpGrid] (item 1, the A, is bottom-right).
+ * laid out bottom-up and right to left by [SharedGrid] (item 1, the A, is bottom-right).
  *
  * Each result is a transparent rounded card (no fill; press ripple is clipped to the rounded shape).
  * The corners are adaptive: cards form one block, so only the block's outer corners are large.
@@ -138,7 +138,7 @@ fun ResultList(
     val icon = gridIconSize(iconSize, columns)
     val tile = GridSize.isTile(columns)
     val height = gridCardHeight(icon, columns, labels)
-    BottomUpGrid(
+    SharedGrid(
         items = items,
         key = { it.key },
         modifier = modifier,

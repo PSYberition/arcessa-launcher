@@ -94,7 +94,7 @@ private val PageDotsHeight = CardSpacing * 2
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FreeArrangePages(
-    pages: List<List<HomeItem>>,
+    pages: List<List<HomeItem?>>,
     actions: ResultActions,
     homeActions: HomePageActions,
     pagesActions: HomePagesActions,
@@ -110,6 +110,8 @@ fun FreeArrangePages(
     modifier: Modifier = Modifier,
     fixedColumns: Int? = null,
     labels: Boolean = true,
+    fixedRows: Int? = null,
+    coloredCards: Boolean = false,
 ) {
     val pageCount = pages.size.coerceAtLeast(1)
     val scope = rememberCoroutineScope()
@@ -131,7 +133,7 @@ fun FreeArrangePages(
                 val target = page + side
                 val key = state.liftedKey
                 val external = state.isExternalDrag
-                val onPage = all.getOrNull(page).orEmpty()
+                val onPage = all.getOrNull(page).orEmpty().filterNotNull()
                 val item = onPage.firstOrNull { dragSource.key(it) == key }
                 val canGoOn = when {
                     key == null || target < 0 -> false
@@ -183,11 +185,13 @@ fun FreeArrangePages(
                 selectedKey = selectedKey,
                 fixedColumns = fixedColumns,
                 labels = labels,
+                fixedRows = fixedRows,
+                coloredCards = coloredCards,
                 page = page,
                 pageCount = pageCount,
                 isCurrent = isCurrent,
                 pages = control,
-                homeEmpty = pages.all { it.isEmpty() },
+                homeEmpty = pages.all { p -> p.all { it == null } },
             )
         }
         if (pageCount > 1) {

@@ -8,29 +8,36 @@ import org.junit.Test
 class DockRowsTest {
     private val items = listOf(1, 2, 3, 4)
 
+    /** [logical] as the dock draws it, top row first and each row left to right, from [SlotPlacement] alone. */
+    private fun <T> drawnRows(logical: List<T>, perRow: Int, maxRows: Int, leftHanded: Boolean): List<List<T>> {
+        val pos = logical.indices.map { SlotPlacement.place(it, logical.size, perRow, maxRows, leftHanded, scrollOverflow = true) }
+        return logical.indices.groupBy { pos[it].row }.toSortedMap(compareByDescending { it })
+            .values.map { row -> row.sortedBy { pos[it].column }.map { logical[it] } }
+    }
+
     @Test fun oneRowIsTheDefaultSoExistingDocksStayAsTheyAre() {
         assertEquals(1, DockRows.DEFAULT)
         // A single row is drawn exactly as the dock always was: HandOrder's single-row arrangement.
-        assertEquals(listOf(HandOrder.arrange(items, leftHanded = false)), DockRows.rows(items, 4, 1, leftHanded = false))
-        assertEquals(listOf(HandOrder.arrange(items, leftHanded = true)), DockRows.rows(items, 4, 1, leftHanded = true))
+        assertEquals(listOf(HandOrder.arrange(items, leftHanded = false)), drawnRows(items, 4, 1, leftHanded = false))
+        assertEquals(listOf(HandOrder.arrange(items, leftHanded = true)), drawnRows(items, 4, 1, leftHanded = true))
     }
 
     @Test fun rightHandedFillsTheBottomRowFirstFromTheThumbCorner() {
         // 2x2, right-handed: top row "4 3", bottom row "2 1".
-        assertEquals(listOf(listOf(4, 3), listOf(2, 1)), DockRows.rows(items, 2, 2, leftHanded = false))
+        assertEquals(listOf(listOf(4, 3), listOf(2, 1)), drawnRows(items, 2, 2, leftHanded = false))
     }
 
     @Test fun leftHandedIsTheMirror() {
         // 2x2, left-handed: top row "3 4", bottom row "1 2".
-        assertEquals(listOf(listOf(3, 4), listOf(1, 2)), DockRows.rows(items, 2, 2, leftHanded = true))
+        assertEquals(listOf(listOf(3, 4), listOf(1, 2)), drawnRows(items, 2, 2, leftHanded = true))
     }
 
     @Test fun aPartTopRowKeepsItsColumnsAndRowsOnlyAppearWhenNeeded() {
         // Three items on two-wide rows: the third starts the top row above the thumb-side item.
-        assertEquals(listOf(listOf(3), listOf(2, 1)), DockRows.rows(listOf(1, 2, 3), 2, 3, leftHanded = false))
-        assertEquals(listOf(listOf(3), listOf(1, 2)), DockRows.rows(listOf(1, 2, 3), 2, 3, leftHanded = true))
+        assertEquals(listOf(listOf(3), listOf(2, 1)), drawnRows(listOf(1, 2, 3), 2, 3, leftHanded = false))
+        assertEquals(listOf(listOf(3), listOf(1, 2)), drawnRows(listOf(1, 2, 3), 2, 3, leftHanded = true))
         // Few items take one row however many are allowed.
-        assertEquals(1, DockRows.rows(listOf(1, 2), 4, 3, leftHanded = false).size)
+        assertEquals(1, drawnRows(listOf(1, 2), 4, 3, leftHanded = false).size)
         assertEquals(1, DockRows.usedRows(2, 4, 3))
         assertEquals(2, DockRows.usedRows(5, 4, 3))
         assertEquals(0, DockRows.usedRows(0, 4, 3))
@@ -39,14 +46,14 @@ class DockRowsTest {
     @Test fun matchesTheSharedRuleForEveryFullGrid() {
         for (columns in 1..6) for (rows in 1..3) for (count in 0..columns * rows) for (left in listOf(false, true)) {
             val logical = (1..count).toList()
-            assertEquals(HandOrder.rows(logical, columns, left), DockRows.rows(logical, columns, rows, left))
+            assertEquals(HandOrder.rows(logical, columns, left), drawnRows(logical, columns, rows, left))
         }
     }
 
     @Test fun moreThanFitsGoesOnTheTopRow() {
         // 2 per row, 2 rows, 6 items: the bottom row holds 1-2, the top row the rest (it scrolls).
-        assertEquals(listOf(listOf(6, 5, 4, 3), listOf(2, 1)), DockRows.rows((1..6).toList(), 2, 2, leftHanded = false))
-        assertEquals(listOf(listOf(3, 4, 5, 6), listOf(1, 2)), DockRows.rows((1..6).toList(), 2, 2, leftHanded = true))
+        assertEquals(listOf(listOf(6, 5, 4, 3), listOf(2, 1)), drawnRows((1..6).toList(), 2, 2, leftHanded = false))
+        assertEquals(listOf(listOf(3, 4, 5, 6), listOf(1, 2)), drawnRows((1..6).toList(), 2, 2, leftHanded = true))
         assertEquals(DockRows.MAX - 1, DockRows.usedRows(100, 4, DockRows.MAX - 1))
     }
 
@@ -81,7 +88,7 @@ class DockRowsTest {
     }
     /** The favorite (1 = first) drawn in drawing row [row] (0 = top), [column] from the left. */
     private fun shownAt(row: Int, column: Int, columns: Int, count: Int, leftHanded: Boolean) =
-        DockRows.rows((1..count).toList(), columns, 2, leftHanded)[row][column]
+        drawnRows((1..count).toList(), columns, 2, leftHanded)[row][column]
 
     @Test fun rightHandedRowEdgeMovesDoNotWrapToTheNextRow() {
         // Right-handed, 4 per row, 8 favorites: top row (left to right) 8 7 6 5, bottom row 4 3 2 1.

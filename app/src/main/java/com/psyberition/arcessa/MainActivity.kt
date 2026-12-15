@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -114,7 +115,9 @@ import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.GridSizeDialog
 import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.ui.HomeItem
 import com.psyberition.arcessa.ui.HomeOverlays
 import com.psyberition.arcessa.ui.ContactItem
@@ -156,6 +159,9 @@ class MainActivity : FragmentActivity() {
 
     /** Bumped whenever the launcher comes back to the foreground or Home is pressed again. */
     private val homeResetCount = mutableIntStateOf(0)
+
+    /** Run in onStop for anything but a system screen: home is reset right then, out of sight (#39). */
+    private val stopResets = MinimalHome.StopResets()
 
     /** Bumped on every resume, so screens can refresh state such as "is the default launcher". */
     private val resumeTick = mutableIntStateOf(0)
@@ -203,6 +209,11 @@ class MainActivity : FragmentActivity() {
             // Locked right here, not only from the composition: nothing may show the list for a frame on return.
             viewModel.hiddenAppsUnlocked = false
             backgroundCount.intValue++
+        }
+        // An app was launched or the launcher left the foreground: collapse the history, drop the search
+        // focus, keyboard and query now, so coming back shows Home as it is, with nothing animating away.
+        if (MinimalHome.resetsOnStop(isChangingConfigurations, skipNextHomeReset || viewModel.isLeavingForSystemScreen())) {
+            stopResets.run()
         }
     }
 
@@ -525,6 +536,15 @@ class MainActivity : FragmentActivity() {
                         query = ""
                     }
                 }
+                // Reset in onStop itself (not from an effect), so the first frame back is already reset.
+                DisposableEffect(Unit) {
+                    stopResets.register(this) {
+                        query = MinimalHome.onStop.query
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                    onDispose { stopResets.unregister(this) }
+                }
                 LaunchedEffect(resetCount) {
                     if (resetCount > 0) {
                         viewModel.stopTagEdit()
@@ -547,6 +567,7 @@ class MainActivity : FragmentActivity() {
                         query = query,
                         onQueryChange = { query = it },
                         resetTick = resetCount,
+                        stopResets = stopResets,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         coloredCards = iconStyle.coloredCards,
@@ -836,8 +857,8 @@ private fun SettingsScreen(
     val dockRows by viewModel.dockRows.collectAsState()
     val dockRowsMax by viewModel.dockRowsMax.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    // The settings list keeps the classic one or two columns, following the App drawer.
-    val settingsColumns = GridSize.listColumns(gridSettings[GridSurface.Drawer], autoSingleColumn, smallestWidth).coerceAtMost(2)
+    // Settings is one column on every screen; it no longer follows the App drawer.
+    val settingsColumns = ScreenSpecs.listColumns(GridSurface.Settings, gridSettings[GridSurface.Settings], autoSingleColumn, smallestWidth)
     val gridSizeSummary = GridSize.summary(gridSettings)
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()

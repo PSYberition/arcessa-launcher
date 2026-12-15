@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -66,7 +65,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
@@ -307,11 +305,12 @@ internal fun Modifier.dragToHomeSource(
 /** What the home page needs from the screen around it. */
 @Stable
 class HomePageActions(
-    /** A page's new order: the page and its keys on screen, slot 0 first. */
-    val onReorder: (page: Int, keys: List<String>) -> Unit,
+    /** A page's slots after a change: the page and the key in each slot on screen, slot 0 first, null when empty. */
+    val onReorder: (page: Int, slots: List<String?>) -> Unit,
     val onRemove: (key: String, label: String) -> Unit,
     val onLongClick: (HomeItem) -> Unit,
-    val onCapacity: (Int) -> Unit,
+    /** The grid on screen: how many slots it has, and how many columns. */
+    val onCapacity: (capacity: Int, columns: Int) -> Unit,
     val onUndo: () -> Unit,
     val onDismissRemoval: (id: Long) -> Unit,
 )
@@ -329,8 +328,8 @@ fun HomePageHost(
     minimal: @Composable (history: @Composable () -> Unit) -> Unit,
 ) {
     when (mode) {
-        HomeMode.Off -> history()
-        HomeMode.FreeArrange -> freeArrange()
+        HomeMode.History -> history()
+        HomeMode.Grid -> freeArrange()
         HomeMode.Minimal -> minimal(history)
     }
 }
@@ -340,14 +339,16 @@ fun HomePageHost(
 data class HomeUndo(val label: String, val id: Long)
 
 /**
- * The free-arranged home page: [items] on a snapping grid sized for the screen, slot 0 in the
- * bottom corner on the thumb's side. Tap opens, press and hold opens the menu, press, hold and drag
- * moves (the others reflow live); dropping on the band at the top or off the page removes, with Undo.
- * While [dragSource] carries a search result, it is placed live under the finger.
+ * One page of the Grid home: a fixed columns x rows grid of slots ([items], slot by slot, null = empty),
+ * slot 0 in the bottom corner on the thumb's side, drawn by the shared grid's free placement
+ * ([SharedSlotGrid]). Tap opens, press and hold opens the menu, press, hold and drag moves: nothing else
+ * moves while dragging; the slot it will land in is outlined (empty slots show faintly), and letting go
+ * moves it there, or swaps it with what is there. Dropping on the band at the top or off the page
+ * removes, with Undo. A search result dragged in lands in the empty slot nearest the finger.
  */
 @Composable
 fun FreeArrangeHome(
-    items: List<HomeItem>,
+    items: List<HomeItem?>,
     actions: ResultActions,
     homeActions: HomePageActions,
     dragSource: HomeDragSource,
@@ -369,7 +370,11 @@ fun FreeArrangeHome(
     /** Moving things between pages and the page menu; null for a lone page without them. */
     pages: HomePagesControl? = null,
     /** The hint for an empty Home; false on an empty extra page while other pages have things. */
-    homeEmpty: Boolean = items.isEmpty(),
+    homeEmpty: Boolean = items.all { it == null },
+    /** Rows of the grid (Settings > Grid size); null (Auto) is as many as fit. More than fit are capped. */
+    fixedRows: Int? = null,
+    /** Colored cards: tiles are filled cards whose corners follow their group. */
+    coloredCards: Boolean = false,
 ) {
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelMedium
@@ -386,14 +391,18 @@ fun FreeArrangeHome(
         // A chosen column count shrinks the icons when the cells get too narrow for them.
         val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value).dp
         val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
-        val rows = HomeGrid.rows(gridHeight.value, cellHeight.value)
+        val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
+        // A chosen number of rows never takes more than fits; Auto is what fits.
+        val rows = fixedRows?.coerceIn(1, fitRows.coerceAtLeast(1)) ?: fitRows
         val capacity = rows * columns
-        LaunchedEffect(capacity, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity) }
-        val full = items.size >= capacity
+        LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
+        // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
+        val slots = remember(items, capacity) { List(capacity) { items.getOrNull(it) } }
+        val full = slots.none { it == null }
 
-        val shown = remember(items, capacity) { items.take(capacity) }
-        val byKey = remember(shown) { shown.associateBy { dragSource.key(it) } }
-        val keys = remember(byKey) { byKey.keys.toList() }
+        val byKey = remember(slots) { slots.filterNotNull().associateBy { dragSource.key(it) } }
+        // Every slot has a key; an empty one has a placeholder that is never an item.
+        val keys = remember(slots) { slots.mapIndexed { i, item -> item?.let(dragSource::key) ?: emptySlotKey(i) } }
         val incoming = dragSource.item
         val incomingKey = incoming?.let(dragSource::key)
         fun itemFor(key: String): HomeItem? = byKey[key] ?: incoming?.takeIf { key == incomingKey }
@@ -401,10 +410,11 @@ fun FreeArrangeHome(
         val state = rememberReorderState(
             keys = keys,
             enabled = true,
-            onReorder = { keys -> homeActions.onReorder(page, keys) },
+            onReorder = { keys -> homeActions.onReorder(page, keys.map { k -> k.takeUnless(::isEmptySlotKey) }) },
             onClick = { key -> byKey[key]?.let(actions.onClick) },
             onLongClick = { key -> byKey[key]?.let(homeActions.onLongClick) },
         )
+        state.free = FreeHomeSlots
         val bandPx = with(density) { DropBandHeight.toPx() }
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
@@ -458,40 +468,46 @@ fun FreeArrangeHome(
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp)),
                 )
             }
-            HomeGridLayout(
+            val shownKeys = state.shownKeys
+            // Colored cards next to each other read as one group: shared edges get the small radius.
+            val occupied = shownKeys.take(capacity).map { !isEmptySlotKey(it) }
+            val groups = remember(occupied, columns, leftHanded) { slotGridCorners(occupied, columns, leftHanded) }
+            val target = state.targetSlot
+            SharedSlotGrid(
+                count = shownKeys.size,
                 columns = columns,
-                cellHeight = cellHeight,
+                maxRows = rows,
                 leftHanded = leftHanded,
+                cellHeight = cellHeight,
+                sizing = SlotSizing.Equal(HomeSideMargin),
                 modifier = Modifier
                     .fillMaxSize()
                     .reorderContainer(state)
                     .then(if (pages != null) Modifier.pageMenuOnEmptySpace(state) { pages.onPageMenu(page) } else Modifier),
-            ) {
-                val shownKeys = state.shownKeys
-                shownKeys.forEachIndexed { index, key ->
-                    androidx.compose.runtime.key(key) {
-                        val item = itemFor(key)
-                        if (item == null) {
-                            Box(Modifier)
-                        } else {
-                            val moves = moveActions(state, key, index, columns, shownKeys.size, leftHanded) +
-                                pageMoveActions(pages, key, item.label, page, pageCount, shownKeys.size) +
-                                CustomAccessibilityAction("Remove from Home") {
-                                    homeActions.onRemove(key, item.label)
-                                    true
-                                }
-                            ReorderSlot(
-                                state = state,
-                                key = key,
-                                index = index,
-                                shape = shape,
-                                label = item.label,
-                                modifier = Modifier.clip(shape).selectedAccent(item.key == selectedKey, shape),
-                                moveActions = moves,
-                            ) {
-                                HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
-                            }
+                slotKey = { shownKeys[it] },
+            ) { index ->
+                val key = shownKeys[index]
+                val item = itemFor(key)
+                if (item == null) {
+                    EmptySlot(state, index, showing = dragging, target = target == index)
+                } else {
+                    val tileShape = if (coloredCards) groups.getOrElse(index) { CardCorners.All }.toShape() else shape
+                    val moves = moveActions(state, key, index, columns, capacity, leftHanded) +
+                        pageMoveActions(pages, key, item.label, page, pageCount, byKey.size) +
+                        CustomAccessibilityAction("Remove from Home") {
+                            homeActions.onRemove(key, item.label)
+                            true
                         }
+                    GridSlot(
+                        shape = tileShape,
+                        label = item.label,
+                        modifier = if (coloredCards) Modifier.padding(CardSpacing / 2) else Modifier,
+                        overlay = Modifier
+                            .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
+                            .selectedAccent(item.key == selectedKey, tileShape),
+                        reorder = SlotReorder(state, key, index, moves),
+                    ) {
+                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels, coloredCards)
                     }
                 }
             }
@@ -503,7 +519,7 @@ fun FreeArrangeHome(
             ) {
                 DropBand(over = state.isDraggingOutside, cancel = external, full = full && external && state.liftedKey !in byKey)
             }
-            if (items.isEmpty() && !dragging) {
+            if (byKey.isEmpty() && !dragging) {
                 if (homeEmpty) {
                     EmptyHome(Modifier.align(Alignment.BottomCenter))
                 } else if (isCurrent) {
@@ -588,40 +604,18 @@ private fun Modifier.pageMenuOnEmptySpace(state: ReorderState<String>, onMenu: (
     }
 }
 
-/**
- * Lays its children out as slots of the home grid: child i goes to the cell of slot i (see
- * [HomeGrid.cellOf]), rows counted from the bottom. Every child is measured at the cell's size.
- */
-@Composable
-private fun HomeGridLayout(
-    columns: Int,
-    cellHeight: Dp,
-    leftHanded: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val side = HomeSideMargin.roundToPx()
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val cellW = ((width - side * 2) / columns.coerceAtLeast(1)).coerceAtLeast(0)
-        val cellH = cellHeight.roundToPx()
-        val placeables = measurables.map { it.measure(Constraints.fixed(cellW, cellH)) }
-        layout(width, height) {
-            placeables.forEachIndexed { i, p ->
-                val cell = HomeGrid.cellOf(i, columns, leftHanded)
-                p.place(side + cell.column * cellW, height - (cell.row + 1) * cellH)
-            }
-        }
-    }
-}
-
 /** One item on the home page: its icon with the label under it, over the wallpaper. */
 @Composable
-private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean) {
+private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean, coloredCards: Boolean) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
+    // Colored cards: the tile is a card filled with the icon's colour, like every other screen.
+    val fill = if (coloredCards) cardFill(icon) else null
+    val card = fill?.fill
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxSize()
+            .then(if (card != null) Modifier.background(card) else Modifier)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
     ) {
@@ -631,8 +625,8 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
         Spacer(Modifier.height(6.dp))
         Text(
             text = item.label,
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
+            color = if (card != null && fill != null) fill.label else Color.White,
+            style = if (card != null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -731,3 +725,13 @@ private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, m
         )
     }
 }
+
+/** The placeholder key of empty slot [index] of a home grid; never a real key (those don't start with a NUL). */
+private fun emptySlotKey(index: Int): String = "\u0000slot:$index"
+
+private fun isEmptySlotKey(key: String): Boolean = key.startsWith('\u0000')
+
+private var emptySlotCounter = 0
+
+/** The empty slots of the Grid home, for [ReorderState.free]. */
+private val FreeHomeSlots = FreeSlots<String>(isEmpty = ::isEmptySlotKey, newEmpty = { "\u0000gap:" + emptySlotCounter++ })

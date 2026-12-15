@@ -392,7 +392,7 @@ private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Director
         horizontalArrangement = Arrangement.spacedBy(8.dp, handedness.horizontalAlignment),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val freeArrange = vm.homeMode.collectAsState().value == com.psyberition.arcessa.data.HomeMode.FreeArrange
+        val freeArrange = vm.homeMode.collectAsState().value == com.psyberition.arcessa.data.HomeMode.Grid
         val homeKeys by vm.homeKeys.collectAsState()
         for (key in keys) {
             // A custom link can stand on the home page by itself (Free arrange): the chip gets a Home button.
