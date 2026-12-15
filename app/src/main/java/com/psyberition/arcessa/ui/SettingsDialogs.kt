@@ -258,7 +258,6 @@ fun LauncherDefaultDialog(
 fun HistoryExcludedDialog(
     apps: List<AppEntry>,
     excluded: Set<String>,
-    hidden: Set<String>,
     vm: AppListViewModel,
     onToggle: (AppEntry, Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -274,30 +273,20 @@ fun HistoryExcludedDialog(
             modifier = Modifier.padding(horizontal = 16.dp),
             imeAction = ImeAction.Search,
         )
-        DialogNote("On means the app never returns to history. Hiding an app keeps it out too, and does not change this switch.")
+        DialogNote("On means the app never returns to history.")
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         ) {
             items(shown, key = { it.key }) { app ->
                 val on = app.key in excluded
-                Column {
-                    DialogOptionRow(
-                        label = app.label,
-                        selected = false,
-                        onClick = { onToggle(app, !on) },
-                        trailing = { MiniSwitch(on) },
-                    ) {
-                        Box(Modifier.size(28.dp)) { KeyIcon(app.linkKey, vm, 28.dp) }
-                    }
-                    if (app.key in hidden) {
-                        Text(
-                            "Hidden",
-                            Modifier.padding(start = 60.dp, bottom = 4.dp),
-                            color = LocalSurface.current.contentMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                DialogOptionRow(
+                    label = app.label,
+                    selected = false,
+                    onClick = { onToggle(app, !on) },
+                    trailing = { MiniSwitch(on) },
+                ) {
+                    Box(Modifier.size(28.dp)) { KeyIcon(app.linkKey, vm, 28.dp) }
                 }
             }
             if (shown.isEmpty()) {

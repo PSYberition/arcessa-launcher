@@ -159,7 +159,11 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // A rotation or other configuration change is not leaving the app.
-        if (!isChangingConfigurations) backgroundCount.intValue++
+        if (!isChangingConfigurations) {
+            // Locked right here, not only from the composition: nothing may show the list for a frame on return.
+            viewModel.hiddenAppsUnlocked = false
+            backgroundCount.intValue++
+        }
     }
 
     private val roleRequest =
@@ -324,9 +328,12 @@ class MainActivity : FragmentActivity() {
                 val resumeForLock = resumeTick.intValue
                 val deviceSecure = remember(resumeForLock) { isDeviceSecure(this@MainActivity) }
                 val hiddenLockActive = HiddenAppsLock.lockActive(hiddenLockOn, deviceSecure)
-                var hiddenUnlocked by remember { mutableStateOf(viewModel.hiddenAppsUnlocked) }
+                // Unlocked only for the "background count" it was unlocked in, so going to the background
+                // locks it on the very next composition, even before any effect has run.
+                var hiddenUnlockedAt by remember { mutableIntStateOf(if (viewModel.hiddenAppsUnlocked) backgroundCount.intValue else -1) }
+                val hiddenUnlocked = hiddenUnlockedAt == backgroundCount.intValue
                 fun setHiddenUnlocked(unlocked: Boolean) {
-                    hiddenUnlocked = unlocked
+                    hiddenUnlockedAt = if (unlocked) backgroundCount.intValue else -1
                     viewModel.hiddenAppsUnlocked = unlocked
                 }
                 val hiddenAuth = remember {
@@ -761,9 +768,9 @@ private fun SettingsScreen(
             onDismiss = { dialog = null },
         )
         SettingsDialog.HistoryExcluded -> HistoryExcludedDialog(
-            apps = directory.apps,
+            // Hidden apps are left out: this dialog is reachable without the hidden-apps lock.
+            apps = directory.apps.filter { it.key !in directory.hiddenAppKeys },
             excluded = directory.historyExcludedAppKeys,
-            hidden = directory.hiddenAppKeys,
             vm = viewModel,
             onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
             onDismiss = { dialog = null },
