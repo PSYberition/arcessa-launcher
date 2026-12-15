@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.HomeMode
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -91,6 +92,9 @@ private val DropBandHeight = 56.dp
 
 /** Side margins of the home grid, the same as the search bar's. */
 private val HomeSideMargin = SearchBarSideMargin
+
+/** A home tile's side padding around its icon (see [HomeTile]). */
+private val HomeTileSidePadding = 4.dp
 
 /** How long the Undo offer after a removal stays up. */
 private const val UNDO_MILLIS = 5_000L
@@ -389,7 +393,9 @@ fun FreeArrangeHome(
         val columns = fixedColumns?.coerceAtLeast(1)
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
-        val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value).dp
+        // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
+        val tileInset = HomeTileSidePadding + if (coloredCards) CardSpacing / 2 else 0.dp
+        val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
         val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
         val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
         // A chosen number of rows never takes more than fits; Auto is what fits.
@@ -546,14 +552,8 @@ private fun moveActions(
     columns: Int,
     count: Int,
     leftHanded: Boolean,
-): List<CustomAccessibilityAction> = listOf(
-    HomeGrid.Direction.Left to "Move left",
-    HomeGrid.Direction.Right to "Move right",
-    HomeGrid.Direction.Up to "Move up",
-    HomeGrid.Direction.Down to "Move down",
-).mapNotNull { (direction, label) ->
-    val target = HomeGrid.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
-    CustomAccessibilityAction(label) { state.moveBy(key, target - index) }
+): List<CustomAccessibilityAction> = ScreenMoves.forSlot(index, columns, count, leftHanded).map { move ->
+    CustomAccessibilityAction(move.label) { state.moveBy(key, move.target - index) }
 }
 
 /** The screen reader's way to move an item between pages without dragging. */
@@ -566,15 +566,10 @@ private fun pageMoveActions(
     itemsOnPage: Int,
 ): List<CustomAccessibilityAction> {
     if (pages == null) return emptyList()
-    return listOfNotNull(
-        if (page > 0) CustomAccessibilityAction("Move to previous page") { pages.onMoveToPage(key, label, page - 1); true } else null,
-        // Past the last page only when something stays behind, so no empty page is left in the middle.
-        if (page < pageCount - 1 || (itemsOnPage > 1 && pageCount < HomeLayout.MAX_PAGES)) {
-            CustomAccessibilityAction("Move to next page") { pages.onMoveToPage(key, label, page + 1); true }
-        } else {
-            null
-        },
-    )
+    return ScreenMoves.pageMoves(page, pageCount, itemsOnPage).map { label ->
+        val to = if (label == "Move to previous page") page - 1 else page + 1
+        CustomAccessibilityAction(label) { pages.onMoveToPage(key, label, to); true }
+    }
 }
 
 /**

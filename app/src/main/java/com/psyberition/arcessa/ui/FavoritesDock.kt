@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SlotMetrics
 
@@ -197,9 +198,8 @@ private fun dockMoveActions(
     columns: Int,
     count: Int,
     leftHanded: Boolean,
-): List<CustomAccessibilityAction> = DockRows.moveDirections.mapNotNull { (direction, label) ->
-    val target = DockRows.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
-    CustomAccessibilityAction(label) { state.moveBy(key, target - index) }
+): List<CustomAccessibilityAction> = ScreenMoves.forSlot(index, columns, count, leftHanded).map { move ->
+    CustomAccessibilityAction(move.label) { state.moveBy(key, move.target - index) }
 }
 
 /** The height of a dock of [rows] rows (see [dockRowHeight]), with the gaps between them. */
