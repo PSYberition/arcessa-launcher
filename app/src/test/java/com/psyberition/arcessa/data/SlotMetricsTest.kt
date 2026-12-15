@@ -1,6 +1,7 @@
 package com.psyberition.arcessa.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The cell sizing of the shared slot layout. */
@@ -50,5 +51,52 @@ class SlotMetricsTest {
         assertEquals(8f, SlotMetrics.overflowGap(9, 400f, 20f, 40f, 8f), delta)
         // Colored cards: 4 across 400 with margin 10 and gap 8: (400 - 20 - 24) / 4.
         assertEquals(89f, SlotMetrics.overflowCardWidth(4, 400f, 10f, 8f), delta)
+    }
+
+    // "Large icons" (#50): 44dp normal, 56dp large.
+    private val normal = 44f
+    private val large = 56f
+    private fun cell(width: Float, columns: Int) = (width - 24f) / columns
+
+    @Test fun largeHomeIconsStayLargerWhenCellsAreNarrow() {
+        // 411 wide, 5 columns: cells about 77dp. Both icons fit, so each keeps its size.
+        val c5 = cell(411f, 5)
+        assertEquals(normal, SlotMetrics.homeIcon(normal, c5, 4f), delta)
+        assertEquals(large, SlotMetrics.homeIcon(large, c5, 4f), delta)
+        // 360 wide, 6 columns: cells 56dp, 48dp inside the tile padding. Large shrinks to 48, still above normal.
+        val c6 = cell(360f, 6)
+        assertEquals(normal, SlotMetrics.homeIcon(normal, c6, 4f), delta)
+        assertEquals(48f, SlotMetrics.homeIcon(large, c6, 4f), delta)
+        // Colored cards inset the tile by another 3dp a side.
+        assertEquals(42f, SlotMetrics.homeIcon(large, c6, 7f), delta)
+    }
+
+    @Test fun largeHomeIconsMatchNormalOnlyWhenTheCellCannotHoldMore() {
+        for (width in listOf(320f, 360f, 384f, 393f, 411f, 432f, 600f, 800f)) {
+            for (columns in 3..6) {
+                for (padding in listOf(4f, 7f)) {
+                    val c = cell(width, columns)
+                    val n = SlotMetrics.homeIcon(normal, c, padding)
+                    val l = SlotMetrics.homeIcon(large, c, padding)
+                    assertTrue("$width $columns $padding", l >= n)
+                    // Large is smaller than 56 only when 56 doesn't fit, and never bigger than the room inside the cell.
+                    if (l < large) assertTrue(c - padding * 2 < large)
+                    assertTrue(l <= maxOf(c - padding * 2, 0f) + delta || l == large)
+                    assertTrue(n <= normal)
+                }
+            }
+        }
+        // Wide cells: both at full size.
+        assertEquals(large, SlotMetrics.homeIcon(large, cell(411f, 4), 4f), delta)
+        assertEquals(normal, SlotMetrics.homeIcon(normal, cell(411f, 4), 4f), delta)
+    }
+
+    @Test fun largeScalesTheShortcutsPageIconsByTheSameRatio() {
+        assertEquals(40f, SlotMetrics.largeScaled(40f, false, normal, large), delta)
+        assertEquals(32f, SlotMetrics.largeScaled(32f, false, normal, large), delta)
+        assertEquals(40f * 56f / 44f, SlotMetrics.largeScaled(40f, true, normal, large), delta)
+        assertEquals(32f * 56f / 44f, SlotMetrics.largeScaled(32f, true, normal, large), delta)
+        // The nested row (56dp) still fits the large shortcut icon with its 6dp padding.
+        assertTrue(SlotMetrics.largeScaled(32f, true, normal, large) + 12f <= 56f)
     }
 }

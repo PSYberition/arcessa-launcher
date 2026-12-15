@@ -133,8 +133,10 @@ class GridSizeTest {
         // Auto columns always leave room, so the icon keeps its size.
         val auto = HomeGrid.columns(411f, HomeGrid.minCellWidth(48f))
         assertEquals(48f, HomeGrid.iconSize(48f, 411f, auto))
-        assertTrue(HomeGrid.iconSize(48f, 360f, 6) < 48f)
-        assertTrue(HomeGrid.iconSize(48f, 360f, 6) >= 24f)
+        // A chosen column count shrinks the icon only when it no longer fits the cell with its padding.
+        assertEquals(48f, HomeGrid.iconSize(48f, 360f, 6))
+        assertTrue(HomeGrid.iconSize(56f, 360f, 6) < 56f)
+        assertTrue(HomeGrid.iconSize(56f, 360f, 6) >= 48f)
     }
 
     @Test fun hiddenAppsKeepTheDrawerGridSizeTheyFollowed() {
