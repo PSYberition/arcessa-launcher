@@ -38,7 +38,7 @@ object GridSize {
     const val LARGE_TABLET_MAX_COLUMNS = 10
 
     /** From this many columns a card is a tile: the icon with its name under it, instead of beside it. */
-    const val TILE_MIN_COLUMNS = 4
+    const val TILE_MIN_COLUMNS = 3
 
     /** Set once the old "Single column" choice has been turned into per-surface grid sizes. */
     const val PREF_MIGRATED = "grid_size_migrated"
@@ -63,9 +63,10 @@ object GridSize {
     fun listColumns(spec: GridSpec, autoSingleColumn: Boolean, smallestWidthDp: Int): Int =
         clamp(spec.columns, smallestWidthDp) ?: if (autoSingleColumn) 1 else 2
 
-    /** How much icons shrink at [columns] columns, so high column counts still fit: full size up to 3. */
+    /** How much icons shrink at [columns] columns, so high column counts still fit: full size up to 2, a little smaller for 3-column tiles. */
     fun iconScale(columns: Int): Float = when {
-        columns <= 3 -> 1f
+        columns <= 2 -> 1f
+        columns == 3 -> 0.9f
         columns == 4 -> 0.9f
         columns == 5 -> 0.8f
         columns == 6 -> 0.72f

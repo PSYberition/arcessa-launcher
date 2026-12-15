@@ -48,9 +48,14 @@ class HandedGridTest {
         assertEquals(listOf(listOf("3", "4"), listOf("1", "2")), drawn(4, true))
     }
 
-    @Test fun aLoneTopCardKeepsTheThumbColumnWhicheverHand() {
-        assertEquals(listOf(listOf("", "3"), listOf("2", "1")), drawn(3, false))
-        assertEquals(listOf(listOf("3", ""), listOf("1", "2")), drawn(3, true))
+    @Test fun aLoneTopCardSpansTheRowWhicheverHand() {
+        assertEquals(listOf(listOf("3"), listOf("2", "1")), drawn(3, false))
+        assertEquals(listOf(listOf("3"), listOf("1", "2")), drawn(3, true))
+    }
+
+    @Test fun aLoneTopCardKeepsTheThumbColumnFromThreeColumns() {
+        assertEquals(listOf(listOf("", "", "4"), listOf("3", "2", "1")), drawn(4, false, columns = 3))
+        assertEquals(listOf(listOf("4", "", ""), listOf("1", "2", "3")), drawn(4, true, columns = 3))
     }
 
     @Test fun tilesFillFromTheThumbCornerBottomRowFirst() {
@@ -69,6 +74,7 @@ class HandedGridTest {
                     val expected = HandOrder.rows((1..count).map { it.toString() }, columns, left)
                     assertEquals("columns=$columns count=$count left=$left", expected, drawn(count, left, columns).map { r -> r.filter { it.isNotEmpty() } })
                     // Every drawn cell sits where HandOrder.slotOf puts it.
+                    if (columns == 2) continue // a lone card spans its row here, as it did before grid sizes
                     val cells = drawn(count, left, columns).flatten()
                     for ((slot, name) in cells.withIndex()) {
                         if (name.isEmpty()) continue

@@ -12,22 +12,31 @@ class BottomUpRowsTest {
         assertEquals(listOf(GridRow.Pair("1", "2"), GridRow.Pair("3", "4")), rows)
     }
 
-    @Test fun loneLastItemKeepsTheThumbColumn() {
-        assertEquals(listOf(GridRow.Pair("1", "2"), GridRow.Pair("3", null)), gridRows(listOf("1", "2", "3"), { false }))
+    @Test fun loneLastItemSpansTheWholeRow() {
+        assertEquals(listOf(GridRow.Pair("1", "2"), GridRow.Single("3")), gridRows(listOf("1", "2", "3"), { false }))
     }
 
-    @Test fun singleCardKeepsTheThumbColumn() {
-        assertEquals(listOf(GridRow.Pair("1", null)), gridRows(listOf("1"), { false }))
+    @Test fun singleCardSpansTheWholeRow() {
+        assertEquals(listOf(GridRow.Single("1")), gridRows(listOf("1"), { false }))
     }
 
-    @Test fun headersTakeAFullRowAndALoneCardBeforeOrAfterOneKeepsItsColumn() {
+    @Test fun headersTakeAFullRowAndALoneCardBeforeOrAfterOneSpans() {
         val rows = gridRows(listOf("a", "b", "c", "H", "d"), { it == "H" })
-        assertEquals(listOf(GridRow.Pair("a", "b"), GridRow.Pair("c", null), GridRow.Full("H"), GridRow.Pair("d", null)), rows)
+        assertEquals(listOf(GridRow.Pair("a", "b"), GridRow.Single("c"), GridRow.Full("H"), GridRow.Single("d")), rows)
     }
 
-    @Test fun loneCardBeforeAHeaderKeepsItsColumnToo() {
+    @Test fun loneCardBeforeAHeaderSpansTheRowToo() {
         val rows = gridRows(listOf("a", "H", "b", "c", "d"), { it == "H" })
-        assertEquals(listOf(GridRow.Pair("a", null), GridRow.Full("H"), GridRow.Pair("b", "c"), GridRow.Pair("d", null)), rows)
+        assertEquals(listOf(GridRow.Single("a"), GridRow.Full("H"), GridRow.Pair("b", "c"), GridRow.Single("d")), rows)
+    }
+
+    @Test fun threeOrMoreColumnsKeepALoneCardInTheThumbColumn() {
+        assertEquals(
+            listOf(GridRow.Tiles(listOf("1", "2", "3")), GridRow.Tiles(listOf("4", "5", "6")), GridRow.Tiles(listOf("7"))),
+            gridRows((1..7).map { it.toString() }, { false }, columns = 3),
+        )
+        val rows = gridRows(listOf("a", "H", "b"), { it == "H" }, columns = 4)
+        assertEquals(listOf(GridRow.Tiles(listOf("a")), GridRow.Full("H"), GridRow.Tiles(listOf("b"))), rows)
     }
 
     @Test fun threeOrMoreColumnsMakeTileRows() {
@@ -52,15 +61,15 @@ class BottomUpRowsTest {
         assertEquals(listOf(GridRow.Pair("1", "2")), gridRows(listOf("1", "2"), { false }))
     }
 
-    @Test fun bottomUpListShowsTheLoneCardInTheTopRow() {
+    @Test fun bottomUpListShowsTheLoneCardSpanningTheTopRow() {
         // Five search results fill bottom-up: the lone fifth card is in the top row on screen.
         val topToBottom = visualRowsTopToBottom(gridRows(listOf("1", "2", "3", "4", "5")), bottomUp = true)
-        assertEquals(listOf(GridRow.Pair("5", null), GridRow.Pair("3", "4"), GridRow.Pair("1", "2")), topToBottom)
+        assertEquals(listOf(GridRow.Single("5"), GridRow.Pair("3", "4"), GridRow.Pair("1", "2")), topToBottom)
     }
 
-    @Test fun topDownListShowsTheLoneCardInTheLastRow() {
+    @Test fun topDownListShowsTheLoneCardSpanningTheLastRow() {
         val topToBottom = visualRowsTopToBottom(gridRows(listOf("1", "2", "3", "4", "5")), bottomUp = false)
-        assertEquals(listOf(GridRow.Pair("1", "2"), GridRow.Pair("3", "4"), GridRow.Pair("5", null)), topToBottom)
+        assertEquals(listOf(GridRow.Pair("1", "2"), GridRow.Pair("3", "4"), GridRow.Single("5")), topToBottom)
     }
 
     @Test fun singleColumnGivesEveryCardItsOwnRow() {

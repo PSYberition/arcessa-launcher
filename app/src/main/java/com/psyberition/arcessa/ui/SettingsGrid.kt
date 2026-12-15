@@ -178,7 +178,7 @@ fun buildSettingEntries(
     SettingEntry(
         SettingId.GridSize, "Grid size", SettingKind.Choice,
         subtitle = gridSizeSummary,
-        description = "How many columns each screen has (home pages, dock, history, app drawer and search results), and whether names show with the icons. Names always stay in the long-press menu",
+        description = "How many columns each screen has (home pages, dock, history, app drawer and search results), and whether names show with the icons. Names always stay in the long-press menu. Hidden apps use the app drawer columns, and Settings uses them too, but at most 2",
         keywords = "apps drawer list grid size columns single column one two layout name tags labels names icons only dock home history search results",
         iconRes = R.drawable.ic_apps,
     ),
