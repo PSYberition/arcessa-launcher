@@ -22,6 +22,21 @@ object MinimalHome {
      */
     fun historyShown(revealed: Boolean, searchFocused: Boolean): Boolean = revealed || searchFocused
 
+    /**
+     * Whether leaving the launcher (it stops: an app was launched, or the user went elsewhere) resets the
+     * home screen right then, while it can't be seen, instead of when it comes back (where the reset would
+     * show as the history animating away). Not for a configuration change, and not when the user is only
+     * stepping out to a system screen (App info, uninstall) and expects to come back to where they were.
+     */
+    fun resetsOnStop(changingConfigurations: Boolean, toSystemScreen: Boolean): Boolean =
+        !changingConfigurations && !toSystemScreen
+
+    /** What the home screen looks like after that reset: history collapsed, nothing focused, no query. */
+    data class Reset(val revealed: Boolean = false, val searchFocused: Boolean = false, val query: String = "", val animateHide: Boolean = false)
+
+    /** The state set when the launcher stops (see [resetsOnStop]); the hide is not animated. */
+    val onStop = Reset()
+
     /** A vertical drag of [totalDragDp] (up is negative, as on screen) reveals the history. */
     fun revealsOnSwipe(totalDragDp: Float): Boolean = totalDragDp <= -SWIPE_UP_DP
 

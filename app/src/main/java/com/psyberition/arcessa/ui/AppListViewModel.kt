@@ -943,6 +943,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * True once after a menu action sent the user to a system screen (the uninstall prompt, App info),
      * so the resume that follows keeps the current page and scroll position instead of going home.
      */
+    /** Whether the launcher is leaving for a system screen (App info, uninstall), without clearing it. */
+    fun isLeavingForSystemScreen(): Boolean = returningFromSystemScreen
+
     fun consumeReturningFromSystemScreen(): Boolean = returningFromSystemScreen.also { returningFromSystemScreen = false }
 
     private var returningFromSystemScreen = false

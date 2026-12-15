@@ -75,6 +75,8 @@ fun HistoryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     resetTick: Int,
+    /** Bumped when the launcher stops (an app was launched, or it left the foreground): reset Home out of sight. */
+    stopTick: Int = 0,
     iconEpoch: Int,
     iconLarge: Boolean,
     coloredCards: Boolean,
@@ -143,9 +145,26 @@ fun HistoryScreen(
     // Coming back to the launcher closes it again, in every mode.
     var historyRevealed by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    // Whether hiding the history animates: not when it is reset while the launcher is out of sight.
+    var animateHistoryHide by remember { mutableStateOf(true) }
     LaunchedEffect(resetTick) {
         historyRevealed = false
         focusManager.clearFocus(force = true)
+        // Back on screen, already reset: later hides animate again.
+        animateHistoryHide = true
+    }
+    // The launcher stopped: collapse the history and drop the focus at once, so coming back shows Home
+    // already reset instead of the history animating away (#39). History mode's list starts at the bottom.
+    LaunchedEffect(stopTick) {
+        if (stopTick > 0) {
+            val reset = MinimalHome.onStop
+            animateHistoryHide = reset.animateHide
+            historyRevealed = reset.revealed
+            searchFocused = reset.searchFocused
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            gridState.scrollToItem(0)
+        }
     }
 
     // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).
@@ -382,7 +401,11 @@ fun HistoryScreen(
                         minimal = { historyContent ->
                             MinimalHomePage(
                                 shown = MinimalHome.historyShown(historyRevealed, searchFocused),
-                                onShow = { historyRevealed = true },
+                                onShow = {
+                                    animateHistoryHide = true
+                                    historyRevealed = true
+                                },
+                                animate = animateHistoryHide,
                                 onHide = {
                                     historyRevealed = false
                                     focusManager.clearFocus(force = true)

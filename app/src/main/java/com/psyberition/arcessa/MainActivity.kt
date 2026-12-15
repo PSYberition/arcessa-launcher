@@ -110,6 +110,7 @@ import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.GridSizeDialog
 import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.ui.HomeItem
@@ -153,6 +154,9 @@ class MainActivity : FragmentActivity() {
 
     /** Bumped whenever the launcher comes back to the foreground or Home is pressed again. */
     private val homeResetCount = mutableIntStateOf(0)
+
+    /** Bumped when the launcher stops for anything but a system screen: home is reset then, out of sight (#39). */
+    private val stopResetCount = mutableIntStateOf(0)
 
     /** Bumped on every resume, so screens can refresh state such as "is the default launcher". */
     private val resumeTick = mutableIntStateOf(0)
@@ -200,6 +204,11 @@ class MainActivity : FragmentActivity() {
             // Locked right here, not only from the composition: nothing may show the list for a frame on return.
             viewModel.hiddenAppsUnlocked = false
             backgroundCount.intValue++
+        }
+        // An app was launched or the launcher left the foreground: collapse the history, drop the search
+        // focus, keyboard and query now, so coming back shows Home as it is, with nothing animating away.
+        if (MinimalHome.resetsOnStop(isChangingConfigurations, skipNextHomeReset || viewModel.isLeavingForSystemScreen())) {
+            stopResetCount.intValue++
         }
     }
 
@@ -522,6 +531,14 @@ class MainActivity : FragmentActivity() {
                         query = ""
                     }
                 }
+                val stopCount = stopResetCount.intValue
+                LaunchedEffect(stopCount) {
+                    if (stopCount > 0) {
+                        query = MinimalHome.onStop.query
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                }
                 LaunchedEffect(resetCount) {
                     if (resetCount > 0) {
                         viewModel.stopTagEdit()
@@ -544,6 +561,7 @@ class MainActivity : FragmentActivity() {
                         query = query,
                         onQueryChange = { query = it },
                         resetTick = resetCount,
+                        stopTick = stopCount,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         coloredCards = iconStyle.coloredCards,

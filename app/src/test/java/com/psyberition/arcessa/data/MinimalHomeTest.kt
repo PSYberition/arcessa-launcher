@@ -73,4 +73,16 @@ class MinimalHomeTest {
         assertEquals("Hide history", MinimalHome.HIDE_ACTION)
         assertTrue(MinimalHome.HOME_DESCRIPTION.contains("History is hidden"))
     }
+
+    @Test fun leavingTheLauncherResetsHomeOutOfSight() {
+        // #39: launching an app (the launcher stops) collapses the history at once, with no animation.
+        assertTrue(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = false))
+        val reset = MinimalHome.onStop
+        assertFalse(MinimalHome.historyShown(reset.revealed, reset.searchFocused))
+        assertFalse(reset.animateHide)
+        assertEquals("", reset.query)
+        // A rotation, or a trip to App info or the uninstall prompt, keeps things as they are.
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = true, toSystemScreen = false))
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = true))
+    }
 }
