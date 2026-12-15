@@ -96,6 +96,7 @@ object SettingId {
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
+    const val HiddenAppsLock = "hidden_apps_lock"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
@@ -148,6 +149,8 @@ fun buildSettingEntries(
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
+    hiddenAppsLock: Boolean = false,
+    hiddenAppsLockUnavailableReason: String? = null,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -180,6 +183,13 @@ fun buildSettingEntries(
         description = "Left out of the drawer, search and history. Open this list to launch or unhide them",
         keywords = "hidden hide apps drawer secret invisible",
         iconRes = R.drawable.ic_visibility_off,
+    ),
+    SettingEntry(
+        SettingId.HiddenAppsLock, "Require screen lock for hidden apps", SettingKind.Toggle,
+        description = "Ask for your fingerprint, face, PIN, pattern or password before showing hidden apps, and before turning this off. The list locks again when you leave it or Arcessa goes to the background",
+        keywords = "hidden apps lock screen lock biometric fingerprint face pin pattern password secure protect",
+        checked = hiddenAppsLock,
+        unavailableReason = hiddenAppsLockUnavailableReason,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
     SettingEntry(

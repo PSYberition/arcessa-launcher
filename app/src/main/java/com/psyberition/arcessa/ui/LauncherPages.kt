@@ -1,7 +1,6 @@
 package com.psyberition.arcessa.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -34,9 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -220,7 +217,7 @@ private fun EmptyHistory(modifier: Modifier, padding: PaddingValues) {
 
 /**
  * The app drawer: every visible app, alphabetical, bottom-up. The search only looks at those apps.
- * Hidden apps are left out; when there is at least one, a row above the search pill opens their list.
+ * Hidden apps are left out. Their list is only reachable from Settings > Hidden apps.
  * The round button (and system Back) returns to the history page; holding it opens Settings.
  */
 @Composable
@@ -232,7 +229,6 @@ fun AppDrawerScreen(
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenHidden: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -290,15 +286,12 @@ fun AppDrawerScreen(
     val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = !editing && query.isNotBlank() && searchApps.isNotEmpty()
-    val hiddenCount = directory.hiddenCount
-    val showHiddenEntry = !editing && query.isBlank() && hiddenCount > 0
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
         dockHeight = when {
             editing -> TagBannerHeight
             showSearchApps -> cardHeight(iconSize)
-            showHiddenEntry -> TagBannerHeight
             else -> 0.dp
         },
         dock = when {
@@ -318,7 +311,6 @@ fun AppDrawerScreen(
                     onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
                 )
             })
-            showHiddenEntry -> ({ HiddenAppsEntry(hiddenCount, onOpenHidden) })
             else -> null
         },
         bottomBar = {
@@ -435,61 +427,6 @@ fun HiddenAppsScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-        }
-    }
-}
-
-/** The drawer's row for the hidden-apps list, shown above the search pill while any app is hidden. */
-@Composable
-private fun HiddenAppsEntry(count: Int, onClick: () -> Unit) {
-    val surface = LocalSurface.current
-    val handedness = LocalHandedness.current
-    val shape = RoundedCornerShape(28.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SearchBarSideMargin)
-            .height(TagBannerHeight)
-            .clip(shape)
-            .background(surface.control)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val icon: @Composable () -> Unit = {
-            Image(
-                painter = painterResource(R.drawable.ic_visibility_off),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(surface.content),
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        val label: @Composable () -> Unit = {
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(
-                    "Hidden apps",
-                    Modifier.fillMaxWidth(),
-                    color = surface.content,
-                    style = MaterialTheme.typography.titleSmall,
-                    textAlign = handedness.textAlign,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    if (count == 1) "1 hidden" else "$count hidden",
-                    Modifier.fillMaxWidth(),
-                    color = surface.contentMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = handedness.textAlign,
-                )
-            }
-        }
-        if (handedness == Handedness.Right) {
-            label()
-            icon()
-        } else {
-            icon()
-            label()
         }
     }
 }

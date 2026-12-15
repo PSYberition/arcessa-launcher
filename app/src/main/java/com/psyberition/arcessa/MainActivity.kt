@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowInsetsController
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -66,6 +66,9 @@ import com.psyberition.arcessa.ui.AppInfo
 import com.psyberition.arcessa.ui.AppListViewModel
 import com.psyberition.arcessa.ui.AppDrawerScreen
 import com.psyberition.arcessa.ui.HiddenAppsScreen
+import com.psyberition.arcessa.ui.HiddenAppsAuthenticator
+import com.psyberition.arcessa.ui.isDeviceSecure
+import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
 import com.psyberition.arcessa.ui.HistoryMaxDialog
@@ -123,7 +126,8 @@ private enum class Page { Home, Drawer, Settings, Credits, Hidden }
  * The HOME activity over the wallpaper: the history page (main screen), the app drawer, Settings
  * and the credits page.
  */
-class MainActivity : ComponentActivity() {
+/** FragmentActivity, because the hidden-apps screen-lock prompt (androidx BiometricPrompt) needs one. */
+class MainActivity : FragmentActivity() {
 
     private val viewModel: AppListViewModel by viewModels()
 
@@ -138,6 +142,29 @@ class MainActivity : ComponentActivity() {
 
     /** Set before sending the user to a system screen, so coming back doesn't jump to the app list. */
     private var skipNextHomeReset = false
+
+    /** Bumped when the launcher leaves the foreground, so the hidden-apps list locks again. */
+    private val backgroundCount = mutableIntStateOf(0)
+
+    /** Result of the legacy (Android 8.0 to 10) confirm-credential screen for hidden apps. */
+    internal var legacyAuthResult: ((Boolean) -> Unit)? = null
+
+    private val legacyCredentialRequest =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = legacyAuthResult
+            legacyAuthResult = null
+            callback?.invoke(result.resultCode == android.app.Activity.RESULT_OK)
+        }
+
+    override fun onStop() {
+        super.onStop()
+        // A rotation or other configuration change is not leaving the app.
+        if (!isChangingConfigurations) {
+            // Locked right here, not only from the composition: nothing may show the list for a frame on return.
+            viewModel.hiddenAppsUnlocked = false
+            backgroundCount.intValue++
+        }
+    }
 
     private val roleRequest =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { resumeTick.intValue++ }
@@ -294,7 +321,52 @@ class MainActivity : ComponentActivity() {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
                 var page by rememberSaveable { mutableStateOf(Page.Home) }
-                var hiddenBack by rememberSaveable { mutableStateOf(Page.Settings) }
+                val hiddenBack = Page.Settings
+                // Screen lock for hidden apps. "Unlocked" lives in the ViewModel, so a rotation keeps
+                // it but a recreated process never shows the list without asking again.
+                val hiddenLockOn by viewModel.hiddenAppsLock.collectAsState()
+                val resumeForLock = resumeTick.intValue
+                val deviceSecure = remember(resumeForLock) { isDeviceSecure(this@MainActivity) }
+                val hiddenLockActive = HiddenAppsLock.lockActive(hiddenLockOn, deviceSecure)
+                // Unlocked only for the "background count" it was unlocked in, so going to the background
+                // locks it on the very next composition, even before any effect has run.
+                var hiddenUnlockedAt by remember { mutableIntStateOf(if (viewModel.hiddenAppsUnlocked) backgroundCount.intValue else -1) }
+                val hiddenUnlocked = hiddenUnlockedAt == backgroundCount.intValue
+                fun setHiddenUnlocked(unlocked: Boolean) {
+                    hiddenUnlockedAt = if (unlocked) backgroundCount.intValue else -1
+                    viewModel.hiddenAppsUnlocked = unlocked
+                }
+                val hiddenAuth = remember {
+                    HiddenAppsAuthenticator(this@MainActivity) { intent ->
+                        try {
+                            legacyCredentialRequest.launch(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            legacyAuthResult?.invoke(false)
+                        }
+                    }
+                }
+                legacyAuthResult = { ok -> hiddenAuth.onLegacyResult(ok) }
+                // The legacy prompt is its own screen, which stops this activity; that is not "going to the background".
+                var legacyPromptOpen by remember { mutableStateOf(false) }
+                fun authenticateHidden(subtitle: String, onResult: (Boolean) -> Unit) {
+                    legacyPromptOpen = hiddenAuth.usesLegacyPrompt
+                    hiddenAuth.authenticate("Hidden apps", subtitle) { ok ->
+                        legacyPromptOpen = false
+                        onResult(ok)
+                    }
+                }
+                val openHidden = {
+                    if (!hiddenLockActive) {
+                        page = Page.Hidden
+                    } else {
+                        authenticateHidden("Unlock to see your hidden apps") { ok ->
+                            if (ok) {
+                                setHiddenUnlocked(true)
+                                page = Page.Hidden
+                            }
+                        }
+                    }
+                }
                 val iconStyle by viewModel.iconStyle.collectAsState()
                 val iconEpoch by viewModel.iconEpoch.collectAsState()
                 val compactSearchBar by viewModel.compactSearchBar.collectAsState()
@@ -312,6 +384,24 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val resetCount = homeResetCount.intValue
+                // Leaving the foreground locks the hidden-apps list again and returns to Settings.
+                val backgrounded = backgroundCount.intValue
+                LaunchedEffect(backgrounded) {
+                    if (backgrounded > 0 && !legacyPromptOpen) {
+                        setHiddenUnlocked(false)
+                        if (page == Page.Hidden) page = Page.Settings
+                    }
+                }
+                // Never show the list while the lock applies and it has not been unlocked this visit
+                // (for example after the activity was recreated).
+                val hiddenVisible = HiddenAppsLock.canShow(hiddenLockOn, deviceSecure, hiddenUnlocked)
+                LaunchedEffect(page, hiddenVisible) {
+                    if (page == Page.Hidden && !hiddenVisible) page = Page.Settings
+                }
+                // Leaving the list any other way (Home pressed, tag editing) also locks it again.
+                LaunchedEffect(page) {
+                    if (page != Page.Hidden) setHiddenUnlocked(false)
+                }
                 var query by rememberSaveable { mutableStateOf("") }
                 // Choosing a tag to edit (from Settings or an app's tag dialog) opens the app drawer in edit mode.
                 val editingTag by viewModel.editingTag.collectAsState()
@@ -370,19 +460,16 @@ class MainActivity : ComponentActivity() {
                             keyboard?.hide()
                             page = Page.Settings
                         },
-                        onOpenHidden = {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            hiddenBack = Page.Drawer
-                            page = Page.Hidden
-                        },
                     )
-                    Page.Hidden -> HiddenAppsScreen(
+                    Page.Hidden -> if (!hiddenVisible) Unit else HiddenAppsScreen(
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
-                        onBack = { page = hiddenBack },
+                        onBack = {
+                            setHiddenUnlocked(false)
+                            page = hiddenBack
+                        },
                     )
                     Page.Settings -> {
                         val resume = resumeTick.intValue
@@ -397,9 +484,18 @@ class MainActivity : ComponentActivity() {
                             onToggleContacts = ::toggleContacts,
                             onToggleShortcuts = ::toggleShortcuts,
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
-                            onOpenHidden = {
-                                hiddenBack = Page.Settings
-                                page = Page.Hidden
+                            onOpenHidden = openHidden,
+                            onToggleHiddenLock = {
+                                if (!hiddenLockOn) {
+                                    // Turning it on needs no prompt.
+                                    if (isDeviceSecure(this@MainActivity)) viewModel.setHiddenAppsLock(true)
+                                } else if (!isDeviceSecure(this@MainActivity)) {
+                                    // Shown disabled; ignored.
+                                } else {
+                                    authenticateHidden("Confirm it's you to turn off the screen lock") { ok ->
+                                        if (ok) viewModel.setHiddenAppsLock(false)
+                                    }
+                                }
                             },
                             compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
@@ -501,6 +597,7 @@ private fun SettingsScreen(
     onToggleShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
     onOpenHidden: () -> Unit,
+    onToggleHiddenLock: () -> Unit,
     compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
@@ -549,6 +646,10 @@ private fun SettingsScreen(
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
     val directory by viewModel.directory.collectAsState()
+    val hiddenLockOn by viewModel.hiddenAppsLock.collectAsState()
+    val hiddenLockUnavailable = remember(resumeTick) {
+        HiddenAppsLock.unavailableReason(isDeviceSecure(context))
+    }
     val hiddenSummary = when (val n = directory.hiddenCount) { 0 -> "None"; 1 -> "1 hidden"; else -> "$n hidden" }
     val excludedSummary = when (val n = directory.historyExcludedCount) { 0 -> "None"; 1 -> "1 app"; else -> "$n apps" }
     // Device capabilities that decide whether a setting can work. LocalConfiguration changes when the
@@ -559,13 +660,15 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, hiddenLockOn, hiddenLockUnavailable) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
+            hiddenLockOn,
+            hiddenLockUnavailable,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -665,9 +768,9 @@ private fun SettingsScreen(
             onDismiss = { dialog = null },
         )
         SettingsDialog.HistoryExcluded -> HistoryExcludedDialog(
-            apps = directory.apps,
+            // Hidden apps are left out: this dialog is reachable without the hidden-apps lock.
+            apps = directory.apps.filter { it.key !in directory.hiddenAppKeys },
             excluded = directory.historyExcludedAppKeys,
-            hidden = directory.hiddenAppKeys,
             vm = viewModel,
             onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
             onDismiss = { dialog = null },
@@ -751,6 +854,8 @@ private fun SettingsScreen(
                 SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()
+                // Ignored while the device has no screen lock (the row is shown disabled).
+                SettingId.HiddenAppsLock -> if (hiddenLockUnavailable == null) onToggleHiddenLock()
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
                 SettingId.Shortcuts -> onToggleShortcuts()
