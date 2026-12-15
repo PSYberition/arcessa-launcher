@@ -72,6 +72,7 @@ import com.psyberition.arcessa.ui.HiddenAppsScreen
 import com.psyberition.arcessa.ui.HiddenAppsAuthenticator
 import com.psyberition.arcessa.ui.isDeviceSecure
 import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.ShortcutChoices
 import com.psyberition.arcessa.data.HiddenLockMode
 import androidx.biometric.BiometricManager
 import com.psyberition.arcessa.ui.HiddenLockActions
@@ -132,7 +133,7 @@ import com.psyberition.arcessa.ui.rememberIconPacks
 import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
 
-private enum class Page { Home, Drawer, Settings, Credits, Hidden }
+private enum class Page { Home, Drawer, Settings, Credits, Hidden, Shortcuts }
 
 /** A PIN prompt waiting for the user: [message] says why, [onResult] gets true once the PIN (or the device lock) was right. */
 private class PinRequest(val message: String, val onResult: (Boolean) -> Unit)
@@ -616,7 +617,7 @@ class MainActivity : FragmentActivity() {
                             onOpenCredits = { page = Page.Credits },
                             onSetDefault = ::openDefaultLauncherSettings,
                             onToggleContacts = ::toggleContacts,
-                            onToggleShortcuts = ::toggleShortcuts,
+                            onOpenShortcuts = { page = Page.Shortcuts },
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
                             onOpenHidden = openHidden,
                             // A hidden-apps lock (Device or Custom PIN) has to be passed first, also when the
@@ -632,6 +633,12 @@ class MainActivity : FragmentActivity() {
                             updater = updater,
                         )
                     }
+                    Page.Shortcuts -> com.psyberition.arcessa.ui.ShortcutsScreen(
+                        viewModel = viewModel,
+                        searchBarHeight = barHeight,
+                        onToggleGlobal = ::toggleShortcuts,
+                        onBack = { page = Page.Settings },
+                    )
                     Page.Credits -> {
                         BackHandler { page = Page.Settings }
                         CreditsPage(
@@ -723,7 +730,7 @@ private fun SettingsScreen(
     onOpenCredits: () -> Unit,
     onSetDefault: () -> Unit,
     onToggleContacts: () -> Unit,
-    onToggleShortcuts: () -> Unit,
+    onOpenShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
     onOpenHidden: () -> Unit,
     /** Asks for the hidden-apps lock that applies now; the result is true when it was passed (or none applies). */
@@ -743,6 +750,12 @@ private fun SettingsScreen(
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val shortcutsAccess by viewModel.shortcutsAccess.collectAsState()
+    val allShortcuts by viewModel.allShortcuts.collectAsState()
+    val shortcutChoices by viewModel.shortcutChoices.collectAsState()
+    val shortcutsSummary = remember(shortcutsOn, shortcutsAccess, allShortcuts, shortcutChoices) {
+        val (appsOff, shortcutsOff) = shortcutChoices.offCounts(allShortcuts.map { it.key })
+        ShortcutChoices.summary(shortcutsOn, shortcutsAccess, appsOff, shortcutsOff)
+    }
     val deviceSettingsOn by viewModel.deviceSettingsEnabled.collectAsState()
     val iconPack by viewModel.iconPack.collectAsState()
     val iconPackLabel = remember(iconPack) { iconPack?.let { IconPacks.label(context, it) } ?: "System icons" }
@@ -820,9 +833,9 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
         buildSettingEntries(
-            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar,
+            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar,
             forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
@@ -1056,7 +1069,7 @@ private fun SettingsScreen(
                 SettingId.HiddenApps -> onOpenHidden()
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
-                SettingId.Shortcuts -> onToggleShortcuts()
+                SettingId.Shortcuts -> onOpenShortcuts()
                 SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
                 SettingId.About -> onOpenCredits()
                 else -> updater.onSettingClick(id)
