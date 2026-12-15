@@ -97,6 +97,17 @@ object GridSize {
         else -> "${columns?.toString() ?: "Auto"} × ${rows?.toString() ?: "Auto"}"
     }
 
+    /**
+     * The Grid home's size on a new install, for the screen (smallest width [smallestWidthDp]): 4 x 5 on a
+     * phone, the size most launchers start with; 6 x 5 on a small tablet or unfolded foldable; 8 x 6 on
+     * a large tablet. Rows never exceed what fits; the home grid caps them on screen.
+     */
+    fun firstRunHome(smallestWidthDp: Int): GridSpec = when {
+        smallestWidthDp >= LARGE_TABLET_MIN_WIDTH_DP -> GridSpec(columns = 8, labels = true, rows = 6)
+        smallestWidthDp >= TABLET_MIN_WIDTH_DP -> GridSpec(columns = 6, labels = true, rows = 5)
+        else -> GridSpec(columns = 4, labels = true, rows = 5)
+    }
+
     /** Set once the hidden apps list has its own grid size, copied from the app drawer it followed until now. */
     const val PREF_HIDDEN_MIGRATED = "grid_hidden_migrated"
 

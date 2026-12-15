@@ -242,7 +242,7 @@ private fun ItemMenuDialog(
             val favoriteKeys by vm.favoriteKeys.collectAsState()
             val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
             val homeMode by vm.homeMode.collectAsState()
-            if (homeMode == com.psyberition.arcessa.data.HomeMode.FreeArrange || source == MenuSource.Home) {
+            if (homeMode == com.psyberition.arcessa.data.HomeMode.Grid || source == MenuSource.Home) {
                 val homeKeys by vm.homeKeys.collectAsState()
                 val onHome = androidx.compose.runtime.remember(item, homeKeys, links) { vm.isOnHome(item, homeKeys) }
                 if (onHome && source == MenuSource.Home) {

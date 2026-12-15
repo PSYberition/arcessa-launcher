@@ -329,8 +329,8 @@ fun HomePageHost(
     minimal: @Composable (history: @Composable () -> Unit) -> Unit,
 ) {
     when (mode) {
-        HomeMode.Off -> history()
-        HomeMode.FreeArrange -> freeArrange()
+        HomeMode.History -> history()
+        HomeMode.Grid -> freeArrange()
         HomeMode.Minimal -> minimal(history)
     }
 }

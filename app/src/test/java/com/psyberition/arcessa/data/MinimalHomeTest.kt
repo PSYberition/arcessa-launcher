@@ -7,15 +7,15 @@ import org.junit.Test
 
 class MinimalHomeTest {
     @Test fun minimalIsAThirdModeAndOffStaysTheDefault() {
-        assertEquals(listOf(HomeMode.Off, HomeMode.FreeArrange, HomeMode.Minimal), HomeMode.entries)
-        assertEquals(HomeMode.Off, HomeMode.DEFAULT)
+        assertEquals(listOf(HomeMode.Minimal, HomeMode.History, HomeMode.Grid), HomeMode.entries)
+        assertEquals(HomeMode.History, HomeMode.DEFAULT)
         assertEquals(HomeMode.Minimal, HomeMode.fromId("minimal"))
         assertEquals(HomeMode.Minimal, HomeMode.fromId(HomeMode.Minimal.id))
-        assertEquals(listOf("off", "free_arrange", "minimal"), HomeMode.entries.map { it.id })
+        assertEquals(listOf("minimal", "off", "free_arrange"), HomeMode.entries.map { it.id })
     }
 
     @Test fun modeNamesInSettingsAreOffFreeArrangeMinimal() {
-        assertEquals(listOf("Off", "Free arrange", "Minimal"), HomeMode.entries.map { it.label })
+        assertEquals(listOf("Minimal", "History", "Grid"), HomeMode.entries.map { it.label })
         assertTrue(HomeMode.Minimal.summary.contains("dock"))
     }
 

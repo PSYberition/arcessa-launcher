@@ -165,7 +165,7 @@ fun HistoryScreen(
     // Home mode (Settings > Home mode). Free arrange: the home page replaces the history while
     // nothing is typed, and search results can be dragged onto it.
     val homeMode by viewModel.homeMode.collectAsState()
-    val freeArrange = homeMode == HomeMode.FreeArrange
+    val freeArrange = homeMode == HomeMode.Grid
     val homePages by viewModel.homePages.collectAsState()
     val homePageRequest by viewModel.homePageRequest.collectAsState()
     // Kept here, so the home page on screen stays put while the history or results cover it.
@@ -748,7 +748,7 @@ private fun rememberResultActions(
             // A settings page has no menu: it can't be favorited, linked or put in history.
             // A settings page has no menu of its own; with the free-arranged home page on it gets one for Add to Home.
             onLongClick = {
-                if ((it !is DeviceSettingItem && it !is CustomLinkItem) || source == MenuSource.Home || vm.homeMode.value == HomeMode.FreeArrange) {
+                if ((it !is DeviceSettingItem && it !is CustomLinkItem) || source == MenuSource.Home || vm.homeMode.value == HomeMode.Grid) {
                     currentSetOverlay(Overlay.Menu(it, source))
                 }
             },

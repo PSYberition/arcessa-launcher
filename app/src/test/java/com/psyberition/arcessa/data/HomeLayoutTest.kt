@@ -12,10 +12,10 @@ class HomeLayoutTest {
     // ---- Mode ----
 
     @Test fun homeModeIsOffByDefaultAndReadsSavedIds() {
-        assertEquals(HomeMode.Off, HomeMode.DEFAULT)
+        assertEquals(HomeMode.History, HomeMode.DEFAULT)
         assertEquals(HomeMode.DEFAULT, HomeMode.fromId(null))
         assertEquals(HomeMode.DEFAULT, HomeMode.fromId("something_new"))
-        assertEquals(HomeMode.FreeArrange, HomeMode.fromId("free_arrange"))
+        assertEquals(HomeMode.Grid, HomeMode.fromId("free_arrange"))
     }
 
     // ---- Grid placement ----

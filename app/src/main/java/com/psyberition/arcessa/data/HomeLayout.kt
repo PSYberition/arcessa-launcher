@@ -6,25 +6,68 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * What the area above the dock shows while nothing is typed (Settings > Home mode). [Off] is the
- * classic history page. Typing always switches to the search results, whatever the mode; in Free arrange the history also
- * comes up when the search bar is tapped.
- * New modes (for example a minimal one with only the dock and the search bar) slot in here; the
- * home page host picks what to draw from the mode.
+ * What the area above the dock shows while nothing is typed (Settings > Home mode). Typing always
+ * switches to the search results, whatever the mode; in Grid the history also comes up when the
+ * search bar is tapped. The saved ids are the ones used before the modes were renamed ("off" was the
+ * History page, "free_arrange" the arranged home), so a saved mode is read as the same mode.
  */
 enum class HomeMode(val id: String, val label: String, val summary: String) {
-    Off("off", "Off", "Your recent apps, contacts and shortcuts above the search bar"),
-    FreeArrange("free_arrange", "Free arrange", "A home page you arrange yourself. Long-press anything and drag it there. Tap the search bar to see your history"),
     Minimal("minimal", "Minimal", "Just your dock and the search bar. Swipe up or start typing for history"),
+    History("off", "History", "Your recent apps, contacts and shortcuts above the search bar"),
+    Grid("free_arrange", "Grid", "A home grid you arrange yourself, slot by slot. Long-press anything and drag it there. Tap the search bar to see your history"),
     ;
 
     companion object {
-        /** The mode a fresh install starts in. Flip this one line to make another mode the default. */
-        val DEFAULT: HomeMode = Off
+        /** The mode a new install starts in (see [HomeModeMigration]); existing users keep theirs. */
+        val NEW_INSTALL: HomeMode = Grid
 
-        /** The mode saved as [id]; anything unknown (or nothing saved) is [DEFAULT]. */
+        /** What a mode nobody chose means on an existing install: the History page, as it always was. */
+        val DEFAULT: HomeMode = History
+
+        /** The mode saved as [id] (current or legacy); anything unknown (or nothing saved) is [DEFAULT]. */
         fun fromId(id: String?): HomeMode = entries.firstOrNull { it.id == id } ?: DEFAULT
     }
+}
+
+/**
+ * The one-time home mode decision when Grid became the default for new installs. Existing users keep
+ * the mode they had, including one never chosen (the History page); only a new install starts in Grid,
+ * with a grid size for its screen and a first page seeded so it never opens on an empty grid.
+ */
+object HomeModeMigration {
+    /** Set once the decision has been made, so it never runs again. */
+    const val PREF_MIGRATED = "home_mode_migrated"
+
+    /** Set on a new install until its first Grid page has been seeded (apps have to be loaded first). */
+    const val PREF_SEED_PENDING = "home_seed_pending"
+
+    /** What to write: the mode to save (null = keep what is saved), and whether this is a new install's first run. */
+    data class Plan(val write: HomeMode?, val firstRun: Boolean)
+
+    /**
+     * [migrated]: the flag is set already. [savedId]: the saved mode, null when never chosen.
+     * [newInstall]: nothing was stored before this launch and the app was never updated.
+     */
+    fun plan(migrated: Boolean, savedId: String?, newInstall: Boolean): Plan = when {
+        migrated -> Plan(null, firstRun = false)
+        savedId != null -> Plan(null, firstRun = false)
+        newInstall -> Plan(HomeMode.NEW_INSTALL, firstRun = true)
+        else -> Plan(HomeMode.DEFAULT, firstRun = false)
+    }
+
+    /** A new install: no preferences were stored before this launch and the package was never updated. */
+    fun isNewInstall(prefsEmpty: Boolean, firstInstallTime: Long, lastUpdateTime: Long): Boolean =
+        prefsEmpty && firstInstallTime == lastUpdateTime
+}
+
+/**
+ * What a new install's first Grid page holds, so it never opens empty: the dock's favorites first, then
+ * the device's default apps (phone, messages, browser, camera), then other apps, up to [count] (one
+ * row of the grid). Keys are kept once, in that order; slot 0 is the thumb corner.
+ */
+object HomeSeed {
+    fun pick(favorites: List<String>, defaults: List<String>, apps: List<String>, count: Int): List<String> =
+        (favorites + defaults + apps).filter { it.isNotBlank() }.distinct().take(count.coerceAtLeast(0))
 }
 
 /**
