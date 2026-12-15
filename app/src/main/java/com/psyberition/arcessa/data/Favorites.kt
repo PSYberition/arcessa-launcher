@@ -53,6 +53,19 @@ object Favorites {
         return favorites.toMutableList().also { it[i] = b; it[j] = a }
     }
 
+    /**
+     * [current] with the favorites in [ordered] arranged in that order, within the places they already
+     * hold. Favorites not in [ordered] (for example hidden apps, or ones that don't fit the dock) keep
+     * their places, so a drag of the visible dock never disturbs them.
+     */
+    fun applyOrder(current: List<String>, ordered: List<String>): List<String> {
+        val moving = ordered.filter { it in current }.distinct()
+        val places = current.indices.filter { current[it] in moving }
+        val next = current.toMutableList()
+        places.forEachIndexed { i, place -> next[place] = moving[i] }
+        return next
+    }
+
     fun encode(favorites: List<String>): String = favorites.joinToString("\n")
 
     fun decode(text: String?): List<String> =

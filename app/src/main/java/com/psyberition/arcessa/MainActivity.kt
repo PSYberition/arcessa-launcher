@@ -104,6 +104,7 @@ import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
+import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeItem
 import com.psyberition.arcessa.ui.HomeOverlays
 import com.psyberition.arcessa.ui.ContactItem
@@ -781,6 +782,7 @@ private fun SettingsScreen(
     val packs = rememberIconPacks(resumeTick, viewModel::cachedIconPacks) { viewModel.installedIconPacks() }
 
     val excludeFavorites by viewModel.excludeFavorites.collectAsState()
+    val dockSort by viewModel.dockSort.collectAsState()
     val addNewAppsToHistory by viewModel.addNewAppsToHistory.collectAsState()
     val historyMax by viewModel.historyMax.collectAsState()
     val historyFit by viewModel.historyFit.collectAsState()
@@ -804,13 +806,14 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
+            dockSort.label,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -872,6 +875,14 @@ private fun SettingsScreen(
             selected = surfaceStyle,
             onSelect = {
                 viewModel.setSurfaceStyle(it)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.DockOrder -> DockOrderDialog(
+            selected = dockSort,
+            onSelect = {
+                viewModel.setDockSort(it)
                 dialog = null
             },
             onDismiss = { dialog = null },
@@ -1005,6 +1016,7 @@ private fun SettingsScreen(
                     }
                 }
                 SettingId.ExcludeFavorites -> viewModel.setExcludeFavorites(!excludeFavorites)
+                SettingId.DockOrder -> dialog = SettingsDialog.DockOrder
                 SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()

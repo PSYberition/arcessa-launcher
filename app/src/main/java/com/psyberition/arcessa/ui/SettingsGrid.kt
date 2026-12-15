@@ -1,4 +1,5 @@
 package com.psyberition.arcessa.ui
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import androidx.compose.animation.animateColorAsState
@@ -99,6 +100,7 @@ object SettingId {
     const val CompactSearchBar = "compact_search_bar"
     const val ColoredCards = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
+    const val DockOrder = "dock_order"
     const val HistoryMax = "history_max"
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
@@ -156,6 +158,7 @@ fun buildSettingEntries(
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
+    dockOrderLabel: String = DockSort.Custom.label,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -215,6 +218,13 @@ fun buildSettingEntries(
         description = "Clear recent items",
         keywords = "history reset clear recent recents",
         iconRes = R.drawable.ic_delete,
+    ),
+    SettingEntry(
+        SettingId.DockOrder, "Dock order", SettingKind.Choice,
+        subtitle = dockOrderLabel,
+        description = "Custom keeps the order you drag your favorites into. Recent puts the last opened first, and Most used the ones you open most. The first one is always the one nearest your thumb. Counts stay on this device, and Custom comes back as you left it",
+        keywords = "dock favorites order sort sorting recent most used frequent custom arrange drag reorder",
+        iconRes = R.drawable.ic_star,
     ),
     SettingEntry(
         SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,

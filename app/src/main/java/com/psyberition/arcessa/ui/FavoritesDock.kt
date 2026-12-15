@@ -24,10 +24,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.psyberition.arcessa.data.SearchApp
 
 /** Extra tap and highlight room around each dock icon in the default (icon-only) look. */
@@ -52,27 +54,66 @@ fun FavoritesDock(
     iconSize: Dp,
     actions: ResultActions,
     iconEpoch: Int,
+    /** Drag-and-drop and the screen reader's Move actions work only when this is true (the Custom order). */
+    reorderEnabled: Boolean,
+    /** The dock's items in their new order after a drag or a Move action. */
+    onReorder: (List<HomeItem>) -> Unit,
+    /** A drag was tried while [reorderEnabled] is false. */
+    onReorderBlocked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
+    val byKey = remember(items) { items.associateBy { it.key } }
+    val reorder = rememberReorderState(
+        keys = items.map { it.key },
+        enabled = reorderEnabled,
+        onReorder = { keys -> onReorder(keys.mapNotNull(byKey::get)) },
+        onClick = { key -> byKey[key]?.let(actions.onClick) },
+        onLongClick = { key -> byKey[key]?.let(actions.onLongClick) },
+        onBlocked = onReorderBlocked,
+    )
+    // What is drawn: the live preview while a favorite is being dragged, otherwise the dock's own order.
+    val shown = reorder.shownKeys.mapNotNull(byKey::get)
     IconDockRow(
-        count = items.size,
+        count = shown.size,
         coloredCards = coloredCards,
         iconSize = iconSize,
-        iconKey = { items[it].iconKey },
-        label = { items[it].label },
-        onClick = { actions.onClick(items[it]) },
-        onLongClick = { actions.onLongClick(items[it]) },
+        iconKey = { shown[it].iconKey },
+        label = { shown[it].label },
+        onClick = { actions.onClick(shown[it]) },
+        onLongClick = { actions.onLongClick(shown[it]) },
         icon = { index, corners ->
-            val item = items[index]
+            val item = shown[index]
             val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
             ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
         },
         actions = actions,
         iconEpoch = iconEpoch,
         modifier = modifier,
+        reorder = DockReorder(
+            state = reorder,
+            keyOf = { shown[it].key },
+            // Without a drag: the screen reader's custom actions, only while the order is the user's own.
+            moveActions = { index ->
+                if (!reorder.canReorder) {
+                    emptyList()
+                } else {
+                    listOfNotNull(
+                        if (index > 0) CustomAccessibilityAction("Move left") { reorder.moveBy(shown[index].key, -1) } else null,
+                        if (index < shown.lastIndex) CustomAccessibilityAction("Move right") { reorder.moveBy(shown[index].key, 1) } else null,
+                    )
+                }
+            },
+        ),
     )
 }
+
+/** What [IconDockRow] needs to let its slots be dragged into a new order. */
+internal class DockReorder(
+    val state: ReorderState<String>,
+    val keyOf: (index: Int) -> String,
+    val moveActions: (index: Int) -> List<CustomAccessibilityAction>,
+)
 
 /**
  * The shared row of the favorites dock and the search apps bar. [icon] draws the picture inside the
@@ -93,8 +134,15 @@ internal fun IconDockRow(
     modifier: Modifier = Modifier,
     scrollWhenOverflow: Boolean = false,
     capacity: Int = Int.MAX_VALUE,
+    reorder: DockReorder? = null,
     icon: @Composable (index: Int, corners: CardCorners) -> Unit,
 ) {
+    // The row is drawn above its neighbours (the search pill) while a favorite is being dragged.
+    val container = if (reorder != null) {
+        Modifier.zIndex(if (reorder.state.isBusy) 1f else 0f).reorderContainer(reorder.state)
+    } else {
+        Modifier
+    }
     if (count == 0) return
     val height = cardHeight(iconSize)
     val overflow = scrollWhenOverflow && count > capacity
@@ -108,6 +156,7 @@ internal fun IconDockRow(
         Row(
             modifier = modifier
                 .fillMaxWidth()
+                .then(container)
                 .then(if (overflow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = CardHorizontalMargin),
             horizontalArrangement = Arrangement.spacedBy(CardSpacing),
@@ -118,6 +167,7 @@ internal fun IconDockRow(
                     onClick = { onClick(index) },
                     onLongClick = onLongClick?.let { l -> { l(index) } },
                     modifier = if (overflow) Modifier.width(cardWidth) else Modifier.weight(1f),
+                    reorder = reorder?.let { SlotReorder(it, index) },
                 ) { icon(index, rowCorners(index, count)) }
             }
         }
@@ -135,6 +185,7 @@ internal fun IconDockRow(
         Row(
             modifier = modifier
                 .fillMaxWidth()
+                .then(container)
                 .then(if (overflow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = sidePadding),
             horizontalArrangement = when {
@@ -151,6 +202,7 @@ internal fun IconDockRow(
                     onClick = { onClick(index) },
                     onLongClick = onLongClick?.let { l -> { l(index) } },
                     modifier = Modifier.width(itemWidth),
+                    reorder = reorder?.let { SlotReorder(it, index) },
                 ) { icon(index, corners) }
             }
         }
@@ -169,12 +221,29 @@ private fun DockSlot(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier,
+    reorder: SlotReorder? = null,
     content: @Composable () -> Unit,
 ) {
     val icon by rememberRenderedIcon(iconKey, actions, iconEpoch)
     val cardColor = cardFill(icon).fill
     val haptics = LocalHapticFeedback.current
     val shape = remember(corners) { corners.toShape() }
+    if (reorder != null) {
+        // Taps, long-presses and drags are handled by the row (see [reorderContainer]); the slot lifts and moves.
+        ReorderSlot(
+            state = reorder.dock.state,
+            key = reorder.dock.keyOf(reorder.index),
+            index = reorder.index,
+            shape = shape,
+            label = label,
+            modifier = modifier
+                .height(height)
+                .clip(shape)
+                .then(if (cardColor != null) Modifier.background(cardColor) else Modifier),
+            moveActions = reorder.dock.moveActions(reorder.index),
+        ) { content() }
+        return
+    }
     Box(
         modifier = modifier
             .height(height)
@@ -195,6 +264,8 @@ private fun DockSlot(
         content()
     }
 }
+
+private class SlotReorder(val dock: DockReorder, val index: Int)
 
 /**
  * The search apps bar: while the search pill has text it takes the favorites dock's place, same

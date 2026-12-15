@@ -1,0 +1,71 @@
+package com.psyberition.arcessa.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReorderTest {
+    @Test fun moveShiftsTheOthersToMakeRoom() {
+        val list = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "c", "a", "d"), Reorder.move(list, 0, 2))
+        assertEquals(listOf("a", "d", "b", "c"), Reorder.move(list, 3, 1))
+        assertEquals(list, Reorder.move(list, 2, 2))
+        assertEquals(list, Reorder.move(list, -1, 2))
+        assertEquals(list, Reorder.move(list, 1, 4))
+    }
+
+    private fun row(count: Int, width: Float = 40f, gap: Float = 20f) =
+        List(count) { i -> SlotRect(i * (width + gap), 0f, i * (width + gap) + width, 40f) }
+
+    @Test fun aPointInsideASlotPicksIt() {
+        val slots = row(4)
+        assertEquals(0, Reorder.slotAt(10f, 20f, slots))
+        assertEquals(2, Reorder.slotAt(130f, 20f, slots))
+    }
+
+    @Test fun aPointInAGapPicksTheNearestSlot() {
+        val slots = row(4)
+        // Gap between slot 0 (0..40) and slot 1 (60..100): 45 is nearer to slot 0's centre, 55 to slot 1's.
+        assertEquals(0, Reorder.slotAt(45f, 20f, slots))
+        assertEquals(1, Reorder.slotAt(55f, 20f, slots))
+    }
+
+    @Test fun aPointBeyondTheEndsPicksTheEndSlots() {
+        val slots = row(3)
+        assertEquals(0, Reorder.slotAt(-300f, 500f, slots))
+        assertEquals(2, Reorder.slotAt(900f, -50f, slots))
+        assertNull(Reorder.slotAt(1f, 1f, emptyList()))
+    }
+
+    @Test fun aGridPicksInBothDimensions() {
+        val slots = listOf(
+            SlotRect(0f, 0f, 50f, 50f), SlotRect(60f, 0f, 110f, 50f),
+            SlotRect(0f, 60f, 50f, 110f), SlotRect(60f, 60f, 110f, 110f),
+        )
+        assertEquals(3, Reorder.slotAt(90f, 90f, slots))
+        assertEquals(2, Reorder.slotAt(20f, 80f, slots))
+        assertEquals(1, Reorder.slotAt(58f, 20f, slots))
+    }
+
+    @Test fun mirroredRowsPickTheSameWayBecauseGeometryDecides() {
+        // The same slots in drawing order: a right-to-left sorted dock needs no special case.
+        val slots = row(3)
+        assertEquals(2, Reorder.slotAt(125f, 10f, slots))
+    }
+
+    @Test fun aPressInAGapHitsNothing() {
+        val slots = row(3)
+        assertNull(Reorder.slotHit(50f, 20f, slots))
+        assertEquals(1, Reorder.slotHit(70f, 20f, slots))
+    }
+
+    @Test fun droppingFarOutsideCancels() {
+        assertFalse(Reorder.isOutside(10f, 10f, 0f, 0f, 300f, 60f, margin = 40f))
+        assertFalse(Reorder.isOutside(320f, 90f, 0f, 0f, 300f, 60f, margin = 40f))
+        assertTrue(Reorder.isOutside(10f, -41f, 0f, 0f, 300f, 60f, margin = 40f))
+        assertTrue(Reorder.isOutside(341f, 10f, 0f, 0f, 300f, 60f, margin = 40f))
+        assertTrue(Reorder.isOutside(10f, 101f, 0f, 0f, 300f, 60f, margin = 40f))
+    }
+}

@@ -59,6 +59,22 @@ class SettingsLayoutTest {
         assertEquals("30", subtitle(30, 12))
     }
 
+    @Test fun dockOrderIsAChoiceThatDefaultsToCustomAndIsSearchable() {
+        val row = entries().first { it.id == SettingId.DockOrder }
+        assertEquals(SettingKind.Choice, row.kind)
+        assertEquals("Custom", row.subtitle)
+        val recent = buildSettingEntries(true, "System icons", IconStyle(), app, dockOrderLabel = "Most used")
+            .first { it.id == SettingId.DockOrder }
+        assertEquals("Most used", recent.subtitle)
+        for (query in listOf("dock order", "sort favorites", "most used", "reorder")) {
+            assertTrue(query, filterSettings(entries(), query).any { it.id == SettingId.DockOrder })
+        }
+        // It sits with the other favorites setting, in the History section.
+        val ids = entries().map { it.id }
+        assertTrue(ids.indexOf(SettingId.DockOrder) < ids.indexOf("header_history"))
+        assertTrue(ids.indexOf(SettingId.DockOrder) > ids.indexOf("header_wallpaper"))
+    }
+
     @Test fun hiddenAppsAndHistoryExcludeRowsAreSearchable() {
         val all = buildSettingEntries(
             true, "System icons", IconStyle(), app,

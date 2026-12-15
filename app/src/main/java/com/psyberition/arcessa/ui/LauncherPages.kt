@@ -45,6 +45,7 @@ import com.psyberition.arcessa.R
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
@@ -90,7 +91,12 @@ fun HistoryScreen(
     // The favorites dock: capped to what fits, hidden when empty.
     val favorites by viewModel.favorites.collectAsState()
     val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
-    val dockItems = remember(favorites, capacity) { favorites.take(capacity) }
+    val dockSort by viewModel.dockSort.collectAsState()
+    val leftHanded by viewModel.leftHanded.collectAsState()
+    // What fits, first slot first; a sorted dock is drawn from the thumb's side.
+    val dockItems = remember(favorites, capacity, dockSort, leftHanded) {
+        DockOrder.visual(favorites.take(capacity), dockSort, leftHanded)
+    }
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
@@ -161,6 +167,11 @@ fun HistoryScreen(
                     iconSize = iconSize,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
+                    reorderEnabled = DockOrder.canReorder(dockSort),
+                    onReorder = viewModel::setFavoriteOrder,
+                    onReorderBlocked = {
+                        viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
+                    },
                 )
             },
             bottomBar = {

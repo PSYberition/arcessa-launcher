@@ -201,22 +201,6 @@ private fun ItemMenuDialog(
     LauncherDialog(dismiss) {
         DialogTitle(item.label, alignEnd = true)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
-            if (source == MenuSource.Dock) {
-                val dock = vm.favorites.collectAsState().value
-                val index = dock.indexOfFirst { it.key == item.key }
-                if (index > 0) {
-                    ActionRow(R.drawable.ic_arrow_left, "Move left") {
-                        vm.moveFavorite(item, -1)
-                        dismiss()
-                    }
-                }
-                if (index in 0 until dock.lastIndex) {
-                    ActionRow(R.drawable.ic_arrow_right, "Move right") {
-                        vm.moveFavorite(item, 1)
-                        dismiss()
-                    }
-                }
-            }
             val favoriteKeys by vm.favoriteKeys.collectAsState()
             val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
             if (isFavorite) {
