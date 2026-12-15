@@ -594,7 +594,7 @@ class MainActivity : FragmentActivity() {
                                 viewModel.unhideAllApps()
                                 setHiddenUnlocked(true)
                             },
-                            needsLockForUnhideAll = effectiveLock != HiddenLockMode.None,
+                            needsLockForUnhideAll = HiddenAppsLock.unhideAllNeedsLock(hiddenLockMode, deviceSecure, hiddenPinSet),
                         ),
                         onBack = {
                             setHiddenUnlocked(false)

@@ -77,7 +77,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private val search = SearchRepository(application, viewModelScope, repository.apps)
 
     private val historyStore = HistoryStore(application, viewModelScope)
-    private val favoriteStore = FavoritesStore(application)
+    private val favoriteStore = FavoritesStore(application, capacity = {
+        // Read by the one-time order migration, while the view model is still being built.
+        Favorites.capacity(
+            widthDp = application.resources.configuration.screenWidthDp.toFloat(),
+            iconDp = (if (repository.iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
+        )
+    })
     private val homeStore = HomeStore(application)
     private val launchCounts = LaunchCountsStore(application)
     private val visibility = AppVisibilityStore(application)
