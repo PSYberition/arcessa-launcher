@@ -368,7 +368,7 @@ private fun ItemMenuDialog(
         linked = linked,
         canUninstall = ItemMenuAction.Uninstall in cards,
     )
-    val ordered = ItemMenu.actions(facts).mapNotNull { cards[it] }
+    val ordered = ItemMenu.slots(facts).map { a -> a?.let { cards[it] } }
     // The pressed card's own colour tints the menu's cards, like the grid it came from.
     val icon by produceState(vm.cachedIcon(item.iconKey), item.iconKey) {
         if (value == null) value = vm.loadIcon(item.iconKey)
@@ -383,14 +383,14 @@ private fun ItemMenuDialog(
 
 /** The menu's cards, two to a row, placed by [HandOrder.rows] with the grid's grouped corners. */
 @Composable
-private fun MenuCardGrid(cards: List<MenuCard>, tint: CardFill, leftHanded: Boolean, modifier: Modifier = Modifier) {
+private fun MenuCardGrid(cards: List<MenuCard?>, tint: CardFill, leftHanded: Boolean, modifier: Modifier = Modifier) {
     val columns = MENU_COLUMNS
     val count = cards.size
     if (count == 0) return
     val rowCount = (count + columns - 1) / columns
     // Drawing positions, to tell which neighbours hold a card (a partial top row leaves gaps).
     val filled = HashSet<Int>()
-    for (i in 0 until count) filled += HandOrder.slotOf(i, count, columns, leftHanded)
+    for (i in 0 until count) if (cards[i] != null) filled += HandOrder.slotOf(i, count, columns, leftHanded)
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CardSpacing)) {
         for (row in 0 until rowCount) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CardSpacing)) {
@@ -401,6 +401,10 @@ private fun MenuCardGrid(cards: List<MenuCard>, tint: CardFill, leftHanded: Bool
                         continue
                     }
                     val card = cards[HandOrder.indexAt(slot, count, columns, leftHanded)]
+                    if (card == null) {
+                        Spacer(Modifier.weight(1f))
+                        continue
+                    }
                     val corners = cellCorners(row, column) { r, c ->
                         r in 0 until rowCount && c in 0 until columns && (r * columns + c) in filled
                     }

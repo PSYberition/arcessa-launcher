@@ -248,23 +248,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The favorites the dock shows, first slot first. */
     private fun dockShown(): List<HomeItem> = favorites.value.take(favoriteCapacity())
 
-    /**
-     * Moves [item] to the favorite next to it on screen in [direction], from the long-press menu. Only
-     * in the Custom order. Favorites past what fits the dock stay where they are.
-     */
-    fun moveFavoriteOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
-        if (!DockOrder.canReorder(dockSort.value)) return
-        val links = directory.value.links
-        val shown = dockShown()
-        val index = shown.indexOfFirst { it.key == item.key }
-        if (index < 0) return
-        val rows = _dockRowsShown.value
-        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
-        val target = DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) ?: return
-        val logical = Reorder.move(shown, index, target).map { History.canonicalKey(it.historyKey, links) }
-        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), logical) }
-    }
-
     // ---- Home page (Settings > Home mode) ----
 
     /** What the area above the dock shows while nothing is typed. */
@@ -405,15 +388,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val page = HomeLayout.pageOf(pages, item.historyKey, links) ?: return null
         val slot = pages[page].indexOf(HomeLayout.canonicalKey(item.historyKey, links))
         return if (slot < 0) null else HomeSlot(page, slot)
-    }
-
-    /** Moves [item] into the slot next to it on screen in [direction], swapping with what is there; nothing else moves. */
-    fun moveHomeItemOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
-        val at = homeSlotOf(item) ?: return
-        val capacity = _homeCapacity.value
-        if (capacity == Int.MAX_VALUE) return
-        val target = HomeGrid.neighbor(at.index, direction, _homeColumns.value, capacity, leftHanded.value) ?: return
-        homeStore.change { HomeLayout.swapSlots(HomeLayout.normalize(it, directory.value.links), at.page, at.index, target) }
     }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
