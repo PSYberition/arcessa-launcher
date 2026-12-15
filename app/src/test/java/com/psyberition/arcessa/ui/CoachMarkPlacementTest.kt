@@ -17,8 +17,15 @@ class CoachMarkPlacementTest {
     private val gap = 12f
     private val low = 140f
 
-    private fun place(left: Boolean, target: TutorialTarget, lowHeight: Float = low, popupHeight: Float = ph) =
-        coachMarkPlacement(left, w, h, pw, popupHeight, target, lowHeight, margin, gap)
+    private val minH = 140f
+
+    private fun place(
+        left: Boolean,
+        target: TutorialTarget,
+        lowHeight: Float = low,
+        popupHeight: Float = ph,
+        areaHeight: Float = h,
+    ) = coachMarkPlacement(left, w, areaHeight, pw, popupHeight, target, lowHeight, margin, gap, minH)
 
     @Test fun rightHandedSitsInTheBottomRightCorner() {
         for (target in listOf(TutorialTarget.None, TutorialTarget.Top)) {
@@ -70,10 +77,45 @@ class CoachMarkPlacementTest {
         assertTrue(p.aboveTarget)
     }
 
-    @Test fun aTallPopupWithNoRoomAboveALowTargetStaysAtTheBottom() {
-        // Large fonts: the popup can't fit above the low controls, so it stays at the bottom and scrolls.
+    @Test fun aTallPopupWithNoRoomAboveALowTargetShrinksToFitAboveIt() {
+        // Large fonts: the popup can't fit above the low controls at full height, so it shrinks to the
+        // room above them (its text scrolls) instead of dropping to the bottom and covering them.
         val p = place(left = false, TutorialTarget.Bottom, lowHeight = 600f, popupHeight = 300f)
-        assertEquals(h - margin - 300f, p.y, 0f)
+        val room = h - 600f - gap
+        assertEquals(room, p.height, 0f)
+        assertEquals(0f, p.y, 0f)
+        assertEquals(h - 600f - gap, p.y + p.height, 0f)
+        assertTrue(p.aboveTarget)
+    }
+
+    @Test fun aLandscapeCardTooTallForALowTargetShrinksAboveItRightHanded() {
+        // Phone landscape: about 360dp usable, a 260dp card and low controls of 140dp.
+        val lh = 360f
+        val p = place(left = false, TutorialTarget.Bottom, areaHeight = lh)
+        val targetTop = lh - low
+        assertEquals(targetTop - gap, p.height, 0f)
+        assertTrue(p.height < ph && p.height >= minH)
+        assertTrue(p.y + p.height <= targetTop - gap)
+        assertEquals(w - margin - pw, p.x, 0f)
+        assertTrue(p.aboveTarget)
+    }
+
+    @Test fun aLandscapeCardTooTallForALowTargetShrinksAboveItLeftHanded() {
+        val lh = 360f
+        val p = place(left = true, TutorialTarget.Bottom, areaHeight = lh)
+        val targetTop = lh - low
+        assertEquals(targetTop - gap, p.height, 0f)
+        assertTrue(p.height < ph && p.height >= minH)
+        assertTrue(p.y + p.height <= targetTop - gap)
+        assertEquals(margin, p.x, 0f)
+        assertTrue(p.aboveTarget)
+    }
+
+    @Test fun aLowTargetWithNoRoomForEvenTheMinimumFallsBackToTheBottom() {
+        // Only 88dp above the controls, less than the minimum, so covering them is the last resort.
+        val p = place(left = false, TutorialTarget.Bottom, lowHeight = 700f)
+        assertEquals(h - margin - ph, p.y, 0f)
+        assertEquals(ph, p.height, 0f)
         assertFalse(p.aboveTarget)
     }
 

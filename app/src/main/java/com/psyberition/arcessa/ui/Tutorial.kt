@@ -122,7 +122,8 @@ internal val TagEditorSteps = listOf(
  * shape and the surface style's card fill, and scrolls when large fonts need it.
  *
  * [bottomControlsHeight] is the height, from the bottom of the safe area, of the low controls
- * (search bar, dock or tag banner) that the Bottom steps explain.
+ * (search bar, dock or tag banner) that the Bottom steps explain. A card too tall to fit above them
+ * shrinks to the space above, down to [CoachMarkMinHeight], and its text scrolls.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -165,7 +166,7 @@ fun TutorialOverlay(
         val shape = CardCorners.All.toShape()
         Column(
             Modifier
-                .widthIn(max = 420.dp)
+                .widthIn(max = CoachMarkMaxWidth)
                 .fillMaxWidth()
                 .clip(shape)
                 .surfaceFill(surface, shape)
@@ -277,26 +278,30 @@ fun TutorialOverlay(
         val margin = CoachMarkMargin.roundToPx()
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val card = measurables.first().measure(
-            constraints.copy(
-                minWidth = 0,
-                minHeight = 0,
-                maxWidth = (width - 2 * margin).coerceAtLeast(0),
-                maxHeight = (height - 2 * margin).coerceAtLeast(0),
-            ),
-        )
+        val cardWidth = minOf((width - 2 * margin).coerceAtLeast(0), CoachMarkMaxWidth.roundToPx())
+        val cardMaxHeight = (height - 2 * margin).coerceAtLeast(0)
+        val cardConstraints = constraints.copy(minWidth = 0, minHeight = 0, maxWidth = cardWidth, maxHeight = cardMaxHeight)
+        // A card can only be measured once, so its natural height comes from its intrinsic height.
+        val naturalHeight = measurables.first().maxIntrinsicHeight(cardWidth).coerceIn(0, cardMaxHeight)
         val place = coachMarkPlacement(
             leftHanded = leftHanded,
             areaWidth = width.toFloat(),
             areaHeight = height.toFloat(),
-            popupWidth = card.width.toFloat(),
-            popupHeight = card.height.toFloat(),
+            popupWidth = cardWidth.toFloat(),
+            popupHeight = naturalHeight.toFloat(),
             target = step.target,
             lowTargetHeight = lowTargetPx,
             margin = margin.toFloat(),
             gap = CoachMarkGap.roundToPx().toFloat(),
+            minHeight = CoachMarkMinHeight.roundToPx().toFloat(),
         )
-        layout(width, height) { card.place(place.x.roundToInt(), place.y.roundToInt()) }
+        val limit = place.height.roundToInt().coerceIn(0, cardMaxHeight)
+        val card = measurables.first().measure(
+            if (limit < naturalHeight) cardConstraints.copy(maxHeight = limit) else cardConstraints,
+        )
+        // Keep the edge next to the target (or the bottom margin) fixed if the measured height differs.
+        val y = if (place.belowTarget) place.y else place.y + place.height - card.height
+        layout(width, height) { card.place(place.x.roundToInt(), y.roundToInt().coerceAtLeast(0)) }
     }
 }
 
@@ -305,3 +310,9 @@ private val CoachMarkMargin = 20.dp
 
 /** Space between a tutorial popup and the element it explains. */
 private val CoachMarkGap = 12.dp
+
+/** The shortest a tutorial card is shrunk to so it stays clear of what it explains. */
+private val CoachMarkMinHeight = 140.dp
+
+/** The widest a tutorial card gets. */
+private val CoachMarkMaxWidth = 420.dp

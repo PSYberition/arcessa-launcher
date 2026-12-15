@@ -12,16 +12,28 @@ enum class TutorialTarget {
     Bottom,
 }
 
-/** A tutorial popup's place inside its area, in pixels from the area's top-left. */
-data class CoachMarkPlacement(val x: Float, val y: Float, val aboveTarget: Boolean)
+/**
+ * A tutorial popup's place inside its area, in pixels from the area's top-left. [height] is the height the
+ * popup should use: its measured height, or less when it has to shrink to stay clear of its target.
+ */
+data class CoachMarkPlacement(
+    val x: Float,
+    val y: Float,
+    val aboveTarget: Boolean,
+    val height: Float = 0f,
+    /** True when the popup sits just below its target, so its top edge (not its bottom edge) is pinned. */
+    val belowTarget: Boolean = false,
+)
 
 /**
  * The one placement rule for every tutorial popup and coach mark.
  * - Across: the popup hugs the thumb side, right for right-handed users and left for left-handed ones.
  * - Down: it sits at the bottom by default. If that spot would cover the element the step explains
  *   (a low target, or a middle one that reaches down), it moves to just above that element, still on
- *   the thumb side. If there isn't room above, it goes just below the element instead, and if neither
- *   fits it stays at the bottom.
+ *   the thumb side. If there isn't room above, it goes just below the element instead.
+ * - If neither fits at full height, the popup shrinks to the room above the element (or, failing that,
+ *   below it), down to [minHeight], and its text scrolls inside. Only when even [minHeight] won't fit
+ *   on either side does it stay at the bottom and cover the element.
  */
 fun coachMarkPlacement(
     leftHanded: Boolean,
@@ -34,8 +46,17 @@ fun coachMarkPlacement(
     lowTargetHeight: Float,
     margin: Float,
     gap: Float,
+    /** The shortest the popup may be shrunk to while staying clear of its target. */
+    minHeight: Float = 0f,
 ): CoachMarkPlacement {
     val x = if (leftHanded) margin else (areaWidth - margin - popupWidth).coerceAtLeast(margin)
+    fun bottom(height: Float) =
+        CoachMarkPlacement(x, (areaHeight - margin - height).coerceAtLeast(0f), aboveTarget = false, height = height)
+    fun above(top: Float, height: Float) =
+        CoachMarkPlacement(x, (top - height).coerceAtLeast(0f), aboveTarget = true, height = height)
+    fun below(top: Float, height: Float) =
+        CoachMarkPlacement(x, top, aboveTarget = false, height = height, belowTarget = true)
+
     val bottomY = (areaHeight - margin - popupHeight).coerceAtLeast(0f)
     val band: Pair<Float, Float>? = when (target) {
         TutorialTarget.None, TutorialTarget.Top -> null
@@ -43,11 +64,17 @@ fun coachMarkPlacement(
         TutorialTarget.Bottom -> (areaHeight - lowTargetHeight).coerceIn(0f, areaHeight) to areaHeight
     }
     if (band == null || bottomY + popupHeight + gap <= band.first || bottomY >= band.second + gap) {
-        return CoachMarkPlacement(x, bottomY, aboveTarget = false)
+        return bottom(popupHeight)
     }
-    val aboveY = band.first - gap - popupHeight
-    if (aboveY >= 0f) return CoachMarkPlacement(x, aboveY, aboveTarget = true)
-    val belowY = band.second + gap
-    if (belowY + popupHeight <= areaHeight - margin) return CoachMarkPlacement(x, belowY, aboveTarget = false)
-    return CoachMarkPlacement(x, bottomY, aboveTarget = false)
+    val aboveBottom = band.first - gap
+    val aboveRoom = aboveBottom.coerceAtLeast(0f)
+    val belowTop = band.second + gap
+    val belowRoom = (areaHeight - margin - belowTop).coerceAtLeast(0f)
+    if (aboveRoom >= popupHeight) return above(aboveBottom, popupHeight)
+    if (belowRoom >= popupHeight) return below(belowTop, popupHeight)
+    // A popup already shorter than the minimum is never shrunk further.
+    val floor = minOf(minHeight, popupHeight)
+    if (aboveRoom >= floor && aboveRoom > 0f) return above(aboveBottom, aboveRoom)
+    if (belowRoom >= floor && belowRoom > 0f) return below(belowTop, belowRoom)
+    return bottom(popupHeight)
 }
