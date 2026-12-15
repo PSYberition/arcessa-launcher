@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,14 +35,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import com.psyberition.arcessa.data.TutorialStore
+import com.psyberition.arcessa.data.HandOrder
+import kotlin.math.roundToInt
 
 /** A button a tutorial step can offer to do something right there, using the normal Settings flow. */
 /** What a tutorial button does; Favorites and IconPack open a picker and return to the tutorial. */
 enum class TutorialAction { Contacts, Shortcuts, Favorites, IconPack }
 
 /** One step of a tutorial: a short title and one or two sentences, and optionally buttons that turn something on. */
-data class TutorialStep(val title: String, val body: String, val actions: List<TutorialAction> = emptyList())
+data class TutorialStep(
+    val title: String,
+    val body: String,
+    val actions: List<TutorialAction> = emptyList(),
+    /** Where the element this step explains is, so the popup never covers it (see [coachMarkPlacement]). */
+    val target: TutorialTarget = TutorialTarget.Bottom,
+)
 
 /** The steps of the tutorial [id]; empty for an unknown id. */
 fun tutorialSteps(id: String): List<TutorialStep> = when (id) {
@@ -65,6 +75,7 @@ private val BasicsSteps = listOf(
     TutorialStep(
         "App options",
         "Long-press any app to open its menu, with options like favorites, rename and uninstall.",
+        target = TutorialTarget.Middle,
     ),
     TutorialStep(
         "Favorites",
@@ -93,6 +104,7 @@ internal val TagEditorSteps = listOf(
     TutorialStep(
         "What's in the tag",
         "Apps in the tag shrink slightly and get a colored outline and a check. Search for an app to find it faster; your choices are kept.",
+        target = TutorialTarget.Middle,
     ),
     TutorialStep(
         "When you're done",
@@ -101,9 +113,16 @@ internal val TagEditorSteps = listOf(
 )
 
 /**
- * A tutorial as a light coach-mark card over a dimmed screen. Every step shows Skip; Next moves on
- * and the last step's Done finishes. Skip, Done and Back all call [onFinish], which marks it seen.
- * The card follows the handedness, the surface style and large fonts (it scrolls when needed).
+ * A tutorial as a coach-mark card over a dimmed screen. Every step shows Skip; Next moves on and the
+ * last step's Done finishes. Skip, Done and Back all call [onFinish], which marks it seen.
+ *
+ * The card is placed by the shared [coachMarkPlacement]: in the bottom thumb corner for the current
+ * hand, or just above the element the step explains when that element is low. Its buttons sit on the
+ * thumb side in [HandOrder] order (the main button nearest the thumb). It uses the shared M3 card
+ * shape and the surface style's card fill, and scrolls when large fonts need it.
+ *
+ * [bottomControlsHeight] is the height, from the bottom of the safe area, of the low controls
+ * (search bar, dock or tag banner) that the Bottom steps explain.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -116,6 +135,7 @@ fun TutorialOverlay(
     favoritesCount: Int = 0,
     iconPacksAvailable: Boolean = false,
     iconPackLabel: String? = null,
+    bottomControlsHeight: Dp = 0.dp,
 ) {
     val steps = remember(id) { tutorialSteps(id) }
     if (steps.isEmpty()) {
@@ -127,24 +147,24 @@ fun TutorialOverlay(
     val last = index >= steps.lastIndex
     val surface = LocalSurface.current
     val handedness = LocalHandedness.current
+    val leftHanded = handedness == Handedness.Left
     val accent = rememberAccentColor()
+    val lowTargetPx = with(LocalDensity.current) { bottomControlsHeight.toPx() }
 
     BackHandler(onBack = onFinish)
 
-    Box(
-        Modifier
+    Layout(
+        modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.55f))
             // Swallow taps so nothing underneath is opened while the tutorial is up.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-            .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val shape = RoundedCornerShape(28.dp)
+            .safeDrawingPadding(),
+        content = {
+        // A lone card: every corner is large, as for any card with no neighbours.
+        val shape = CardCorners.All.toShape()
         Column(
             Modifier
-                .padding(top = 32.dp)
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .clip(shape)
@@ -218,7 +238,8 @@ fun TutorialOverlay(
             }
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // Step dots on the outer side, Skip and Next on the other; mirrored when left-handed.
+                // Step dots on the outer side; the buttons on the thumb side, in HandOrder order
+                // (logical order: the main button first, then Skip), so the main button is nearest the thumb.
                 val dots: @Composable () -> Unit = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         steps.indices.forEach { i ->
@@ -231,22 +252,56 @@ fun TutorialOverlay(
                         }
                     }
                 }
+                val main: @Composable () -> Unit = {
+                    PillButton(if (last) "Done" else "Next", onClick = { if (last) onFinish() else index++ }, primary = true)
+                }
+                val skip: @Composable () -> Unit = { PillButton("Skip", onClick = onFinish) }
                 val buttons: @Composable () -> Unit = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PillButton("Skip", onClick = onFinish)
-                        PillButton(if (last) "Done" else "Next", onClick = { if (last) onFinish() else index++ }, primary = true)
+                        HandOrder.arrange(listOf(main, skip), leftHanded).forEach { it() }
                     }
                 }
-                if (handedness == Handedness.Right) {
-                    dots()
-                    Spacer(Modifier.weight(1f).width(8.dp))
+                if (leftHanded) {
                     buttons()
+                    Spacer(Modifier.weight(1f).width(8.dp))
+                    dots()
                 } else {
-                    buttons()
-                    Spacer(Modifier.weight(1f).width(8.dp))
                     dots()
+                    Spacer(Modifier.weight(1f).width(8.dp))
+                    buttons()
                 }
             }
         }
+        },
+    ) { measurables, constraints ->
+        val margin = CoachMarkMargin.roundToPx()
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val card = measurables.first().measure(
+            constraints.copy(
+                minWidth = 0,
+                minHeight = 0,
+                maxWidth = (width - 2 * margin).coerceAtLeast(0),
+                maxHeight = (height - 2 * margin).coerceAtLeast(0),
+            ),
+        )
+        val place = coachMarkPlacement(
+            leftHanded = leftHanded,
+            areaWidth = width.toFloat(),
+            areaHeight = height.toFloat(),
+            popupWidth = card.width.toFloat(),
+            popupHeight = card.height.toFloat(),
+            target = step.target,
+            lowTargetHeight = lowTargetPx,
+            margin = margin.toFloat(),
+            gap = CoachMarkGap.roundToPx().toFloat(),
+        )
+        layout(width, height) { card.place(place.x.roundToInt(), place.y.roundToInt()) }
     }
 }
+
+/** Space between a tutorial popup and the screen edges. */
+private val CoachMarkMargin = 20.dp
+
+/** Space between a tutorial popup and the element it explains. */
+private val CoachMarkGap = 12.dp
