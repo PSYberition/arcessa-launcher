@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
+import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.SearchApp
 
 /** Where a long-pressed card is: the menu offers different extras (remove from history, move in the dock). */
@@ -201,6 +203,29 @@ private fun ItemMenuDialog(
     LauncherDialog(dismiss) {
         DialogTitle(item.label, alignEnd = true)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            val dockSort by vm.dockSort.collectAsState()
+            if (source == MenuSource.Dock && DockOrder.canReorder(dockSort)) {
+                // Move left/right follow the screen, whichever side the first slot is on.
+                val leftHanded by vm.leftHanded.collectAsState()
+                val favorites by vm.favorites.collectAsState()
+                val capacity = remember { vm.favoriteCapacity() }
+                val drawn = remember(favorites, capacity, dockSort, leftHanded) {
+                    DockOrder.visual(favorites.take(capacity), dockSort, leftHanded)
+                }
+                val index = drawn.indexOfFirst { it.key == item.key }
+                if (index > 0) {
+                    ActionRow(R.drawable.ic_arrow_left, "Move left") {
+                        vm.moveFavoriteVisually(item, -1)
+                        dismiss()
+                    }
+                }
+                if (index in 0 until drawn.lastIndex) {
+                    ActionRow(R.drawable.ic_arrow_right, "Move right") {
+                        vm.moveFavoriteVisually(item, 1)
+                        dismiss()
+                    }
+                }
+            }
             val favoriteKeys by vm.favoriteKeys.collectAsState()
             val isFavorite = androidx.compose.runtime.remember(item, favoriteKeys, links) { vm.isFavorite(item, favoriteKeys) }
             if (isFavorite) {

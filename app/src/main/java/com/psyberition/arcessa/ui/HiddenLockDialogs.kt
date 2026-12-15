@@ -49,8 +49,10 @@ class HiddenLockActions(
     val setPin: suspend (String) -> Unit,
     /** Opens Android's settings to add a screen lock. */
     val setUpDeviceLock: () -> Unit,
-    /** Unhides every app and removes the lock. The page is already unlocked, so nothing is asked again. */
+    /** Unhides every app and removes the lock, after the lock was passed when one is set. */
     val unhideAll: () -> Unit,
+    /** Whether Unhide all has to pass the lock first (see [com.psyberition.arcessa.data.HiddenAppsLock.unhideAllNeedsLock]). */
+    val needsLockForUnhideAll: Boolean = false,
 )
 
 /** The lock picker: Device, Custom PIN or None. */

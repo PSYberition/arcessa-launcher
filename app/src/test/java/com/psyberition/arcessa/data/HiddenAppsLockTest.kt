@@ -142,6 +142,17 @@ class HiddenAppsLockTest {
         assertFalse(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Pin, deviceSecure = true, pinSet = false))
     }
 
+    @Test fun unhideAllAsksForALockThatApplies() {
+        // No lock: the confirm dialog is enough.
+        assertFalse(HiddenAppsLock.unhideAllNeedsLock(HiddenLockMode.None, deviceSecure = true, pinSet = false))
+        // Device lock or Custom PIN applies: ask for it, even though the page is already open.
+        assertTrue(HiddenAppsLock.unhideAllNeedsLock(HiddenLockMode.Device, deviceSecure = true, pinSet = false))
+        assertTrue(HiddenAppsLock.unhideAllNeedsLock(HiddenLockMode.Pin, deviceSecure = false, pinSet = true))
+        // A lock that no longer applies (screen lock removed, PIN missing) asks nothing.
+        assertFalse(HiddenAppsLock.unhideAllNeedsLock(HiddenLockMode.Device, deviceSecure = false, pinSet = false))
+        assertFalse(HiddenAppsLock.unhideAllNeedsLock(HiddenLockMode.Pin, deviceSecure = true, pinSet = false))
+    }
+
     @Test fun forgotPinHintOnlyForACustomPinWithNoScreenLock() {
         val hint = "Forgot your PIN? Clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage."
         assertEquals(hint, HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.Pin, deviceSecure = false, pinSet = true))

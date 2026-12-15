@@ -52,15 +52,39 @@ object DockOrder {
     }
 
     /**
-     * Whether the dock draws a sorted list right to left. The first slot of a sorted dock is the one
-     * nearest the thumb, so a right-handed layout (thumb on the right) puts it at the right edge and
-     * a left-handed one at the left. Custom is the user's own left-to-right order, as before.
+     * Whether the dock draws its list right to left. The first slot is the one nearest the thumb, so a
+     * right-handed layout (thumb on the right) puts it at the right edge and a left-handed one at the
+     * left. This holds for every mode, Custom included: the saved Custom order is logical (first slot
+     * first) and only the drawing is mirrored. The dock is one row, so this is the shared rule in
+     * [HandOrder] applied to a single row.
      */
-    fun mirrored(mode: DockSort, leftHanded: Boolean): Boolean = mode != DockSort.Custom && !leftHanded
+    @Suppress("UNUSED_PARAMETER")
+    fun mirrored(mode: DockSort, leftHanded: Boolean): Boolean = HandOrder.mirrored(leftHanded)
 
     /** [logical] (first slot first) in the order it is drawn, left to right. */
     fun <T> visual(logical: List<T>, mode: DockSort, leftHanded: Boolean): List<T> =
-        if (mirrored(mode, leftHanded)) logical.asReversed() else logical
+        HandOrder.arrange(logical, leftHanded)
+
+    /**
+     * The logical order (first slot first) behind [visual] (left to right, as drawn or as handed back
+     * after a drag). Mirroring twice gives the original, so this is [visual] again.
+     */
+    fun <T> logical(visual: List<T>, mode: DockSort, leftHanded: Boolean): List<T> =
+        HandOrder.logical(visual, leftHanded)
+
+    /**
+     * Whether a drag that couldn't reorder should say the dock is sorted. Only the sorted modes say so;
+     * in Custom a drag with a single favorite (nothing to move) just does nothing.
+     */
+    fun dragBlockedBySort(mode: DockSort): Boolean = !canReorder(mode)
+
+    /**
+     * One-time change of saved Custom orders to logical order. Before, Custom was always saved and drawn
+     * left to right, so a right-handed user's saved order is reversed once to keep the dock looking the
+     * same now that right-handed Custom is drawn from the right. Left-handed orders already match.
+     */
+    fun migrateCustomOrder(saved: List<String>, leftHanded: Boolean): List<String> =
+        if (leftHanded) saved else saved.asReversed()
 }
 
 /**
@@ -96,6 +120,10 @@ object LaunchCounts {
         return counts.filterKeys { History.canonicalKey(it, links) != canonical }
     }
 
+    /** [counts] without the shortcut entries of [packageName] (see [AppVisibility.shortcutPackage]). */
+    fun removeShortcutsOf(counts: Map<String, Int>, packageName: String): Map<String, Int> =
+        counts.filterKeys { AppVisibility.shortcutPackage(it) != packageName }
+
     /** The counts with every key as its canonical key (links may have changed since); merged ones add up. */
     fun merged(counts: Map<String, Int>, links: LinkState): Map<String, Int> {
         val out = HashMap<String, Int>()
@@ -128,6 +156,9 @@ class LaunchCountsStore(context: Context) {
     fun record(key: String, links: LinkState) = change { LaunchCounts.record(it, key, links) }
 
     fun remove(key: String, links: LinkState) = change { LaunchCounts.remove(it, key, links) }
+
+    /** Forgets the counts of [packageName]'s shortcuts, when the package becomes fully hidden. */
+    fun removeShortcutsOf(packageName: String) = change { LaunchCounts.removeShortcutsOf(it, packageName) }
 
     /** Forgets every count, like clearing the history. */
     fun clear() {

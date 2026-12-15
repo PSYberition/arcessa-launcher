@@ -589,10 +589,11 @@ class MainActivity : FragmentActivity() {
                             },
                             setUpDeviceLock = ::openDeviceLockSetup,
                             unhideAll = {
-                                // Already unlocked: the list is open. The lock goes with the hidden list.
+                                // The lock goes with the hidden list; a lock that is set was verified first.
                                 viewModel.unhideAllApps()
                                 setHiddenUnlocked(true)
                             },
+                            needsLockForUnhideAll = effectiveLock != HiddenLockMode.None,
                         ),
                         onBack = {
                             setHiddenUnlocked(false)

@@ -29,6 +29,7 @@ import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.FavoritesStore
+import com.psyberition.arcessa.data.Reorder
 import com.psyberition.arcessa.data.LaunchCounts
 import com.psyberition.arcessa.data.LaunchCountsStore
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -143,7 +144,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /**
      * The favorites dock's items, first slot first, built off the main thread whenever something
      * changes. In Custom that is the user's saved order; Recent and Most used only arrange a copy of it,
-     * so Custom comes back untouched. The dock draws a sorted list from the thumb's side (see [DockOrder.visual]).
+     * so Custom comes back untouched. The dock draws the list from the thumb's side (see [DockOrder.visual]).
      */
     val favorites: StateFlow<List<HomeItem>> = combine(
         directory, favoriteStore.entries, historyStore.entries, launchCounts.counts, dockSort,
@@ -178,15 +179,32 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
     /**
-     * The user's new manual order for the dock, [items] in their new places (a drag, or the screen
-     * reader's Move actions). Favorites not among [items], such as hidden ones, keep their places.
+     * The user's new manual order for the dock, [items] in their new places as drawn, left to right (a
+     * drag, or the screen reader's Move actions). It is turned back into logical order (first slot
+     * first) for saving. Favorites not among [items], such as hidden ones, keep their places.
      * Only the Custom order is ever changed this way.
      */
     fun setFavoriteOrder(items: List<HomeItem>) {
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val ordered = items.map { History.canonicalKey(it.historyKey, links) }
+        val drawn = items.map { History.canonicalKey(it.historyKey, links) }
+        val ordered = DockOrder.logical(drawn, dockSort.value, leftHanded.value)
         favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), ordered) }
+    }
+
+    /**
+     * Moves [item] one place to the left ([delta] -1) or right (+1) as the dock is drawn, from the
+     * long-press menu. Only in the Custom order. Favorites past what fits the dock stay where they are.
+     */
+    fun moveFavoriteVisually(item: HomeItem, delta: Int) {
+        if (!DockOrder.canReorder(dockSort.value)) return
+        val links = directory.value.links
+        val shown = favorites.value.take(favoriteCapacity())
+        val drawn = DockOrder.visual(shown, dockSort.value, leftHanded.value)
+        val from = drawn.indexOfFirst { it.key == item.key }
+        val to = from + delta
+        if (from < 0 || to !in drawn.indices) return
+        setFavoriteOrder(Reorder.move(drawn, from, to))
     }
 
     /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
@@ -455,6 +473,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             hidden,
         )
         launchCounts.remove(app.linkKey, dir.links)
+        // Like history, the shortcuts of a fully hidden package lose their counts too.
+        if (fullyHidden) launchCounts.removeShortcutsOf(pkg)
         historyStore.edit(
             transform = {
                 if (hiding) AppVisibility.purgeOnHide(it, app.linkKey, pkg, fullyHidden, dir.links)

@@ -440,7 +440,12 @@ fun HiddenAppsScreen(
             lockSet = lock.mode != HiddenLockMode.None,
             onConfirm = {
                 confirmUnhideAll = false
-                lock.unhideAll()
+                // Unhide all removes the lock too, so a lock that is set is asked for first.
+                if (lock.needsLockForUnhideAll) {
+                    lock.verifyCurrent("Confirm it's you to unhide all apps") { ok -> if (ok) lock.unhideAll() }
+                } else {
+                    lock.unhideAll()
+                }
             },
             onDismiss = { confirmUnhideAll = false },
         )

@@ -85,6 +85,8 @@ class ReorderState<K : Any> internal constructor(
     // What the caller last handed in (updated on every composition).
     private var upstream: List<K> = emptyList()
     private var enabled = false
+    // Whether reordering is allowed by the caller at all (the mode), apart from having enough items to move.
+    private var reorderable = false
     private var onReorder: (List<K>) -> Unit = {}
     private var onClick: (K) -> Unit = {}
     private var onLongClick: (K) -> Unit = {}
@@ -124,6 +126,7 @@ class ReorderState<K : Any> internal constructor(
         onBlocked: () -> Unit,
     ) {
         upstream = keys
+        reorderable = enabled
         this.enabled = enabled && keys.size > 1
         this.haptics = haptics
         this.cancelMarginPx = cancelMarginPx
@@ -210,6 +213,9 @@ class ReorderState<K : Any> internal constructor(
         pointer = point
         grab = point - Offset(rect.left, rect.top)
     }
+
+    /** Whether a drag that can't reorder should tell the user why: only when the caller turned reordering off. */
+    internal val blockedByCaller: Boolean get() = !reorderable
 
     internal fun blocked() = onBlocked()
 
@@ -376,7 +382,7 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
         }
         if (!moved && change.far()) {
             moved = true
-            if (!state.canReorder) state.blocked()
+            if (!state.canReorder && state.blockedByCaller) state.blocked()
         }
         if (moved && state.canReorder) {
             state.dragTo(change.position)

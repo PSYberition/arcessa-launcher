@@ -48,11 +48,59 @@ class DockOrderTest {
         assertEquals(logical, DockOrder.visual(logical, DockSort.MostUsed, leftHanded = true))
     }
 
-    @Test fun customIsDrawnLeftToRightForBothHands() {
+    @Test fun customIsMirroredLikeTheSortedModes() {
         val logical = listOf("1", "2", "3")
-        assertEquals(logical, DockOrder.visual(logical, DockSort.Custom, leftHanded = false))
+        // Right-handed: the first Custom favorite is the rightmost, like Recent and Most used.
+        assertEquals(listOf("3", "2", "1"), DockOrder.visual(logical, DockSort.Custom, leftHanded = false))
+        assertTrue(DockOrder.mirrored(DockSort.Custom, leftHanded = false))
+        // Left-handed: the first is the leftmost.
         assertEquals(logical, DockOrder.visual(logical, DockSort.Custom, leftHanded = true))
-        assertFalse(DockOrder.mirrored(DockSort.Custom, leftHanded = false))
+    }
+
+    @Test fun aDrawnOrderTurnsBackIntoTheLogicalOne() {
+        val logical = listOf("1", "2", "3")
+        for (left in listOf(false, true)) {
+            for (mode in DockSort.entries) {
+                val drawn = DockOrder.visual(logical, mode, left)
+                assertEquals(logical, DockOrder.logical(drawn, mode, left))
+            }
+        }
+    }
+
+    @Test fun switchingHandsKeepsTheLogicalOrderAndMovesTheFirstSlotToTheOtherThumb() {
+        val logical = listOf("first", "second", "third")
+        assertEquals("first", DockOrder.visual(logical, DockSort.Custom, leftHanded = false).last())
+        assertEquals("first", DockOrder.visual(logical, DockSort.Custom, leftHanded = true).first())
+    }
+
+    @Test fun migrationReversesRightHandedSavedOrdersOnly() {
+        val saved = listOf("left", "middle", "right")
+        // Right-handed: saved left to right, so reversed to keep the same look once drawn from the right.
+        val migrated = DockOrder.migrateCustomOrder(saved, leftHanded = false)
+        assertEquals(listOf("right", "middle", "left"), migrated)
+        assertEquals(saved, DockOrder.visual(migrated, DockSort.Custom, leftHanded = false))
+        // Left-handed: unchanged.
+        assertEquals(saved, DockOrder.migrateCustomOrder(saved, leftHanded = true))
+        assertEquals(emptyList<String>(), DockOrder.migrateCustomOrder(emptyList(), leftHanded = false))
+    }
+
+    @Test fun onlySortedModesSayTheDockIsSortedWhenADragIsBlocked() {
+        assertFalse(DockOrder.dragBlockedBySort(DockSort.Custom))
+        assertTrue(DockOrder.dragBlockedBySort(DockSort.Recent))
+        assertTrue(DockOrder.dragBlockedBySort(DockSort.MostUsed))
+    }
+
+    @Test fun hidingAFullyHiddenPackageDropsItsShortcutsLaunchCounts() {
+        val counts = linkedMapOf(
+            "app:a/.Main#0" to 3,
+            "shortcut:a/one#0" to 2,
+            "shortcut:b/two#0" to 4,
+            "shortcut:ab/three#0" to 1,
+        )
+        assertEquals(
+            mapOf("app:a/.Main#0" to 3, "shortcut:b/two#0" to 4, "shortcut:ab/three#0" to 1),
+            LaunchCounts.removeShortcutsOf(counts, "a"),
+        )
     }
 
     @Test fun onlyCustomCanBeReordered() {
