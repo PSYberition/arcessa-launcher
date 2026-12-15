@@ -53,4 +53,12 @@ object SettingAvailability {
         } else {
             "For you uses Material You colors, which need Android 12 or newer."
         }
+
+    /**
+     * Why App shortcuts can't be read, or null when they can. Android only lets the home app read other
+     * apps' shortcuts, so without the default launcher role the Shortcuts page lists nothing. The stored
+     * switches are not changed; they apply again once Arcessa is the default launcher.
+     */
+    fun shortcutsUnavailableReason(hasAccess: Boolean): String? =
+        if (hasAccess) null else "Shortcuts can only be read while Arcessa is your default launcher."
 }
