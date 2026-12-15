@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
@@ -437,6 +438,10 @@ fun GridSizeDialog(
     autoColumns: (GridSurface) -> Int?,
     onChange: (GridSurface, GridSpec) -> Unit,
     onDismiss: () -> Unit,
+    /** The dock's rows right now (within [maxDockRows]) and the most this screen allows. */
+    dockRows: Int = 1,
+    maxDockRows: Int = 1,
+    onDockRows: (Int) -> Unit = {},
 ) {
     SettingsDialogFrame(title = "Grid size", onDismiss = onDismiss) {
         for (surface in GridSurface.entries) {
@@ -454,6 +459,20 @@ fun GridSizeDialog(
                 maxColumns = maxColumns,
                 onColumns = { onChange(surface, spec.copy(columns = it)) },
             )
+            if (surface == GridSurface.Dock) {
+                StepperRow(
+                    icon = R.drawable.ic_apps,
+                    title = "Rows",
+                    subtitle = if (maxDockRows <= 1) "One row fits this screen" else "Up to $maxDockRows on this screen. Fills from the bottom row",
+                    value = DockRows.clamp(dockRows, maxDockRows).toString(),
+                    lessDescription = "Fewer rows, Dock",
+                    moreDescription = "More rows, Dock",
+                    lessEnabled = dockRows > 1,
+                    moreEnabled = dockRows < maxDockRows,
+                    onLess = { onDockRows(DockRows.step(dockRows, up = false, max = maxDockRows)) },
+                    onMore = { onDockRows(DockRows.step(dockRows, up = true, max = maxDockRows)) },
+                )
+            }
             DialogOptionRow(
                 label = "Name tags",
                 selected = false,
@@ -519,6 +538,52 @@ private fun ColumnStepperRow(
         StepButton("+", "More columns, ${surface.label}", enabled = (columns ?: 0) < maxColumns) {
             onColumns(GridSize.step(columns, up = true, max = maxColumns))
         }
+    }
+}
+
+/** A setting with a minus and a plus button around its [value], like [ColumnStepperRow]. */
+@Composable
+private fun StepperRow(
+    icon: Int,
+    title: String,
+    subtitle: String?,
+    value: String,
+    lessDescription: String,
+    moreDescription: String,
+    lessEnabled: Boolean,
+    moreEnabled: Boolean,
+    onLess: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(icon),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(LocalSurface.current.content),
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = LocalSurface.current.content, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(text = subtitle, color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        StepButton("−", lessDescription, enabled = lessEnabled, onClick = onLess)
+        Text(
+            text = value,
+            modifier = Modifier.widthIn(min = 72.dp).padding(horizontal = 4.dp),
+            color = LocalSurface.current.content,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        StepButton("+", moreDescription, enabled = moreEnabled, onClick = onMore)
     }
 }
 

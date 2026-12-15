@@ -42,7 +42,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.DockScroll
+import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.SearchApp
 
@@ -79,8 +81,16 @@ fun FavoritesDock(
     slots: Int? = null,
     /** Name tags under the icons. */
     labels: Boolean = false,
+    /** Rows (Settings > Grid size > Dock), already within what the screen allows. One is the classic dock. */
+    rows: Int = 1,
+    /** Positions in each row when [rows] is more than one: the grid size, or for Auto what fits. */
+    perRow: Int = slots ?: items.size,
 ) {
     if (items.isEmpty()) return
+    if (rows > 1) {
+        MultiRowDock(items, coloredCards, iconSize, actions, iconEpoch, reorderEnabled, onReorder, onReorderBlocked, modifier, perRow, rows, labels)
+        return
+    }
     val byKey = remember(items) { items.associateBy { it.key } }
     val reorder = rememberReorderState(
         keys = items.map { it.key },
@@ -128,12 +138,128 @@ fun FavoritesDock(
     )
 }
 
-/** What [IconDockRow] needs to let its slots be dragged into a new order. */
+/**
+ * The dock with more than one row: rows stacked upwards from the search bar, filled by [DockRows]
+ * (bottom row first, from the thumb corner). Every row is an [IconDockRow] with [perRow] positions, so
+ * columns line up and a part-filled top row keeps its items above the ones below. One reorder state
+ * spans all rows, in logical order (first favorite first), so a drag can move a favorite to any row.
+ */
+@Composable
+private fun MultiRowDock(
+    items: List<HomeItem>,
+    coloredCards: Boolean,
+    iconSize: Dp,
+    actions: ResultActions,
+    iconEpoch: Int,
+    reorderEnabled: Boolean,
+    onReorder: (List<HomeItem>) -> Unit,
+    onReorderBlocked: () -> Unit,
+    modifier: Modifier,
+    perRow: Int,
+    rows: Int,
+    labels: Boolean,
+) {
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    // [items] come as one row is drawn; the grid works in logical order and hands a new order back the same way.
+    val logical = remember(items, leftHanded) { HandOrder.logical(items, leftHanded) }
+    val byKey = remember(items) { items.associateBy { it.key } }
+    val reorder = rememberReorderState(
+        keys = logical.map { it.key },
+        enabled = reorderEnabled,
+        onReorder = { keys -> onReorder(HandOrder.arrange(keys.mapNotNull(byKey::get), leftHanded)) },
+        onClick = { key -> byKey[key]?.let(actions.onClick) },
+        onLongClick = { key -> byKey[key]?.let(actions.onLongClick) },
+        onBlocked = onReorderBlocked,
+    )
+    val shownKeys = reorder.shownKeys
+    val indexOfKey = remember(shownKeys) { shownKeys.withIndex().associate { it.value to it.index } }
+    val drawnRows = DockRows.rows(shownKeys.mapNotNull(byKey::get), perRow, rows, leftHanded)
+    val columns = perRow.coerceAtLeast(1)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (reorder.isBusy) 1f else 0f)
+            .reorderContainer(reorder),
+        verticalArrangement = Arrangement.spacedBy(CardSpacing),
+    ) {
+        drawnRows.forEachIndexed { rowIndex, row ->
+            // Keyed from the bottom row, so a row appearing on top doesn't rebuild the ones below.
+            androidx.compose.runtime.key(drawnRows.size - rowIndex) {
+                IconDockRow(
+                    count = row.size,
+                    coloredCards = coloredCards,
+                    iconSize = iconSize,
+                    iconKey = { row[it].iconKey },
+                    label = { row[it].label },
+                    onClick = { actions.onClick(row[it]) },
+                    onLongClick = { actions.onLongClick(row[it]) },
+                    icon = { index, _ ->
+                        val item = row[index]
+                        val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
+                        ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
+                    },
+                    actions = actions,
+                    iconEpoch = iconEpoch,
+                    slots = columns,
+                    labels = labels,
+                    reorder = DockReorder(
+                        state = reorder,
+                        keyOf = { row[it].key },
+                        indexOf = { indexOfKey[row[it].key] ?: 0 },
+                        ownContainer = false,
+                        moveActions = { local ->
+                            val key = row[local].key
+                            val index = indexOfKey[key]
+                            if (index == null || !reorder.canReorder) {
+                                emptyList()
+                            } else {
+                                dockMoveActions(reorder, key, index, columns, shownKeys.size, leftHanded)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** The screen reader's Move actions for a favorite at logical [index] of a dock grid, named by where it goes on screen. */
+private fun dockMoveActions(
+    state: ReorderState<String>,
+    key: String,
+    index: Int,
+    columns: Int,
+    count: Int,
+    leftHanded: Boolean,
+): List<CustomAccessibilityAction> = listOf(
+    HomeGrid.Direction.Left to "Move left",
+    HomeGrid.Direction.Right to "Move right",
+    HomeGrid.Direction.Up to "Move up",
+    HomeGrid.Direction.Down to "Move down",
+).mapNotNull { (direction, label) ->
+    val target = HomeGrid.neighbor(index, direction, columns, count, leftHanded) ?: return@mapNotNull null
+    CustomAccessibilityAction(label) { state.moveBy(key, target - index) }
+}
+
+/**
+ * What [IconDockRow] needs to let its slots be dragged into a new order. [keyOf] and [moveActions] take
+ * the position in the row; [indexOf] turns it into the slot number in [state] (the same in a single row).
+ * [ownContainer] false leaves the gesture to a container around several rows.
+ */
 internal class DockReorder(
     val state: ReorderState<String>,
     val keyOf: (index: Int) -> String,
     val moveActions: (index: Int) -> List<CustomAccessibilityAction>,
+    val indexOf: (index: Int) -> Int = { it },
+    val ownContainer: Boolean = true,
 )
+
+/** The height of a dock of [rows] rows (see [dockRowHeight]), with the gaps between them. */
+@Composable
+fun dockHeight(iconSize: Dp, labels: Boolean, rows: Int): Dp {
+    val count = rows.coerceAtLeast(1)
+    return dockRowHeight(iconSize, labels) * count + CardSpacing * (count - 1)
+}
 
 /** The height of a dock row with icons of [iconSize], with or without name tags under them. */
 @Composable
@@ -193,7 +319,7 @@ internal fun IconDockRow(
         }
     }
     // The row is drawn above its neighbours (the search pill) while a favorite is being dragged.
-    val container = if (reorder != null) {
+    val container = if (reorder != null && reorder.ownContainer) {
         Modifier.zIndex(if (reorder.state.isBusy) 1f else 0f).reorderContainer(reorder.state)
     } else {
         Modifier
@@ -315,7 +441,7 @@ private fun DockSlot(
         ReorderSlot(
             state = reorder.dock.state,
             key = reorder.dock.keyOf(reorder.index),
-            index = reorder.index,
+            index = reorder.dock.indexOf(reorder.index),
             shape = shape,
             label = label,
             modifier = modifier

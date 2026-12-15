@@ -42,6 +42,7 @@ import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.HomeSlot
@@ -172,11 +173,32 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** How many favorites the dock holds on this screen at the current icon size. */
-    fun favoriteCapacity(): Int = Favorites.capacity(
+    /** How many favorites one dock row holds on this screen at the current icon size. */
+    fun favoriteRowCapacity(): Int = Favorites.capacity(
         widthDp = getApplication<Application>().resources.configuration.screenWidthDp.toFloat(),
         iconDp = (if (iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
     )
+
+    /** How many favorites the dock holds on this screen: one row's worth for each row it has right now. */
+    fun favoriteCapacity(): Int = DockRows.capacity(favoriteRowCapacity(), _dockRowsShown.value)
+
+    /** The dock's rows as chosen in Settings > Grid size (the screen may allow fewer; see [dockRowsMax]). */
+    val dockRows: StateFlow<Int> = repository.dockRows
+    fun setDockRows(rows: Int) = repository.setDockRows(rows)
+
+    private val _dockRowsMax = MutableStateFlow(
+        DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
+    )
+
+    /** The most dock rows this screen allows, as the home page last measured it. */
+    val dockRowsMax: StateFlow<Int> = _dockRowsMax.asStateFlow()
+    private val _dockRowsShown = MutableStateFlow(1)
+
+    /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
+    fun reportDockRows(max: Int, rows: Int) {
+        _dockRowsMax.value = max
+        _dockRowsShown.value = rows
+    }
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
     fun isFavorite(item: HomeItem, stored: List<String>): Boolean =

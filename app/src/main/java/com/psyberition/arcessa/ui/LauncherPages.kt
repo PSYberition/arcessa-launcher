@@ -52,6 +52,7 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.MinimalHome
@@ -107,21 +108,30 @@ fun HistoryScreen(
 
     // The favorites dock: capped to what fits, hidden when empty.
     val favorites by viewModel.favorites.collectAsState()
-    val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
+    val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
     val dockSort by viewModel.dockSort.collectAsState()
     val leftHanded by viewModel.leftHanded.collectAsState()
+    // Dock rows (Settings > Grid size > Dock): as chosen, within what this screen's height allows.
+    val chosenDockRows by viewModel.dockRows.collectAsState()
+    val dockRowHeightDp = dockRowHeight(dockIconSize, dockSpec.labels)
+    val dockRowsMax = DockRows.maxRows(LocalConfiguration.current.screenHeightDp.toFloat(), dockRowHeightDp.value)
+    val dockRows = DockRows.clamp(chosenDockRows, dockRowsMax)
+    LaunchedEffect(dockRowsMax, dockRows) { viewModel.reportDockRows(dockRowsMax, dockRows) }
+    // Positions in each row: the chosen grid size, or for Auto what fits the width.
+    val dockPerRow = dockSlots ?: capacity
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
-    val dockCap = maxOf(capacity, dockSlots ?: 0)
+    val dockCap = DockRows.capacity(maxOf(capacity, dockSlots ?: 0), dockRows)
     val dockItems = remember(favorites, dockCap, dockSort, leftHanded) {
         DockOrder.visual(favorites.take(dockCap), dockSort, leftHanded)
     }
+    val dockUsedRows = if (dockRows > 1) DockRows.usedRows(dockItems.size, dockPerRow, dockRows) else 1
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
     val dockHeight = when {
         searching -> if (showSearchApps) cardHeight(iconSize) else 0.dp
-        dockItems.isNotEmpty() -> dockRowHeight(dockIconSize, dockSpec.labels)
+        dockItems.isNotEmpty() -> dockHeight(dockIconSize, dockSpec.labels, dockUsedRows)
         else -> 0.dp
     }
 
@@ -254,6 +264,8 @@ fun HistoryScreen(
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
+                    rows = dockRows,
+                    perRow = dockPerRow,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -448,7 +460,7 @@ fun AppDrawerScreen(
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     // The search apps bar, in the same spot above the pill as History's dock.
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
-    val capacity = remember(iconLarge) { viewModel.favoriteCapacity() }
+    val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = !editing && query.isNotBlank() && searchApps.isNotEmpty()
 
