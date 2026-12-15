@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -146,19 +144,19 @@ fun ShortcutsScreen(
     ) { frost, padding ->
         Box(Modifier.fillMaxSize()) {
             val listState = rememberLazyListState()
-            LazyColumn(
-                modifier = frost.fillMaxSize(),
+            // The shared grid, packed, in one column like Settings. Each row is its own card (all corners
+            // large), as it always was, so the corners the grid works out are not used.
+            SharedGrid(
+                items = lines,
+                key = { it.key },
+                modifier = frost,
                 state = listState,
-                reverseLayout = true,
+                columns = 1,
                 contentPadding = PaddingValues(
-                    start = CardHorizontalMargin,
-                    end = CardHorizontalMargin,
                     top = padding.calculateTopPadding() + ShortcutTopClearance,
                     bottom = padding.calculateBottomPadding(),
                 ),
-                verticalArrangement = Arrangement.spacedBy(CardSpacing, Alignment.Bottom),
-            ) {
-                items(lines, key = { it.key }) { line ->
+            ) { line, _, _ ->
                     when (line) {
                         is ShortcutLine.App -> {
                             val appOn = choices.isAppOn(line.group.appKey)
@@ -195,7 +193,6 @@ fun ShortcutsScreen(
                             )
                         }
                     }
-                }
             }
             // The global switch: top corner, placed exactly like the lock on the Hidden apps page.
             Box(
