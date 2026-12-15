@@ -1,0 +1,1 @@
+Hidden apps now have their own lock: pick your device lock or a custom PIN from the lock icon on the Hidden apps page. Settings search can now find Android settings pages too (turn it on in Settings).

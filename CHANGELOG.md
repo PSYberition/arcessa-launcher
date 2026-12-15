@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - **Hidden apps lock** moved into the Hidden apps list. Tap the lock icon in its corner and choose **Device** (your screen lock), **Custom PIN** (a PIN used only in Arcessa) or **None** (the default). Switching away from a lock, or changing the PIN, asks for the current lock first. If the phone has no screen lock, tapping Device opens Android's settings to set one up. The PIN is kept only as a salted hash and is never included in Android backups or device transfers, so after a restore your hidden apps stay hidden but are not protected until you set a new lock. If you forget the PIN, your device lock can open the list; without one, clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage (which also clears the hidden list).
 - Too many wrong Custom PINs slow the guessing down: after 5 wrong PINs you wait 30 seconds, and each further round of 5 doubles the wait up to 5 minutes. The wait survives restarting Arcessa, and the dialog shows the time left. The device lock is still a way in.
