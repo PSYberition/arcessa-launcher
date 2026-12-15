@@ -48,6 +48,9 @@ object GridSize {
     const val TABLET_MAX_COLUMNS = 8
     const val LARGE_TABLET_MAX_COLUMNS = 10
 
+    /** The most rows the Grid home's size picker offers; on screen the grid takes no more than fit. */
+    const val MAX_HOME_ROWS = 8
+
     /** From this many columns a card is a tile: the icon with its name under it, instead of beside it. */
     const val TILE_MIN_COLUMNS = 3
 

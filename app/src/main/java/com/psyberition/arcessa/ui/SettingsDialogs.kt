@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import com.psyberition.arcessa.data.GridSettings
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.GridSize
@@ -427,8 +428,10 @@ fun HomeModeDialog(
 }
 
 /**
- * Settings > Grid size: for each screen, how many columns (Auto follows the screen) and whether
- * names show with the icons. Changes apply at once and the dialog stays open.
+ * Settings > Grid size: for each screen, its grid size picked on a small columns x rows grid (Auto
+ * follows the screen; packed lists pick only columns, as their rows are what fits) and whether names
+ * show with the icons. Settings itself is one column and isn't listed. Changes apply at once and the
+ * dialog stays open.
  * [autoColumns] is what Auto means right now for a surface, or null when it has no fixed number.
  */
 @Composable
@@ -442,6 +445,8 @@ fun GridSizeDialog(
     dockRows: Int = 1,
     maxDockRows: Int = 1,
     onDockRows: (Int) -> Unit = {},
+    /** The most rows the Grid home's picker offers; the home grid caps a choice to what fits. */
+    maxHomeRows: Int = GridSize.MAX_HOME_ROWS,
 ) {
     SettingsDialogFrame(title = "Grid size", onDismiss = onDismiss) {
         for (surface in GridSurface.entries.filter { it.configurable }) {
@@ -452,25 +457,30 @@ fun GridSizeDialog(
                 color = LocalSurface.current.contentMuted,
                 style = MaterialTheme.typography.labelLarge,
             )
-            ColumnStepperRow(
-                surface = surface,
-                columns = spec.columns,
-                auto = autoColumns(surface),
-                maxColumns = maxColumns,
-                onColumns = { onChange(surface, spec.copy(columns = it)) },
-            )
             if (surface == GridSurface.Dock) {
-                StepperRow(
-                    icon = R.drawable.ic_apps,
-                    title = "Rows",
-                    subtitle = if (maxDockRows <= 1) "One row fits this screen" else "Up to $maxDockRows on this screen. Fills from the bottom row",
-                    value = DockRows.clamp(dockRows, maxDockRows).toString(),
-                    lessDescription = "Fewer rows, Dock",
-                    moreDescription = "More rows, Dock",
-                    lessEnabled = dockRows > 1,
-                    moreEnabled = dockRows < maxDockRows,
-                    onLess = { onDockRows(DockRows.step(dockRows, up = false, max = maxDockRows)) },
-                    onMore = { onDockRows(DockRows.step(dockRows, up = true, max = maxDockRows)) },
+                GridSizePicker(
+                    surface = surface,
+                    columns = spec.columns,
+                    rows = DockRows.clamp(dockRows, maxDockRows),
+                    auto = autoColumns(surface),
+                    maxColumns = maxColumns,
+                    maxRows = maxDockRows,
+                    rowsHint = if (maxDockRows <= 1) "One row fits this screen" else "Up to $maxDockRows rows on this screen. Fills from the bottom row",
+                    onPick = { columns, rows ->
+                        onChange(surface, spec.copy(columns = columns))
+                        if (rows != null) onDockRows(DockRows.clamp(rows, maxDockRows))
+                    },
+                )
+            } else {
+                GridSizePicker(
+                    surface = surface,
+                    columns = spec.columns,
+                    rows = spec.rows,
+                    auto = autoColumns(surface),
+                    maxColumns = maxColumns,
+                    maxRows = maxHomeRows,
+                    rowsHint = if (surface.screen.rowsChoosable) "More rows than fit are capped to the screen" else null,
+                    onPick = { columns, rows -> onChange(surface, spec.copy(columns = columns, rows = rows)) },
                 )
             }
             DialogOptionRow(
@@ -491,122 +501,92 @@ fun GridSizeDialog(
     }
 }
 
-/** "Columns" with a minus and a plus button: Auto, then 1 up to [maxColumns]. */
+/**
+ * A launcher-style grid size picker: a small grid of cells drawn bottom row first, the way the screens
+ * fill. Tapping a cell picks that many columns (and rows, where the screen's rows can be chosen); the
+ * picked block is lit. Auto follows the screen size. Each cell tells the screen reader its size.
+ */
 @Composable
-private fun ColumnStepperRow(
+private fun GridSizePicker(
     surface: GridSurface,
     columns: Int?,
+    rows: Int?,
     auto: Int?,
     maxColumns: Int,
-    onColumns: (Int?) -> Unit,
+    maxRows: Int,
+    rowsHint: String?,
+    onPick: (columns: Int?, rows: Int?) -> Unit,
 ) {
+    val content = LocalSurface.current.content
+    val rowsChoosable = surface.screen.rowsChoosable
+    val gridRows = if (rowsChoosable) maxRows.coerceAtLeast(1) else 1
+    val pickedColumns = columns?.coerceAtMost(maxColumns)
+    val pickedRows = if (rowsChoosable) rows?.coerceAtMost(gridRows) else null
+    val isAuto = pickedColumns == null && pickedRows == null
     val value = when {
-        columns != null -> columns.coerceAtMost(maxColumns).toString()
-        auto != null -> "Auto ($auto)"
-        else -> "Auto"
+        isAuto -> if (auto != null) "Auto ($auto)" else "Auto"
+        rowsChoosable -> GridSize.sizeLabel(pickedColumns, pickedRows)
+        else -> pickedColumns.toString()
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_apps),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(LocalSurface.current.content),
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(
-            text = "Columns",
-            modifier = Modifier.weight(1f),
-            color = LocalSurface.current.content,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        StepButton("−", "Fewer columns, ${surface.label}", enabled = columns != null) {
-            onColumns(GridSize.step(columns, up = false, max = maxColumns))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.ic_apps),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(content),
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (rowsChoosable) "Columns × rows" else "Columns", color = content, style = MaterialTheme.typography.bodyLarge)
+                if (rowsHint != null) {
+                    Text(rowsHint, color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(value, color = content, style = MaterialTheme.typography.bodyLarge)
         }
-        Text(
-            text = value,
-            modifier = Modifier.widthIn(min = 72.dp).padding(horizontal = 4.dp),
-            color = LocalSurface.current.content,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        StepButton("+", "More columns, ${surface.label}", enabled = (columns ?: 0) < maxColumns) {
-            onColumns(GridSize.step(columns, up = true, max = maxColumns))
-        }
-    }
-}
-
-/** A setting with a minus and a plus button around its [value], like [ColumnStepperRow]. */
-@Composable
-private fun StepperRow(
-    icon: Int,
-    title: String,
-    subtitle: String?,
-    value: String,
-    lessDescription: String,
-    moreDescription: String,
-    lessEnabled: Boolean,
-    moreEnabled: Boolean,
-    onLess: () -> Unit,
-    onMore: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(icon),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(LocalSurface.current.content),
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text = title, color = LocalSurface.current.content, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(text = subtitle, color = LocalSurface.current.contentMuted, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.size(8.dp))
+        Row(Modifier.padding(start = 40.dp), verticalAlignment = Alignment.Bottom) {
+            val chip = RoundedCornerShape(12.dp)
+            Box(
+                Modifier
+                    .clip(chip)
+                    .background(content.copy(alpha = if (isAuto) 0.22f else 0.08f))
+                    .clickable { onPick(null, null) }
+                    .semantics {
+                        contentDescription = "Auto, ${surface.label}"
+                        selected = isAuto
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) { Text("Auto", color = content, style = MaterialTheme.typography.labelLarge) }
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The top row of the picker is the highest row number: grids fill from the bottom.
+                for (row in gridRows downTo 1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (column in 1..maxColumns) {
+                            val lit = pickedColumns != null && column <= pickedColumns && (!rowsChoosable || row <= (pickedRows ?: gridRows))
+                            val size = if (rowsChoosable) "$column by $row" else if (column == 1) "1 column" else "$column columns"
+                            Box(
+                                Modifier
+                                    .size(18.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(content.copy(alpha = if (lit) 0.85f else 0.15f))
+                                    .clickable { onPick(column, if (rowsChoosable) row else null) }
+                                    .semantics {
+                                        contentDescription = "$size, ${surface.label}"
+                                        selected = pickedColumns == column && (!rowsChoosable || pickedRows == row)
+                                    },
+                            )
+                        }
+                    }
+                }
             }
         }
-        StepButton("−", lessDescription, enabled = lessEnabled, onClick = onLess)
-        Text(
-            text = value,
-            modifier = Modifier.widthIn(min = 72.dp).padding(horizontal = 4.dp),
-            color = LocalSurface.current.content,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        StepButton("+", moreDescription, enabled = moreEnabled, onClick = onMore)
     }
 }
 
-@Composable
-private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(LocalSurface.current.control)
-            .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.4f)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = symbol,
-            color = LocalSurface.current.content,
-            style = MaterialTheme.typography.titleLarge,
-        )
-    }
-}
-
+/** "Columns" with a minus and a plus button: Auto, then 1 up to [maxColumns]. */
 /** Small swatch of a surface style. */
 @Composable
 private fun SurfacePreview(style: SurfaceStyle) {

@@ -58,4 +58,19 @@ class HomeModeMigrationTest {
         assertEquals(listOf("dial", "x", "y"), HomeSeed.pick(emptyList(), listOf("dial"), listOf("x", "y"), 4))
         assertTrue(HomeSeed.pick(emptyList(), emptyList(), emptyList(), 4).isEmpty())
     }
+
+    @Test fun firstRunLandsOnAFilledGrid() {
+        // A new install: Grid, a 4 x 5 grid on a phone, and a first page seeded with one row.
+        val plan = HomeModeMigration.plan(migrated = false, savedId = null, newInstall = true)
+        assertEquals(HomeMode.Grid, plan.write)
+        val spec = GridSize.firstRunHome(412)
+        val seed = HomeSeed.pick(favorites = emptyList(), defaults = listOf("app:dialer/D#0"), apps = listOf("app:a/A#0", "app:b/B#0", "app:c/C#0", "app:d/D#0"), count = spec.columns ?: 0)
+        assertEquals(4, seed.size)
+        assertEquals("app:dialer/D#0", seed.first())
+        // Stored as page 0, the seed fills the bottom row from the thumb corner, with no empty slot between.
+        val pages = listOf(seed)
+        val slots = HomeLayout.slotKeys(pages, LinkState(), emptySet(), emptySet())
+        assertTrue(slots.all { it != null })
+        assertEquals(pages, HomeLayout.decode(HomeLayout.encode(pages)))
+    }
 }
