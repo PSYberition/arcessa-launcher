@@ -46,6 +46,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import com.psyberition.arcessa.ui.gridIconSize
+import com.psyberition.arcessa.ui.dockHeight
+import com.psyberition.arcessa.ui.TagBannerHeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
@@ -687,6 +691,21 @@ class MainActivity : FragmentActivity() {
                 } else null
                 val tutorialFavorites by viewModel.favorites.collectAsState()
                 val tutorialIconPack by viewModel.iconPack.collectAsState()
+                // The low controls a tutorial step can explain: the search bar, plus the favorites dock on
+                // Home or the tag banner while editing a tag. Measured from the bottom of the safe area.
+                val tutorialGrid by viewModel.gridSettings.collectAsState()
+                val tutorialDockRows by viewModel.dockRows.collectAsState()
+                val tutorialFavoritesList by viewModel.favorites.collectAsState()
+                val tutorialDockSpec = tutorialGrid[com.psyberition.arcessa.data.GridSurface.Dock]
+                val tutorialIconSize = if (iconStyle.large) CardIconSizeLarge else CardIconSize
+                val tutorialDockIcon = com.psyberition.arcessa.data.GridSize.clamp(
+                    tutorialDockSpec.columns, LocalConfiguration.current.smallestScreenWidthDp,
+                )?.let { gridIconSize(tutorialIconSize, it) } ?: tutorialIconSize
+                val tutorialDock = if (page == Page.Home && tutorialFavoritesList.isNotEmpty()) {
+                    dockHeight(tutorialDockIcon, tutorialDockSpec.labels, tutorialDockRows) + DockGap
+                } else 0.dp
+                val tutorialBanner = if (editingTag != null) TagBannerHeight + DockGap else 0.dp
+                val tutorialBottomControls = SearchBarBottomMargin + barHeight + maxOf(tutorialDock, tutorialBanner)
                 tutorial?.let { id ->
                     com.psyberition.arcessa.ui.TutorialOverlay(
                         id = id,
@@ -704,6 +723,7 @@ class MainActivity : FragmentActivity() {
                         favoritesCount = tutorialFavorites.size,
                         iconPacksAvailable = !tutorialPacks.isNullOrEmpty(),
                         iconPackLabel = tutorialIconPack?.let { IconPacks.label(this@MainActivity, it) },
+                        bottomControlsHeight = tutorialBottomControls,
                     )
                     if (tutorialPicker == com.psyberition.arcessa.ui.TutorialAction.Favorites) {
                         val directory by viewModel.directory.collectAsState()
