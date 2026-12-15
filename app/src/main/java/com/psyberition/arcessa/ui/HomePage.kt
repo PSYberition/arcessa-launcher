@@ -92,6 +92,9 @@ private val DropBandHeight = 56.dp
 /** Side margins of the home grid, the same as the search bar's. */
 private val HomeSideMargin = SearchBarSideMargin
 
+/** A home tile's side padding around its icon (see [HomeTile]). */
+private val HomeTileSidePadding = 4.dp
+
 /** How long the Undo offer after a removal stays up. */
 private const val UNDO_MILLIS = 5_000L
 
@@ -389,7 +392,9 @@ fun FreeArrangeHome(
         val columns = fixedColumns?.coerceAtLeast(1)
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
-        val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value).dp
+        // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
+        val tileInset = HomeTileSidePadding + if (coloredCards) CardSpacing / 2 else 0.dp
+        val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
         val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
         val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
         // A chosen number of rows never takes more than fits; Auto is what fits.

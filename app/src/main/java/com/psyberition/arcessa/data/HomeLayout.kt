@@ -93,12 +93,12 @@ object HomeGrid {
     fun minCellWidth(iconDp: Float): Float = iconDp + 36f
 
     /**
-     * The icon size on a grid [columns] wide across [widthDp]: [iconDp], or smaller when a chosen
-     * column count makes cells narrower than [minCellWidth] asks for (never below half of [iconDp]).
+     * The icon size on a grid [columns] wide across [widthDp]: [iconDp], or smaller only when a chosen
+     * column count makes cells too narrow for it with [paddingDp] kept on each side (see [SlotMetrics.homeIcon]).
      */
-    fun iconSize(iconDp: Float, widthDp: Float, columns: Int, sideMarginDp: Float = 12f): Float {
+    fun iconSize(iconDp: Float, widthDp: Float, columns: Int, sideMarginDp: Float = 12f, paddingDp: Float = 4f): Float {
         val cell = (widthDp - sideMarginDp * 2) / columns.coerceAtLeast(1)
-        return minOf(iconDp, (cell - (minCellWidth(iconDp) - iconDp)).coerceAtLeast(iconDp / 2f))
+        return SlotMetrics.homeIcon(iconDp, cell, paddingDp)
     }
 
     /** How many whole rows of [cellDp] fit [heightDp]. */

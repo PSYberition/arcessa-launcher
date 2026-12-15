@@ -79,6 +79,22 @@ object SlotMetrics {
     fun overflowGap(capacity: Int, viewport: Float, side: Float, item: Float, minGap: Float): Float =
         if (capacity > 1) ((viewport - side * 2 - item * capacity) / (capacity - 1)).coerceAtLeast(minGap) else minGap
 
+    /**
+     * The icon drawn in a Grid home cell [cell] wide for a requested [iconDp] (normal or large): [iconDp],
+     * shrunk only when it would not fit the cell with [padding] kept on each side. The name tag sits under
+     * the icon across the whole cell, so it needs no width of its own. Large icons therefore stay larger
+     * than normal ones whenever the cell has room for them.
+     */
+    fun homeIcon(iconDp: Float, cell: Float, padding: Float): Float =
+        minOf(iconDp, (cell - padding * 2f).coerceAtLeast(0f))
+
+    /**
+     * An icon drawn at [baseDp] normally, scaled the way "Large icons" scales the grid icon from
+     * [normalDp] to [largeDp] (the Shortcuts page's app and shortcut icons).
+     */
+    fun largeScaled(baseDp: Float, large: Boolean, normalDp: Float, largeDp: Float): Float =
+        if (large && normalDp > 0f) baseDp * largeDp / normalDp else baseDp
+
     /** The card width of a scrolling colored row that fits exactly [capacity] cards across [viewport]. */
     fun overflowCardWidth(capacity: Int, viewport: Float, margin: Float, gap: Float): Float {
         val n = capacity.coerceAtLeast(1)
