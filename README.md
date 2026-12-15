@@ -5,7 +5,7 @@
 <h1 align="center">Arcessa Launcher</h1>
 
 <p align="center">
-  <b>A minimal Android launcher built around search, with everything under your thumb.</b>
+  <b>A fast, private, free and ad-free Android launcher built around search, with everything under your thumb.</b>
 </p>
 
 <p align="center">
@@ -15,10 +15,11 @@
 </p>
 
 <p align="center">
-  Arcessa Launcher is a home screen built from the bottom up. Your newest apps and contacts sit at the
-  bottom of the screen, the app drawer starts at A right above the search bar, and that search bar
-  is always within easy reach. Type a few letters and go: to an app, a person, or a search in your
-  browser, YouTube, Maps or Spotify. No pages of icons to swipe through, and nothing you don't need.
+  Arcessa Launcher puts your phone within easy reach of one thumb. The apps, contacts and shortcuts
+  you used most recently, the app drawer and the search bar all sit at the bottom of the screen, and
+  the layout mirrors for left-handed use. Type a few letters to open an app, reach a person, or
+  search the web, YouTube, Maps or Spotify. There are no pages of icons to swipe through, no ads,
+  and no tracking, and it is free and open source.
 </p>
 
 <p align="center">
@@ -38,9 +39,9 @@
 <td width="62%" valign="middle">
 
 The home page is your history: the apps, contacts and shortcuts you opened recently, with the
-newest at the bottom, closest to your thumb. The app drawer lists every app A to Z, starting
-at the bottom too, and a single round button beside the search bar opens the drawer. Hold it
-to open Settings.
+newest at the bottom, closest to your thumb. The app drawer lists every app from A to Z, also
+starting at the bottom, right above the search bar. One round button beside the search bar
+opens the drawer, and holding it opens Settings.
 
 </td>
 <td width="38%" align="center" valign="middle">
@@ -76,8 +77,10 @@ app when nothing matches.
 
 Turn on Contacts and search for a name to open a small contact card. It shows every saved
 number with call and message buttons, email addresses, and postal addresses that open in your
-maps app. With Colored cards on, a contact with a photo gets a light pastel color taken from it. You can also link an app,
-a shortcut or a custom link to a person, so everything about them lives in one place.
+maps app. With Colored cards on, a contact with a photo gets a light pastel color taken from it.
+If a contact comes from several linked contacts with different photos, tap the picture to choose
+which one Arcessa shows. You can also link an app, a shortcut or a custom link to a person, so
+everything about them lives in one place.
 
 </td>
 <td width="38%" align="center" valign="middle">
@@ -106,9 +109,8 @@ Settings. Settings has its own search, so any option is a few letters away.
 
 ## Private by design, tidy by choice
 
-- **Small and quiet.** About 1.5 MB, with no ads, no analytics and no tracking.
+- **Small and quiet.** About 2 MB to download, with no ads, no analytics and no tracking.
 - **Stays on your phone.** Your history, favorites, tags and settings are stored only on the device. Arcessa has no analytics or tracking.
-- **Hidden apps.** Long-press an app and choose **Hide app**. It leaves the drawer, search, history and favorites dock, and lives in its own **Hidden apps** list, where you can still open it.
 - **Exclude from history.** Keep an app out of history for good, until you choose to include it again.
 - **Permissions only when needed.** Contacts are off by default, and Arcessa asks for access only when you turn them on.
 - **Free and open source.** Licensed under GPL-3.0 and written from scratch in Kotlin with Jetpack Compose.
@@ -148,7 +150,7 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 |---|---|
 | Android version | Android 8.0 (API 26) or newer |
 | Package | `com.psyberition.arcessa` |
-| Current version | 1.3.0 (versionCode 37) |
+| Releases | See the [latest release](https://github.com/PSYberition/arcessa-launcher/releases/latest) and the [changelog](CHANGELOG.md) |
 | Devices | Phones, plus Wi-Fi-only tablets and Chromebooks (telephony is not required) |
 | Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 36 |
 | Material You ("For you" style) | Android 12 (API 31) or newer; older versions default to the Dark style |
@@ -161,7 +163,7 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 | **History** (home) | Recently launched apps, contacts and shortcuts, newest at the bottom. Typing searches everything (apps, plus contacts and shortcuts when enabled). | Tap: app drawer. Hold: Settings |
 | **App drawer** | Every visible installed app, A to Z, starting at the bottom. Typing searches apps. | Back to History. Hold: Settings |
 | **Settings** | All options, grouped in sections, with its own search. | Back to History |
-| **Credits & Info** | Version, package, open-source credits and a Support / Donate link. | Back to Settings |
+| **Credits & Info** | Version, package, open-source credits and a Support / Donate link (not shown in the Play build). | Back to Settings |
 
 Pressing Home returns to History and clears the search.
 
@@ -182,7 +184,7 @@ Pressing Home returns to History and clears the search.
 - **Exclude from history** in an app's long-press menu keeps that app out of history until you choose **Include in history**. Manage these apps in Settings > History > **Excluded from history**.
 
 **Hidden apps**
-- Hidden apps are left out of the drawer, search (even an exact name), history and the favorites dock. They appear only in the **Hidden apps** list, opened from Settings > General, where they can still be launched and unhidden.
+- Hidden apps are left out of the drawer, search (even an exact name), history and the favorites dock. They appear only in the **Hidden apps** list, which opens from Settings > Hidden apps, where they can still be launched and unhidden.
 - The lock icon in the corner of the Hidden apps list sets how it is protected: **None** (default), **Device** (your fingerprint, face, PIN, pattern or password) or **Custom PIN** (used only in Arcessa, stored as a salted hash and excluded from Android backup). The list locks again when you leave it or Arcessa goes to the background. Switching away from a lock, or changing the PIN, asks for the current lock first.
 - Forgot the Custom PIN? Your device lock can open the list. Without a device lock, clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage, which also clears the hidden list. **Unhide all apps** in Settings asks for the lock too.
 - After 5 wrong Custom PINs you wait 30 seconds before trying again; each further round of 5 doubles the wait, up to 5 minutes. The wait survives restarting Arcessa, and the dialog shows the time left.
@@ -224,6 +226,7 @@ Pressing Home returns to History and clears the search.
 | `CALL_PHONE` | Call directly from a contact card. Asked for on first use; if declined, the dialer opens with the number filled in. |
 | `REQUEST_DELETE_PACKAGES` | Lets the **Uninstall** item in an app's long-press menu open Android's uninstall prompt. |
 | `SET_WALLPAPER` | Set a wallpaper from Settings > Wallpaper. Granted at install. |
+| `USE_BIOMETRIC` | Show Android's screen-lock prompt for the optional hidden apps lock. Granted at install. |
 | `INTERNET` (GitHub build only) | Check GitHub Releases for a newer version. The update check never downloads or installs anything itself. |
 
 ### Privacy
@@ -247,7 +250,7 @@ Needs JDK 17 or newer and the Android SDK (compile SDK 37).
 
 The `distribution` flavor dimension has `github` (with the update check, in `app/src/github`) and `play` (a no-op stub behind the `AppUpdater` interface, in `app/src/play`), which share the same application id. A third flavor, `demo`, builds a separate screenshot app with fictional data that installs beside Arcessa; see [docs/demo-mode.md](docs/demo-mode.md).
 
-Official releases (the GitHub and F-Droid APKs) are signed with the Arcessa release key. Release builds of the `github` flavor are signed with a keystore whose path comes from
+Official releases (GitHub, Google Play and F-Droid) are signed with the same Arcessa release key. Release builds of the `github` flavor are signed with a keystore whose path comes from
 `sideload.keystore` in `local.properties` or the `ARCESSA_SIDELOAD_KEYSTORE` environment variable;
 without one they fall back to debug signing. An APK signed with a different key cannot update over
 an official release.
