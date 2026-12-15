@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,6 +30,9 @@ import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.PinHash
+import com.psyberition.arcessa.data.PinResult
+import com.psyberition.arcessa.data.PinThrottle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -96,7 +100,9 @@ private fun LockGlyph(iconRes: Int) {
 fun PinEntryDialog(
     message: String,
     deviceFallback: Boolean,
-    verify: suspend (String) -> Boolean,
+    verify: suspend (String) -> PinResult,
+    /** Time left, in ms, before a PIN can be tried again (0 when it can). */
+    waitMs: () -> Long,
     onSuccess: () -> Unit,
     onUseDeviceLock: () -> Unit,
     onDismiss: () -> Unit,
@@ -107,17 +113,26 @@ fun PinEntryDialog(
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // After too many wrong PINs the dialog counts the wait down; the PIN isn't checked until it is over.
+    var waitLeft by remember { mutableLongStateOf(waitMs()) }
+    LaunchedEffect(waitLeft > 0L) {
+        while (waitLeft > 0L) {
+            delay(500)
+            waitLeft = waitMs()
+        }
+    }
     val submit = {
-        if (!busy && pin.isNotEmpty()) {
+        if (!busy && waitLeft <= 0L && pin.isNotEmpty()) {
             busy = true
             scope.launch {
-                val ok = verify(pin)
+                val result = verify(pin)
                 busy = false
-                if (ok) {
+                if (result.ok) {
                     onSuccess()
                 } else {
                     wrong = true
                     pin = ""
+                    waitLeft = result.waitMs
                 }
             }
         }
@@ -137,7 +152,11 @@ fun PinEntryDialog(
                 visualTransformation = PasswordVisualTransformation(),
             )
         }
-        if (wrong) PinError("Wrong PIN")
+        if (waitLeft > 0L) {
+            PinError("Too many wrong PINs. Try again in ${PinThrottle.waitText(waitLeft)}.")
+        } else if (wrong) {
+            PinError("Wrong PIN")
+        }
         if (!deviceFallback) DialogNote(HiddenAppsLock.FORGOT_PIN_NOTE)
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -145,7 +164,7 @@ fun PinEntryDialog(
         ) {
             if (deviceFallback) PillButton("Use device lock", onUseDeviceLock)
             PillButton("Cancel", onDismiss)
-            PillButton("OK", { submit() }, primary = true, enabled = pin.isNotEmpty() && !busy)
+            PillButton("OK", { submit() }, primary = true, enabled = pin.isNotEmpty() && !busy && waitLeft <= 0L)
         }
     }
 }

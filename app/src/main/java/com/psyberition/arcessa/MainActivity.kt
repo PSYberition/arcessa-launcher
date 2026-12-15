@@ -226,8 +226,19 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** Set when the user picked the Device lock without a screen lock and was sent to Android's setup. */
+    private var pendingDeviceLockSetup = false
+
     override fun onResume() {
         super.onResume()
+        if (pendingDeviceLockSetup) {
+            // Back from Android's setup: if a screen lock exists now, finish what the user picked.
+            pendingDeviceLockSetup = false
+            if (isDeviceSecure(this)) {
+                viewModel.setHiddenLockDevice()
+                Toast.makeText(this, "Hidden apps lock: Device", Toast.LENGTH_SHORT).show()
+            }
+        }
         keepSystemBarIconsLight()
         viewModel.refreshSources()
         viewModel.refreshSingleColumnDefault()
@@ -256,6 +267,7 @@ class MainActivity : FragmentActivity() {
     /** Opens Android's screen-lock setup, for choosing the Device lock on a phone that has none. */
     private fun openDeviceLockSetup() {
         skipNextHomeReset = true
+        pendingDeviceLockSetup = true
         val enroll = if (android.os.Build.VERSION.SDK_INT >= 30) {
             Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
                 Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
@@ -401,6 +413,7 @@ class MainActivity : FragmentActivity() {
                         message = request.message,
                         deviceFallback = deviceSecure,
                         verify = viewModel::verifyHiddenPin,
+                        waitMs = viewModel::hiddenPinWaitMs,
                         onSuccess = {
                             pinRequest = null
                             request.onResult(true)

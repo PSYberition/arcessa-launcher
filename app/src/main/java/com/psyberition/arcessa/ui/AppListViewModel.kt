@@ -255,7 +255,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun setHiddenLockNone() = hiddenLock.setNone()
     fun setHiddenLockDevice() = hiddenLock.setDevice()
     suspend fun setHiddenLockPin(pin: String) = hiddenLock.setPin(pin)
-    suspend fun verifyHiddenPin(pin: String): Boolean = hiddenLock.verifyPin(pin)
+    suspend fun verifyHiddenPin(pin: String): com.psyberition.arcessa.data.PinResult = hiddenLock.verifyPin(pin)
+
+    /** Time left, in ms, before a PIN can be tried again (0 when it can). */
+    fun hiddenPinWaitMs(): Long = hiddenLock.pinWaitMs()
 
     /** Settings > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
     fun unhideAllApps() {
