@@ -40,7 +40,8 @@ class GridSizeTest {
     @Test fun neverSetStaysAutoSoTheScreenSizeDefaultStillApplies() {
         val store = MapStore()
         val settings = GridSettingsStore(store).load(singleColumnChoice = null)
-        for (surface in GridSurface.entries) assertNull(settings[surface].columns)
+        for (surface in GridSurface.entries.filter { it.configurable }) assertNull(settings[surface].columns)
+        assertEquals(1, settings[GridSurface.Settings].columns)
         assertEquals(true, store.values[GridSize.PREF_MIGRATED])
         // Auto resolves exactly like the old setting did when never set.
         assertEquals(1, GridSize.listColumns(settings[GridSurface.History], autoSingleColumn = true, smallestWidthDp = 360))
@@ -68,7 +69,8 @@ class GridSizeTest {
         val again = grid.load(singleColumnChoice = true)
         assertEquals(GridSpec(4, false), again[GridSurface.History])
         assertEquals(1, again[GridSurface.Drawer].columns)
-        assertEquals(2, store.edits)
+        // The first load writes the hidden apps copy and the grid size migration; the second writes nothing.
+        assertEquals(3, store.edits)
     }
 
     @Test fun migrationKeepsAValueAlreadyThere() {
@@ -135,5 +137,37 @@ class GridSizeTest {
         assertEquals(48f, HomeGrid.iconSize(48f, 411f, auto))
         assertTrue(HomeGrid.iconSize(48f, 360f, 6) < 48f)
         assertTrue(HomeGrid.iconSize(48f, 360f, 6) >= 24f)
+    }
+
+    @Test fun hiddenAppsKeepTheDrawerGridSizeTheyFollowed() {
+        val store = MapStore(mutableMapOf(GridSize.columnsKey(GridSurface.Drawer) to 3, GridSize.labelsKey(GridSurface.Drawer) to false, GridSize.PREF_MIGRATED to true))
+        val settings = GridSettingsStore(store).load(null)
+        assertEquals(GridSpec(3, false), settings[GridSurface.HiddenApps])
+        // From then on it is its own setting.
+        GridSettingsStore(store).save(GridSurface.Drawer, GridSpec(5, true))
+        assertEquals(GridSpec(3, false), GridSettingsStore(store).load(null)[GridSurface.HiddenApps])
+    }
+
+    @Test fun settingsIsOneColumnAndNotAnOption() {
+        val store = MapStore()
+        val grid = GridSettingsStore(store)
+        grid.save(GridSurface.Settings, GridSpec(2, false))
+        assertFalse(store.contains(GridSize.columnsKey(GridSurface.Settings)))
+        val settings = grid.load(null)
+        assertEquals(1, settings[GridSurface.Settings].columns)
+        assertFalse(GridSurface.Settings.configurable)
+        // It no longer follows the drawer.
+        assertEquals(1, ScreenSpecs.listColumns(GridSurface.Settings, settings[GridSurface.Settings], autoSingleColumn = false, smallestWidthDp = 412))
+    }
+
+    @Test fun rowsAreSavedPerScreen() {
+        val store = MapStore()
+        val grid = GridSettingsStore(store)
+        grid.save(GridSurface.Home, GridSpec(4, true, rows = 5))
+        assertEquals(GridSpec(4, true, 5), grid.load(null)[GridSurface.Home])
+        grid.save(GridSurface.Home, GridSpec(4, true, rows = null))
+        assertNull(grid.load(null)[GridSurface.Home].rows)
+        assertEquals("4 × 5", GridSize.sizeLabel(4, 5))
+        assertEquals("Auto", GridSize.sizeLabel(null, null))
     }
 }

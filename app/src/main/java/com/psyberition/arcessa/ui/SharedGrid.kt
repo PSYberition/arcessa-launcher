@@ -20,11 +20,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.psyberition.arcessa.data.GridPlacement
 import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.ScreenSpec
 
 /**
- * The launcher's shared list layout, used for history, search results, the apps and the settings: a
- * scrolling two-column grid that fills from the bottom row up, starting in the thumb's corner (the
+ * The launcher's shared grid. Every screen renders through it, by its [ScreenSpec] (see
+ * [com.psyberition.arcessa.data.ScreenSpecs]):
+ * - [GridPlacement.Packed] screens (history and the History home, search results, the app drawer,
+ *   hidden apps and settings) use [SharedGrid] below;
+ * - [GridPlacement.Free] screens (the Grid home) use [SharedSlotGrid], a fixed columns x rows grid of
+ *   slots where every item keeps its slot and slots may be empty.
+ * Both place items only through [HandOrder] (bottom row first, from the thumb corner).
+ *
+ * Packed placement: a scrolling grid that fills from the bottom row up, starting in the thumb's corner (the
  * rule lives in [HandOrder]). Right-handed, in order the layout is:
  * ```
  * 4 3
@@ -60,7 +69,7 @@ import com.psyberition.arcessa.data.HandOrder
  * It should fill the width it is given and set its own fixed height.
  */
 @Composable
-fun <T : Any> BottomUpGrid(
+fun <T : Any> SharedGrid(
     items: List<T>,
     key: (T) -> Any,
     modifier: Modifier = Modifier,
@@ -217,7 +226,7 @@ internal fun <T : Any> tileCells(
 }
 
 /**
- * The one row-chunking helper for the card grids, shared by every list that uses [BottomUpGrid]
+ * The one row-chunking helper for the card grids, shared by every list that uses [SharedGrid]
  * (history, search results, the app drawer and settings), and usable for a top-down list too.
  *
  * Items fill rows of [columns] in order: with two, items 1 and 2 share a row (1 in the thumb's

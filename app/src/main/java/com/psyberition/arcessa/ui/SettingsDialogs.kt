@@ -444,7 +444,7 @@ fun GridSizeDialog(
     onDockRows: (Int) -> Unit = {},
 ) {
     SettingsDialogFrame(title = "Grid size", onDismiss = onDismiss) {
-        for (surface in GridSurface.entries) {
+        for (surface in GridSurface.entries.filter { it.configurable }) {
             val spec = settings[surface]
             Text(
                 text = surface.label,

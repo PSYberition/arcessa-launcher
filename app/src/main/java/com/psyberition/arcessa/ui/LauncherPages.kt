@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -99,9 +100,10 @@ fun HistoryScreen(
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     // Grid size and name tags (Settings > Grid size): the list shows history or search results, each with its own.
     val historySpec = grid[GridSurface.History]
-    val historyColumns = GridSize.listColumns(historySpec, autoSingleColumn, smallestWidth)
-    val listSpec = grid[if (searching) GridSurface.Results else GridSurface.History]
-    val listColumns = GridSize.listColumns(listSpec, autoSingleColumn, smallestWidth)
+    val historyColumns = ScreenSpecs.listColumns(GridSurface.History, historySpec, autoSingleColumn, smallestWidth)
+    val listSurface = if (searching) GridSurface.Results else GridSurface.History
+    val listSpec = grid[listSurface]
+    val listColumns = ScreenSpecs.listColumns(listSurface, listSpec, autoSingleColumn, smallestWidth)
     val homeSpec = grid[GridSurface.Home]
     val dockSpec = grid[GridSurface.Dock]
     val dockSlots = GridSize.clamp(dockSpec.columns, smallestWidth)
@@ -443,7 +445,7 @@ fun AppDrawerScreen(
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
     val drawerSpec = grid[GridSurface.Drawer]
-    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
+    val drawerColumns = ScreenSpecs.listColumns(GridSurface.Drawer, drawerSpec, autoSingleColumn, smallestWidth)
 
     val back = {
         focusManager.clearFocus(force = true)
@@ -575,8 +577,8 @@ fun HiddenAppsScreen(
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    val drawerSpec = grid[GridSurface.Drawer]
-    val drawerColumns = GridSize.listColumns(drawerSpec, autoSingleColumn, smallestWidth)
+    val drawerSpec = grid[GridSurface.HiddenApps]
+    val drawerColumns = ScreenSpecs.listColumns(GridSurface.HiddenApps, drawerSpec, autoSingleColumn, smallestWidth)
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
 
     val back = {

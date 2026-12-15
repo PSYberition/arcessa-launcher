@@ -128,7 +128,7 @@ class SettingsHandlers(
 )
 
 /**
- * The settings in display order: first = bottom-right (see [BottomUpGrid]). Section headers come
+ * The settings in display order: first = bottom-right (see [SharedGrid]). Section headers come
  * after the rows they title, so they appear above them on screen. The Icons section is its own
  * group so it can later move under an Appearance category.
  */
@@ -407,7 +407,7 @@ fun filterSettings(all: List<SettingEntry>, query: String): List<SettingEntry> {
 private val FullSpan: (SettingEntry) -> Boolean = { it.kind == SettingKind.Header }
 private val GlyphSlot = CardIconSize
 
-/** The settings list: the same bottom-up two-column grid and card layout as the apps page. */
+/** The settings list: the shared grid, packed, in one column (its [com.psyberition.arcessa.data.ScreenSpecs.settings]). */
 @Composable
 fun SettingsList(
     entries: List<SettingEntry>,
@@ -415,11 +415,11 @@ fun SettingsList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     state: LazyListState = rememberLazyListState(),
-    /** 1 or 2: the settings list keeps the classic layouts (it follows the App drawer's grid size, capped at 2). */
-    columns: Int = 2,
+    /** Settings is fixed at one column ([com.psyberition.arcessa.data.ScreenSpecs.settings]); 2 is kept for tests and previews. */
+    columns: Int = 1,
 ) {
     var infoId by remember { mutableStateOf<String?>(null) }
-    BottomUpGrid(
+    SharedGrid(
         items = entries,
         key = { it.id },
         modifier = modifier,

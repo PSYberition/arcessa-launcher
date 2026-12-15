@@ -110,6 +110,7 @@ import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.GridSizeDialog
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.ui.HomeItem
 import com.psyberition.arcessa.ui.HomeOverlays
 import com.psyberition.arcessa.ui.ContactItem
@@ -803,8 +804,8 @@ private fun SettingsScreen(
     val dockRows by viewModel.dockRows.collectAsState()
     val dockRowsMax by viewModel.dockRowsMax.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    // The settings list keeps the classic one or two columns, following the App drawer.
-    val settingsColumns = GridSize.listColumns(gridSettings[GridSurface.Drawer], autoSingleColumn, smallestWidth).coerceAtMost(2)
+    // Settings is one column on every screen; it no longer follows the App drawer.
+    val settingsColumns = ScreenSpecs.listColumns(GridSurface.Settings, gridSettings[GridSurface.Settings], autoSingleColumn, smallestWidth)
     val gridSizeSummary = GridSize.summary(gridSettings)
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()
