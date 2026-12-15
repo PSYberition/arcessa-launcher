@@ -1,0 +1,37 @@
+package com.psyberition.arcessa.data
+
+/**
+ * The rules of the Minimal home mode: the home screen is the dock and the search bar, and the history
+ * stays out of the way until it is asked for. Kept free of Compose so the rules can be unit tested.
+ */
+object MinimalHome {
+    /** How far up (dp) a swipe on the home screen must travel to reveal the history. */
+    const val SWIPE_UP_DP = 48f
+
+    /** How far down (dp) a pull on the open history must travel, past its end, to hide it again. */
+    const val PULL_DOWN_DP = 64f
+
+    /** Screen reader wording for the gesture's alternative. */
+    const val HOME_DESCRIPTION = "Home screen. History is hidden"
+    const val SHOW_ACTION = "Show history"
+    const val HIDE_ACTION = "Hide history"
+
+    /**
+     * Whether the history is on screen while nothing is typed: after a swipe up or Show history
+     * ([revealed]), or while the search bar is focused (the user is about to type).
+     */
+    fun historyShown(revealed: Boolean, searchFocused: Boolean): Boolean = revealed || searchFocused
+
+    /** A vertical drag of [totalDragDp] (up is negative, as on screen) reveals the history. */
+    fun revealsOnSwipe(totalDragDp: Float): Boolean = totalDragDp <= -SWIPE_UP_DP
+
+    /** A downward pull of [pulledDp] beyond the end of the open history hides it. */
+    fun hidesOnPull(pulledDp: Float): Boolean = pulledDp >= PULL_DOWN_DP
+
+    /**
+     * Whether the history stays revealed after Back: a typed query is cleared first and leaves the
+     * history as it was; with nothing typed, Back closes it.
+     */
+    fun revealedAfterBack(queryNotEmpty: Boolean, revealed: Boolean): Boolean =
+        if (queryNotEmpty) revealed else false
+}

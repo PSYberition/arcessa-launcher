@@ -51,6 +51,7 @@ import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
 import com.psyberition.arcessa.data.searchButtonTap
@@ -104,8 +105,16 @@ fun HistoryScreen(
     val showSearchApps = searching && searchApps.isNotEmpty()
     val dockHeight = if (if (searching) showSearchApps else dockItems.isNotEmpty()) cardHeight(iconSize) else 0.dp
 
-    // Back clears the search; with nothing to clear it does nothing (this is the home screen).
+    // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
+    // search bar has the focus. Coming back to the launcher closes it again.
+    var historyRevealed by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(resetTick) { historyRevealed = false }
+
+    // Back clears the search; with nothing typed it closes a revealed history (Minimal home mode).
+    // Otherwise it does nothing (this is the home screen).
     BackHandler {
+        historyRevealed = MinimalHome.revealedAfterBack(queryNotEmpty = query.isNotEmpty(), revealed = historyRevealed)
         if (query.isNotEmpty()) onQueryChange("")
         focusManager.clearFocus(force = true)
         keyboard?.hide()
@@ -247,6 +256,7 @@ fun HistoryScreen(
                         }
                     },
                     searchDescription = "Open top result or search in the default search app",
+                    onFocusChange = { searchFocused = it },
                 )
             },
         ) { frost, padding ->
@@ -296,6 +306,19 @@ fun HistoryScreen(
                             }
                         },
                         freeArrange = freeArrangeHome,
+                        minimal = { historyContent ->
+                            MinimalHomePage(
+                                shown = MinimalHome.historyShown(historyRevealed, searchFocused),
+                                onShow = { historyRevealed = true },
+                                onHide = {
+                                    historyRevealed = false
+                                    focusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                },
+                                contentPadding = padding,
+                                history = historyContent,
+                            )
+                        },
                     )
                 }
             }
