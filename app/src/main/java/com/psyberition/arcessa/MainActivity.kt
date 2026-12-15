@@ -370,12 +370,6 @@ class MainActivity : ComponentActivity() {
                             keyboard?.hide()
                             page = Page.Settings
                         },
-                        onOpenHidden = {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            hiddenBack = Page.Drawer
-                            page = Page.Hidden
-                        },
                     )
                     Page.Hidden -> HiddenAppsScreen(
                         viewModel = viewModel,
