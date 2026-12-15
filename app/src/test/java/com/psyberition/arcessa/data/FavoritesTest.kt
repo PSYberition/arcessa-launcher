@@ -12,8 +12,9 @@ class FavoritesTest {
         assertEquals(list, Favorites.add(list, "app:a", none))
     }
 
-    @Test fun removeDropsTheKey() {
-        assertEquals(listOf("app:b"), Favorites.remove(listOf("app:a", "app:b"), "app:a", none))
+    @Test fun removeLeavesItsSlotEmpty() {
+        assertEquals(listOf(DockSlots.EMPTY, "app:b"), Favorites.remove(listOf("app:a", "app:b"), "app:a", none))
+        assertEquals(listOf("app:a"), Favorites.remove(listOf("app:a", "app:b"), "app:b", none))
     }
 
     @Test fun swapExchangesTwoPositions() {
@@ -36,5 +37,14 @@ class FavoritesTest {
 
     @Test fun encodeRoundTrips() {
         assertEquals(listOf("a", "b"), Favorites.decode(Favorites.encode(listOf("a", "b", "a"))))
+    }
+
+    @Test fun emptySlotsSurviveSavingAndLoading() {
+        val slots = listOf("a", DockSlots.EMPTY, DockSlots.EMPTY, "b")
+        assertEquals(slots, Favorites.decode(Favorites.encode(slots)))
+        // Empty slots at the end are implied.
+        assertEquals(listOf("a"), Favorites.decode(Favorites.encode(listOf("a", DockSlots.EMPTY))))
+        // An order saved before slots existed has none, and reads as before.
+        assertEquals(listOf("a", "b", "c"), Favorites.decode("a\nb\nc"))
     }
 }

@@ -28,22 +28,20 @@ object Favorites {
         return ((widthDp - sideMarginDp * 2 + gapDp) / perItem).toInt().coerceIn(MIN_CAPACITY, MAX_CAPACITY)
     }
 
-    /** [favorites] with each key as its canonical key (links may have changed since), no duplicates, same order. */
+    /**
+     * [favorites] (the dock's slots, slot 0 first; [HomeLayout.EMPTY] is an empty slot) with each key as its
+     * canonical key (links may have changed since) and no duplicates: a later copy leaves its slot empty, so nothing moves.
+     */
     fun normalize(favorites: List<String>, links: LinkState): List<String> =
-        History.visibleKeys(favorites, links)
+        HomeLayout.normalize(listOf(favorites), links).first()
 
-    /** [favorites] with [key] added at the end (as its canonical key); unchanged if it is already there. */
-    fun add(favorites: List<String>, key: String, links: LinkState): List<String> {
-        val canonical = History.canonicalKey(key, links)
-        val current = normalize(favorites, links)
-        return if (canonical in current) current else current + canonical
-    }
+    /** [favorites] with [key] in the first truly empty slot, or after the last one; unchanged if it is already there. */
+    fun add(favorites: List<String>, key: String, links: LinkState): List<String> =
+        DockSlots.add(favorites, key, links)
 
-    /** [favorites] without [key] or anything that counts as it now. */
-    fun remove(favorites: List<String>, key: String, links: LinkState): List<String> {
-        val canonical = History.canonicalKey(key, links)
-        return normalize(favorites, links).filter { it != canonical }
-    }
+    /** [favorites] without [key] or anything that counts as it now: its slot is left empty and nothing else moves. */
+    fun remove(favorites: List<String>, key: String, links: LinkState): List<String> =
+        DockSlots.remove(favorites, key, links)
 
     /** [favorites] with the positions of [a] and [b] exchanged; unchanged if either is missing. */
     fun swap(favorites: List<String>, a: String, b: String): List<String> {
@@ -66,16 +64,41 @@ object Favorites {
         return next
     }
 
-    fun encode(favorites: List<String>): String = favorites.joinToString("\n")
+    /** Saved one per line; an empty slot is [HomeLayout.EMPTY_LINE], like on the home pages. */
+    fun encode(favorites: List<String>): String =
+        favorites.joinToString("\n") { if (it == HomeLayout.EMPTY) HomeLayout.EMPTY_LINE else it }
 
-    fun decode(text: String?): List<String> =
-        text.orEmpty().split('\n').filter { it.isNotBlank() }.distinct()
+    fun decode(text: String?): List<String> {
+        val seen = HashSet<String>()
+        return text.orEmpty().split('\n')
+            .map { if (it == HomeLayout.EMPTY_LINE) HomeLayout.EMPTY else it }
+            .filter { it == HomeLayout.EMPTY || (it.isNotBlank() && seen.add(it)) }
+            .let(HomeLayout::trimSlots)
+    }
 }
 
 /** The persisted favorites, in dock order. Small, so it is read straight away. */
 class FavoritesStore(context: Context, private val capacity: () -> Int = { Int.MAX_VALUE }) {
     private val prefs = context.applicationContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
+    // Nothing saved yet (a new install): there is nothing to turn into slots, and what gets saved from now on already is.
+    private val hadFavorites = prefs.contains(PREF_FAVORITES)
     private val _entries = MutableStateFlow(loadMigrated())
+
+    init {
+        if (!hadFavorites && !prefs.getBoolean(PREF_SLOTS_MIGRATED, false)) {
+            prefs.edit().putBoolean(PREF_SLOTS_MIGRATED, true).apply()
+        }
+    }
+
+    /** Whether the favorites are saved as slots (free placement) already; see [DockSlots.fromPacked]. */
+    val slotsMigrated: Boolean get() = prefs.getBoolean(PREF_SLOTS_MIGRATED, false)
+
+    /** Saves the dock as slots once: [transform] turns today's packed order into the same-looking slots. */
+    fun migrateSlots(transform: (List<String>) -> List<String>) {
+        if (slotsMigrated) return
+        change(transform)
+        prefs.edit().putBoolean(PREF_SLOTS_MIGRATED, true).apply()
+    }
 
     /**
      * The saved order, in logical order (first slot first). Once, orders saved when Custom was always
@@ -105,6 +128,7 @@ class FavoritesStore(context: Context, private val capacity: () -> Int = { Int.M
     private companion object {
         const val PREF_FAVORITES = "favorites"
         const val PREF_LOGICAL_ORDER = "favorites_logical_order"
+        const val PREF_SLOTS_MIGRATED = "favorites_slots_migrated"
         const val PREF_LEFT_HANDED = "left_handed"
     }
 }

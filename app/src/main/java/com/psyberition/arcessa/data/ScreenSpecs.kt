@@ -40,8 +40,8 @@ object ScreenSpecs {
     // Home in Grid mode: free placement on a fixed columns x rows grid of slots, per page.
     val home = ScreenSpec(GridSurface.Home, GridPlacement.Free, CardStyle.Icon, rowsChoosable = true)
 
-    // The dock: a packed row of icons (more rows stack upwards, see [DockRows]).
-    val dock = ScreenSpec(GridSurface.Dock, GridPlacement.Packed, CardStyle.Icon, rowsChoosable = true)
+    // The dock: free placement like a home page, rows of icons stacking upwards (see [DockRows], [DockSlots]).
+    val dock = ScreenSpec(GridSurface.Dock, GridPlacement.Free, CardStyle.Icon, rowsChoosable = true)
 
     // History, also the home page in History mode.
     val history = ScreenSpec(GridSurface.History, GridPlacement.Packed, CardStyle.Card)

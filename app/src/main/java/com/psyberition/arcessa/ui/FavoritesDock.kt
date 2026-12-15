@@ -1,7 +1,9 @@
 package com.psyberition.arcessa.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SlotMetrics
@@ -33,30 +37,36 @@ internal val DockHitPadding = 8.dp
 
 /**
  * The favorites dock: icon-only items, one row or several, above the search pill and outside the blurred
- * grid, so it stays crisp. It is a slot grid like the Grid home: the [SharedSlotGrid] of the shared grid
- * places every favorite by [HandOrder] (bottom row first, from the thumb corner), draws each in the
- * shared [GridSlot], and takes its corners from [dockCorners].
+ * grid, so it stays crisp. It is a slot grid like the Grid home, with the same free placement: the
+ * [SharedSlotGrid] of the shared grid places every slot by [HandOrder] (bottom row first, from the thumb corner),
+ * draws each favorite in the shared [GridSlot] and takes its corners from [dockSlotCorners]. A slot can be
+ * empty and stays empty when a favorite is removed; a drag moves nothing else, and a drop onto a favorite swaps.
+ *
+ * [slotItems] are the slots in logical order (slot 0 first, null = empty). The grid is [DockGrid]: with several
+ * rows or a chosen size it is columns x rows, and only the rows up to the last filled one are drawn (so a dock
+ * looks as it did until it is arranged); while an item is dragged every row is there to drop on. One row on Auto has
+ * as many columns as slots, as it always had.
  *
  * Default look: the first and last icons of a row sit exactly where the icons of the grid's outer
  * columns sit, with the rest spaced evenly between them; one item leans to the thumb's side.
  *
  * [coloredCards] look: equally sized cards, filled with each icon's background colour, spanning the
- * width of the grid with the grid's gaps. The dock is one group, so corners shared with a card beside, above or
- * below are small and the outer corners large.
+ * width of the grid with the grid's gaps. Cards next to each other are one group, so corners shared with a card
+ * beside, above or below are small and the outer corners large.
  *
  * A dock with more favorites than its columns x rows holds scrolls its top row sideways, opening at the thumb's end.
  */
 @Composable
 fun FavoritesDock(
-    items: List<HomeItem>,
+    slotItems: List<HomeItem?>,
     coloredCards: Boolean,
     iconSize: Dp,
     actions: ResultActions,
     iconEpoch: Int,
     /** Drag-and-drop and the screen reader's Move actions work only when this is true (the Custom order). */
     reorderEnabled: Boolean,
-    /** The dock's items in their new order after a drag or a Move action. */
-    onReorder: (List<HomeItem>) -> Unit,
+    /** Every slot of the dock in its new places after a drag or a Move action (null = empty). */
+    onReorder: (List<HomeItem?>) -> Unit,
     /** A drag was tried while [reorderEnabled] is false. */
     onReorderBlocked: () -> Unit,
     modifier: Modifier = Modifier,
@@ -67,29 +77,36 @@ fun FavoritesDock(
     /** Rows (Settings > Grid size > Dock), already within what the screen allows. One is the classic dock. */
     rows: Int = 1,
     /** Positions in each row when [rows] is more than one: the grid size, or for Auto what fits. */
-    perRow: Int = slots ?: items.size,
+    perRow: Int = slots ?: slotItems.size,
 ) {
-    if (items.isEmpty()) return
+    val content = remember(slotItems) { DockSlots.content(slotItems) }
+    if (content.isEmpty()) return
     val leftHanded = LocalHandedness.current == Handedness.Left
-    // [items] come as one row is drawn; the grid works in logical order and hands a new order back the same way.
-    val logical = remember(items, leftHanded) { HandOrder.logical(items, leftHanded) }
-    val byKey = remember(items) { items.associateBy { it.key } }
+    val grid = remember(content.size, slots, perRow, rows) { DockGrid.of(content.size, slots, perRow, rows) }
+    val byKey = remember(content) { content.filterNotNull().associateBy { it.key } }
+    // Every slot of the grid has a key; an empty one has a placeholder that is never an item.
+    val keys = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it)?.key ?: dockEmptyKey(it) } }
     val reorder = rememberReorderState(
-        keys = logical.map { it.key },
+        keys = keys,
         enabled = reorderEnabled,
-        onReorder = { keys -> onReorder(HandOrder.arrange(keys.mapNotNull(byKey::get), leftHanded)) },
+        onReorder = { newKeys -> onReorder(newKeys.map { byKey[it] }) },
         onClick = { key -> byKey[key]?.let(actions.onClick) },
         onLongClick = { key -> byKey[key]?.let(actions.onLongClick) },
         onBlocked = onReorderBlocked,
     )
+    reorder.free = FreeDockSlots
+    reorder.allowSingle = true
     val shownKeys = reorder.shownKeys
-    val count = shownKeys.size
-    // One row: the grid size, or for Auto as many positions as items. More rows: the positions in each.
-    val columns = (if (rows > 1) perRow else slots ?: count).coerceAtLeast(1)
+    val columns = grid.columns
     val sizing = dockSizing(coloredCards, iconSize, columns)
-    val corners = remember(count, columns, rows, leftHanded) { dockCorners(count, columns, rows, leftHanded) }
+    val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
+    val corners = remember(occupied, columns, rows, leftHanded) { dockSlotCorners(occupied, columns, rows, leftHanded) }
+    val dragging = reorder.liftedKey != null
+    val target = reorder.targetSlot
+    // The rows above the last filled one take no room at rest: they are drawn upwards out of the dock's own height.
+    val restHeight = dockHeight(iconSize, labels, grid.usedRows)
     SharedSlotGrid(
-        count = count,
+        count = shownKeys.size,
         columns = columns,
         maxRows = rows,
         leftHanded = leftHanded,
@@ -97,6 +114,8 @@ fun FavoritesDock(
         sizing = sizing.row,
         modifier = modifier
             .fillMaxWidth()
+            .height(restHeight)
+            .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .zIndex(if (reorder.isBusy) 1f else 0f)
             .reorderContainer(reorder),
         rowGap = CardSpacing,
@@ -105,23 +124,28 @@ fun FavoritesDock(
         slotKey = { shownKeys[it] },
     ) { index ->
         val key = shownKeys[index]
-        val item = byKey[key] ?: return@SharedSlotGrid
+        val item = byKey[key]
+        if (item == null) {
+            EmptySlot(reorder, index, showing = dragging, target = target == index)
+            return@SharedSlotGrid
+        }
         val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
-        val shape = remember(corners[index]) { corners[index].toShape() }
+        val shape = remember(corners.getOrNull(index)) { (corners.getOrNull(index) ?: CardCorners.All).toShape() }
         GridSlot(
             shape = shape,
             label = item.label,
             fill = cardFill(icon).fill,
+            overlay = if (target == index && !reorder.isLifted(key)) Modifier.border(2.dp, Color.White, shape) else Modifier,
             reorder = SlotReorder(
                 state = reorder,
                 key = key,
                 index = index,
                 // Without a drag: the screen reader's custom actions, only while the order is the user's own.
-                // One row steps through the row; several follow the screen (never around a row edge).
+                // They follow the screen (never around a row edge) and swap with the slot next to it, empty or not.
                 moveActions = if (!reorder.canReorder) {
                     emptyList()
                 } else {
-                    dockMoveActions(reorder, key, index, if (rows > 1) columns else count, count, leftHanded)
+                    dockMoveActions(reorder, key, index, columns, shownKeys.size, leftHanded)
                 },
             ),
         ) {
@@ -131,6 +155,16 @@ fun FavoritesDock(
         }
     }
 }
+
+/** The placeholder key of empty dock slot [index]; never a real key (those don't start with a NUL). */
+private fun dockEmptyKey(index: Int): String = "\u0000dock:$index"
+
+private fun isDockEmptyKey(key: String): Boolean = key.startsWith('\u0000')
+
+private var dockGapCounter = 0
+
+/** The empty slots of the dock, for [ReorderState.free]. */
+private val FreeDockSlots = FreeSlots<String>(isEmpty = ::isDockEmptyKey, newEmpty = { "\u0000dock-gap:" + dockGapCounter++ })
 
 /** What goes inside a dock slot: the icon, with its name under it when name tags are on (the slot already tells the screen reader the name). */
 @Composable

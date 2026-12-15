@@ -33,6 +33,9 @@ import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.DockOrder
+import com.psyberition.arcessa.data.DockGrid
+import com.psyberition.arcessa.data.DockSlots
+import com.psyberition.arcessa.data.GridResize
 import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.FavoritesStore
 import com.psyberition.arcessa.data.Reorder
@@ -77,6 +80,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** The history page's cards, and whether they are final (saved history and apps both loaded). */
@@ -175,13 +179,49 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * changes. In Custom that is the user's saved order; Recent and Most used only arrange a copy of it,
      * so Custom comes back untouched. The dock draws the list from the thumb's side (see [DockOrder.visual]).
      */
-    val favorites: StateFlow<List<HomeItem>> = combine(
+    val dockSlots: StateFlow<List<HomeItem?>> = combine(
         directory, favoriteStore.entries, historyStore.entries, launchCounts.counts, dockSort,
     ) { dir, stored, recent, counts, mode ->
         val links = dir.links
-        val custom = Favorites.normalize(stored, links)
-        dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
+        // The first time apps are loaded after the update, today's packed order is stored as the same-looking slots.
+        val slots = if (!favoriteStore.slotsMigrated && dir.apps.isNotEmpty()) migrateFavoriteSlots(dir, stored) else stored
+        if (mode == DockSort.Custom) {
+            dir.favoriteSlots(slots)
+        } else {
+            // A sorted dock is a view of the filled slots, packed from the thumb's corner; the slots themselves stay as they are.
+            val custom = DockSlots.keys(Favorites.normalize(slots, links))
+            dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The favorites the dock shows, in slot order (without the empty slots): the dock's items as a plain list. */
+    val favorites: StateFlow<List<HomeItem>> = dockSlots
+        .map { slots -> slots.filterNotNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Today's packed dock as slots that look the same: what it shows fills slots 0, 1, 2... as it was drawn, and
+     * what it doesn't show (hidden apps, items that can't be found) follows. Contacts and shortcuts that aren't
+     * loaded yet count as shown, as they will be, but only while their source is on (and its permission or
+     * access is there): with it off or revoked they were never shown and took no slot.
+     */
+    private fun migrateFavoriteSlots(dir: Directory, stored: List<String>): List<String> {
+        val contactsLoading = HomeLayout.sourceLoading(search.contactsEnabled.value, search.hasContactsPermission(), dir.contacts.isNotEmpty())
+        val shortcutsLoading = HomeLayout.sourceLoading(search.shortcutsEnabled.value, search.shortcutsAccess.value, dir.shortcuts.isNotEmpty())
+        val shown: (String) -> Boolean = { key ->
+            AppVisibility.dockKeys(listOf(key), dir.hiddenAppKeys, dir.concealedPackages).isNotEmpty() &&
+                HomeLayout.tookSlotBeforeFreePlacement(
+                    resolves = dir.favoriteItem(key) != null,
+                    isContact = ItemKeys.isContact(key),
+                    isShortcut = ItemKeys.isShortcut(key),
+                    contactsLoading = contactsLoading,
+                    shortcutsLoading = shortcutsLoading,
+                )
+        }
+        val migrated = DockSlots.fromPacked(stored, dir.links, shown)
+        favoriteStore.migrateSlots { migrated }
+        return migrated
+    }
 
     /** How many favorites one dock row holds on this screen at the current icon size. */
     fun favoriteRowCapacity(): Int = Favorites.capacity(
@@ -190,11 +230,71 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     )
 
     /** How many favorites the dock holds on this screen: one row's worth for each row it has right now. */
-    fun favoriteCapacity(): Int = DockRows.capacity(favoriteRowCapacity(), _dockRowsShown.value)
+    fun favoriteCapacity(): Int = DockRows.capacity(maxOf(favoriteRowCapacity(), _dockColumnsShown.value), _dockRowsShown.value)
 
     /** The dock's rows as chosen in Settings > Grid size (the screen may allow fewer; see [dockRowsMax]). */
     val dockRows: StateFlow<Int> = repository.dockRows
-    fun setDockRows(rows: Int) = repository.setDockRows(rows)
+    fun setDockRows(rows: Int) {
+        val spec = repository.gridSettings.value[GridSurface.Dock]
+        val oldRows = DockRows.clamp(repository.dockRows.value, _dockRowsMax.value)
+        val prevRows = repository.dockRows.value
+        repository.setDockRows(rows)
+        val newRows = DockRows.clamp(rows, _dockRowsMax.value)
+        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), newRows, spec, prevRows)
+    }
+
+    /** The columns a dock row has with [spec]: the chosen grid size, or for Auto what fits one row. */
+    private fun dockColumns(spec: GridSpec): Int =
+        GridSize.clamp(spec.columns, getApplication<Application>().resources.configuration.smallestScreenWidthDp) ?: favoriteRowCapacity()
+
+    /** What the dock was before a size change, kept for a moment so two changes made together undo as one. */
+    private class DockSizeBase(val stored: List<String>, val spec: GridSpec, val rows: Int, val at: Long)
+
+    private var dockSizeBase: DockSizeBase? = null
+
+    /**
+     * The dock changed from [oldColumns] x [oldRows] to [newColumns] x [newRows] (the new size is already
+     * saved): favorites that no longer fit move at once to the next free slot (see [DockSlots.resize]), and a
+     * notice with Undo puts back the size and the positions. [prevSpec] and [prevRows] are what was saved before.
+     */
+    private fun resizeDock(oldColumns: Int, oldRows: Int, newColumns: Int, newRows: Int, prevSpec: GridSpec, prevRows: Int) {
+        val now = System.nanoTime()
+        val base = dockSizeBase?.takeIf { now - it.at < SIZE_BASE_WINDOW_NS }?.let { DockSizeBase(it.stored, it.spec, it.rows, now) }
+            ?: DockSizeBase(favoriteStore.entries.value, prevSpec, prevRows, now)
+        dockSizeBase = base
+        if (!favoriteStore.slotsMigrated || (oldColumns == newColumns && oldRows == newRows)) return
+        val links = directory.value.links
+        favoriteStore.change { DockSlots.resize(Favorites.normalize(it, links), oldColumns, newColumns, newRows, links) }
+        val moved = GridResize.moved(listOf(Favorites.normalize(base.stored, links)), listOf(favoriteStore.entries.value))
+        if (moved == 0) return
+        showSizeNotice(GridResize.message(if (moved == 1) "favorite" else "favorites", moved)) {
+            // The raw setters: putting the size back must not move anything again.
+            favoriteStore.change { base.stored }
+            repository.setGridSpec(GridSurface.Dock, base.spec)
+            repository.setDockRows(base.rows)
+        }
+    }
+
+    /** A size change that moved things, offered for undo until [id] is dismissed (see [undoSizeChange]). */
+    class SizeNotice(val message: String, val id: Long, val undo: () -> Unit)
+
+    private val _sizeNotice = MutableStateFlow<SizeNotice?>(null)
+    val sizeNotice: StateFlow<SizeNotice?> = _sizeNotice.asStateFlow()
+
+    private fun showSizeNotice(message: String, undo: () -> Unit) {
+        _sizeNotice.value = SizeNotice(message, System.nanoTime(), undo)
+    }
+
+    fun undoSizeChange() {
+        val notice = _sizeNotice.value ?: return
+        _sizeNotice.value = null
+        dockSizeBase = null
+        notice.undo()
+    }
+
+    fun dismissSizeNotice(id: Long) {
+        if (_sizeNotice.value?.id == id) _sizeNotice.value = null
+    }
 
     private val _dockRowsMax = MutableStateFlow(
         DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
@@ -209,11 +309,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private val _dockColumnsShown = MutableStateFlow(1)
 
     /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
-    fun reportDockRows(max: Int, rows: Int, perRow: Int) {
+    fun reportDockRows(max: Int, rows: Int, perRow: Int, fixedColumns: Int? = null) {
         _dockRowsMax.value = max
         _dockRowsShown.value = rows
         _dockColumnsShown.value = perRow.coerceAtLeast(1)
+        _dockFixedColumns.value = fixedColumns
     }
+
+    /** The dock's chosen grid size (null = Auto), as the home page last measured it. */
+    private val _dockFixedColumns = MutableStateFlow<Int?>(null)
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
     fun isFavorite(item: HomeItem, stored: List<String>): Boolean =
@@ -223,7 +327,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
-        if (favorites.value.size >= capacity) {
+        // Only truly empty slots are room: a hidden or unloaded favorite holds its slot.
+        if (!DockSlots.hasRoom(favoriteStore.entries.value, directory.value.links, capacity)) {
             toast("Favorites are full ($capacity). Remove one first.")
             return
         }
@@ -234,56 +339,55 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
     /**
-     * The user's new manual order for the dock, [items] in their new places as drawn, left to right (a
-     * drag, or the screen reader's Move actions). It is turned back into logical order (first slot
-     * first) for saving. Favorites not among [items], such as hidden ones, keep their places.
+     * The dock's slots after a drag or a Move action: [slots] is every slot of the grid on screen (slot 0 in the
+     * thumb corner), null where empty. A drop onto an occupied slot swaps; nothing else moves. Favorites not on
+     * screen, such as hidden ones, keep their slots when they are free (see [DockSlots.apply]).
      * Only the Custom order is ever changed this way.
      */
-    fun setFavoriteOrder(items: List<HomeItem>) {
+    fun setFavoriteSlots(slots: List<HomeItem?>) {
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val drawn = items.map { History.canonicalKey(it.historyKey, links) }
-        val ordered = DockOrder.logical(drawn, dockSort.value, leftHanded.value)
-        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), ordered) }
+        val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
+        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
     }
 
-    /** The favorites the dock shows, first slot first. */
-    private fun dockShown(): List<HomeItem> = favorites.value.take(favoriteCapacity())
+    /** The dock as drawn right now: its columns, and how many slots it has. */
+    private fun dockGridNow(): DockGrid {
+        val content = DockSlots.content(dockSlots.value.take(favoriteCapacity()))
+        return DockGrid.of(content.size, _dockFixedColumns.value, _dockColumnsShown.value, _dockRowsShown.value)
+    }
+
+    /** The slot [item] is in on the dock, or null. */
+    private fun dockSlotOf(item: HomeItem): Int? =
+        dockSlots.value.indexOfFirst { it?.key == item.key }.takeIf { it >= 0 }
 
     /**
-     * Where the long-press menu's Move actions send [item]: each direction it can go on screen, with its
-     * label, by [DockRows.neighbor] (the same lookup as the screen reader's actions). A single-row dock
-     * is one row of everything shown, so only left and right come up there, as before. Only in the
-     * Custom order.
+     * Where the long-press menu's Move actions send [item]: each direction with a slot next to it on screen
+     * (empty slots included), with its label, by [DockRows.neighbor] (the same lookup as the screen reader's
+     * actions). A single-row dock only goes left and right. Only in the Custom order.
      */
     fun dockMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
         if (!DockOrder.canReorder(dockSort.value)) return emptyList()
-        val shown = dockShown()
-        val index = shown.indexOfFirst { it.key == item.key }
-        if (index < 0) return emptyList()
+        val index = dockSlotOf(item) ?: return emptyList()
+        val grid = dockGridNow()
         val rows = _dockRowsShown.value
-        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
         return DockRows.moveDirections.filter { (direction, _) ->
             (rows > 1 || direction == HomeGrid.Direction.Left || direction == HomeGrid.Direction.Right) &&
-                DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) != null
+                DockRows.neighbor(index, direction, grid.columns, grid.slotCount, leftHanded.value) != null
         }
     }
 
     /**
-     * Moves [item] to the favorite next to it on screen in [direction], from the long-press menu. Only
-     * in the Custom order. Favorites past what fits the dock stay where they are.
+     * Moves [item] into the slot next to it on screen in [direction], from the long-press menu, swapping with
+     * what is there. Only in the Custom order.
      */
     fun moveFavoriteOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val shown = dockShown()
-        val index = shown.indexOfFirst { it.key == item.key }
-        if (index < 0) return
-        val rows = _dockRowsShown.value
-        val columns = if (rows > 1) _dockColumnsShown.value else shown.size
-        val target = DockRows.neighbor(index, direction, columns, shown.size, leftHanded.value) ?: return
-        val logical = Reorder.move(shown, index, target).map { History.canonicalKey(it.historyKey, links) }
-        favoriteStore.change { Favorites.applyOrder(Favorites.normalize(it, links), logical) }
+        val index = dockSlotOf(item) ?: return
+        val grid = dockGridNow()
+        val target = DockRows.neighbor(index, direction, grid.columns, grid.slotCount, leftHanded.value) ?: return
+        favoriteStore.change { DockSlots.swap(Favorites.normalize(it, links), index, target) }
     }
 
     // ---- Home page (Settings > Home mode) ----
@@ -394,6 +498,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private companion object {
         /** How long after a size change in Settings the grid's next size report still counts as its result. */
         const val HOME_RESIZE_WINDOW_NS = 10_000_000_000L
+
+        /** Two dock size changes this close together (columns, then rows, from one picker) undo as one. */
+        const val SIZE_BASE_WINDOW_NS = 3_000_000_000L
     }
 
     private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
@@ -410,12 +517,21 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         // only what no longer fits to the next free slot or page, so nothing is hidden by the change.
         if (before != null && System.nanoTime() - before.at < HOME_RESIZE_WINDOW_NS && (before.columns != columns.coerceAtLeast(1) || before.capacity != capacity)) {
             val links = directory.value.links
+            val pagesBefore = homeStore.entries.value
             homeStore.change { HomeLayout.resize(it, before.columns, columns, capacity, links) }
+            val moved = GridResize.moved(HomeLayout.normalize(pagesBefore, links), homeStore.entries.value)
+            if (moved > 0) {
+                showSizeNotice(GridResize.message(if (moved == 1) "item" else "items", moved)) {
+                    // The raw setter: putting the size back must not move anything again.
+                    homeStore.change { pagesBefore }
+                    repository.setGridSpec(GridSurface.Home, before.spec)
+                }
+            }
         }
     }
 
     /** The home grid's size before a change in Settings, until the grid reports its new size (see [reportHomeCapacity]). */
-    private class HomeResize(val columns: Int, val capacity: Int, val at: Long)
+    private class HomeResize(val columns: Int, val capacity: Int, val at: Long, val spec: GridSpec)
 
     private var pendingHomeResize: HomeResize? = null
 
@@ -661,9 +777,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val gridSettings: StateFlow<GridSettings> = repository.gridSettings
     fun setGridSpec(surface: GridSurface, spec: GridSpec) {
         if (surface == GridSurface.Home && _homeCapacity.value != Int.MAX_VALUE && spec != repository.gridSettings.value[surface]) {
-            pendingHomeResize = HomeResize(_homeColumns.value, _homeCapacity.value, System.nanoTime())
+            pendingHomeResize = HomeResize(_homeColumns.value, _homeCapacity.value, System.nanoTime(), repository.gridSettings.value[surface])
         }
+        val prevSpec = repository.gridSettings.value[surface]
+        val prevRows = repository.dockRows.value
         repository.setGridSpec(surface, spec)
+        if (surface == GridSurface.Dock && spec.columns != prevSpec.columns) {
+            val rows = DockRows.clamp(prevRows, _dockRowsMax.value)
+            resizeDock(dockColumns(prevSpec), rows, dockColumns(spec), rows, prevSpec, prevRows)
+        }
     }
 
     /** The most columns any surface may have on this screen. */

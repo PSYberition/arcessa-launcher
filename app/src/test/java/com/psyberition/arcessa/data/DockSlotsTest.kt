@@ -1,0 +1,229 @@
+package com.psyberition.arcessa.data
+
+import com.psyberition.arcessa.ui.dockCorners
+import com.psyberition.arcessa.ui.dockSlotCorners
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The dock as free slots: placement, swap, a removal leaving a gap, room, the upgrade migration and resizing. */
+class DockSlotsTest {
+    private val none = LinkState()
+    private val E = DockSlots.EMPTY
+
+    // ---- Placement (through HandOrder) ----
+
+    @Test fun slotsArePlacedFromTheThumbCornerForBothHands() {
+        // 3 columns x 2 rows. Slot 0 is the bottom row's thumb-side cell, slot 3 the cell above it.
+        for (left in listOf(false, true)) {
+            val thumbColumn = if (left) 0 else 2
+            val p0 = SlotPlacement.place(0, 6, 3, 2, left, scrollOverflow = true)
+            val p3 = SlotPlacement.place(3, 6, 3, 2, left, scrollOverflow = true)
+            assertEquals(0, p0.row); assertEquals(thumbColumn, p0.column)
+            assertEquals(1, p3.row); assertEquals(thumbColumn, p3.column)
+        }
+    }
+
+    @Test fun aUShapeKeepsItsGapForBothHands() {
+        // Items in the outer columns of the top row and all of the bottom row; the top row's middle slot stays empty.
+        val stored = listOf("a", "b", "c", "d", E, "f")
+        for (left in listOf(false, true)) {
+            val cells = stored.indices.filter { stored[it] != E }.map { HomeGrid.cellOf(it, 3, left) }.toSet()
+            assertFalse(HomeGrid.Cell(1, 1) in cells)
+            assertEquals(5, cells.size)
+        }
+    }
+
+    // ---- Removal leaves a gap ----
+
+    @Test fun removingLeavesTheSlotEmptyAndNothingReflows() {
+        val stored = listOf("app:a", "app:b", "app:c", "app:d")
+        assertEquals(listOf("app:a", E, "app:c", "app:d"), DockSlots.remove(stored, "app:b", none))
+        assertEquals(listOf(E, "app:b", "app:c", "app:d"), DockSlots.remove(stored, "app:a", none))
+        // The last one just shortens the list; the empty slots after it are implied.
+        assertEquals(listOf("app:a", "app:b", "app:c"), DockSlots.remove(stored, "app:d", none))
+        assertEquals(listOf("app:a", "app:b"), DockSlots.remove(listOf("app:a", "app:b", "app:c", E), "app:c", none))
+    }
+
+    @Test fun addingFillsTheFirstEmptySlotElseTheEnd() {
+        assertEquals(listOf("app:a", "app:n", "app:c"), DockSlots.add(listOf("app:a", E, "app:c"), "app:n", none))
+        assertEquals(listOf("app:a", "app:b", "app:n"), DockSlots.add(listOf("app:a", "app:b"), "app:n", none))
+        assertEquals(listOf("app:a", "app:b"), DockSlots.add(listOf("app:a", "app:b"), "app:a", none))
+    }
+
+    // ---- Swap and drops ----
+
+    @Test fun swappingExchangesTwoSlotsAndNothingElseMoves() {
+        val stored = listOf("a", "b", E, "d")
+        assertEquals(listOf("b", "a", E, "d"), DockSlots.swap(stored, 0, 1))
+        // Into an empty slot: it moves, its own slot is left empty.
+        assertEquals(listOf("a", E, "b", "d"), DockSlots.swap(stored, 1, 2))
+    }
+
+    @Test fun droppingOnAnOccupiedSlotSwaps() {
+        val stored = listOf("app:a", "app:b", "app:c")
+        // The grid on screen after dragging a onto c: c takes a's slot.
+        assertEquals(listOf("app:c", "app:b", "app:a"), DockSlots.apply(stored, listOf("app:c", "app:b", "app:a"), none))
+    }
+
+    @Test fun droppingIntoAGapMovesOnlyThatItem() {
+        val stored = listOf("app:a", E, "app:c")
+        assertEquals(listOf(E, "app:a", "app:c"), DockSlots.apply(stored, listOf(null, "app:a", "app:c"), none))
+    }
+
+    @Test fun aHiddenFavoriteIsNotStrandedByADrop() {
+        // 4 slots on screen: a, a hidden app h (looks empty), b, and a free slot. A drop onto h's slot displaces it to the free one.
+        val stored = listOf("app:a", "app:h", "app:b")
+        val after = DockSlots.apply(stored, listOf("app:a", "app:new", "app:b", null), none)
+        assertEquals(listOf("app:a", "app:new", "app:b", "app:h"), after)
+    }
+
+    @Test fun aDisplacedFavoriteStaysPastTheGridWhenEverySlotIsTaken() {
+        val stored = listOf("app:a", "app:h")
+        val after = DockSlots.apply(stored, listOf("app:a", "app:new"), none)
+        assertEquals(listOf("app:a", "app:new", "app:h"), after)
+    }
+
+    // ---- Room ----
+
+    @Test fun onlyTrulyEmptySlotsCountAsRoom() {
+        // 4 visible slots: a, a hidden or unloaded favorite (it looks empty), and a real gap.
+        val stored = listOf("app:a", "app:h", E, "app:b")
+        assertEquals(3, DockSlots.usedCount(stored, none, 4))
+        assertTrue(DockSlots.hasRoom(stored, none, 4))
+        assertFalse(DockSlots.hasRoom(listOf("app:a", "app:h", "app:u", "app:b"), none, 4))
+        // Past the grid doesn't take room.
+        assertTrue(DockSlots.hasRoom(listOf("app:a", "app:b", E, "app:z"), none, 4))
+        assertEquals(4, DockSlots.usedCount(listOf("a", "b", "c", "d", "e"), none, 4))
+    }
+
+    // ---- Upgrade migration ----
+
+    private val keys = (0 until 9).map { "app:k$it" }
+
+    /** The cell of each shown key before (packed, index in the shown order) and after the migration (its slot). */
+    private fun cellsBefore(shown: List<String>, columns: Int, rows: Int, left: Boolean) =
+        shown.mapIndexed { i, key -> key to SlotPlacement.place(i, shown.size, columns, rows, left, scrollOverflow = true) }.toMap()
+
+    private fun cellsAfter(migrated: List<String>, shown: Set<String>, columns: Int, rows: Int, left: Boolean): Map<String, SlotPlacement.Pos> {
+        val visible = migrated.map { it.takeIf { k -> k in shown } }
+        val count = DockSlots.content(visible).size
+        return migrated.withIndex().filter { it.value in shown }
+            .associate { (i, key) -> key to SlotPlacement.place(i, count, columns, rows, left, scrollOverflow = true) }
+    }
+
+    @Test fun everyIconStaysInItsCellAfterTheUpgrade() {
+        for (left in listOf(false, true)) for (rows in 1..3) for (columns in 3..5) for (n in 1..minOf(keys.size, columns * rows + 2)) for (hidden in listOf(-1, 0, 1, n - 1)) {
+            val stored = keys.take(n)
+            val hiddenKey = stored.getOrNull(hidden)
+            val shown = stored.filter { it != hiddenKey }
+            val migrated = DockSlots.fromPacked(stored, none) { it != hiddenKey }
+            val before = cellsBefore(shown, columns, rows, left)
+            val after = cellsAfter(migrated, shown.toSet(), columns, rows, left)
+            assertEquals("left=$left rows=$rows columns=$columns n=$n hidden=$hidden", before, after)
+            // Nothing is lost, and what wasn't shown follows the shown items.
+            assertEquals(stored.toSet(), migrated.filter { it != E }.toSet())
+            assertEquals(shown, migrated.take(shown.size))
+        }
+    }
+
+    @Test fun anAutoOneRowDockKeepsItsColumnsAfterTheUpgrade() {
+        // One row on Auto had as many columns as shown favorites; it still does.
+        for (n in 1..6) {
+            val migrated = DockSlots.fromPacked(keys.take(n), none) { true }
+            assertEquals(n, DockGrid.of(DockSlots.content(migrated.map { it }).size, null, 5, 1).columns)
+        }
+        // A hidden favorite does not widen it: it follows the shown ones and looks empty.
+        val migrated = DockSlots.fromPacked(listOf("app:a", "app:h", "app:b"), none) { it != "app:h" }
+        assertEquals(listOf("app:a", "app:b", "app:h"), migrated)
+        assertEquals(2, DockGrid.of(DockSlots.content(migrated.map { it.takeIf { k -> k != "app:h" } }).size, null, 5, 1).columns)
+    }
+
+    // ---- Grid geometry ----
+
+    @Test fun theGridIsColumnsByRowsWithRowsDrawnOnlyUpToTheLastFilledOne() {
+        // 2 rows of 4, favorites only in the bottom row: one row at rest, but every slot exists to drop on.
+        val g = DockGrid.of(content = 3, fixedColumns = 4, perRow = 4, rows = 2)
+        assertEquals(4, g.columns); assertEquals(8, g.slotCount); assertEquals(1, g.usedRows)
+        // One in the top row makes the second row appear.
+        assertEquals(2, DockGrid.of(6, 4, 4, 2).usedRows)
+        // More than fit: the extra slots are the scrolling row's.
+        assertEquals(10, DockGrid.of(10, 4, 4, 2).slotCount)
+        assertEquals(2, DockGrid.of(10, 4, 4, 2).usedRows)
+    }
+
+    @Test fun oneAutoRowHasAsManyColumnsAsSlots() {
+        val g = DockGrid.of(content = 4, fixedColumns = null, perRow = 5, rows = 1)
+        assertEquals(4, g.columns); assertEquals(4, g.slotCount); assertEquals(1, g.usedRows)
+        assertEquals(0, DockGrid.of(0, null, 5, 1).usedRows)
+        // Several rows on Auto use what fits one row.
+        assertEquals(5, DockGrid.of(3, null, 5, 2).columns)
+    }
+
+    @Test fun aChosenSizeOneRowHasEmptySlotsWithoutReflow() {
+        val g = DockGrid.of(content = 1, fixedColumns = 4, perRow = 4, rows = 1)
+        assertEquals(4, g.columns); assertEquals(4, g.slotCount)
+    }
+
+    // ---- Corners ----
+
+    @Test fun cornersOfAPackedDockAreUnchanged() {
+        for (left in listOf(false, true)) for (rows in 1..3) for (columns in 1..5) for (n in 0..(columns * rows + 3)) {
+            assertEquals(
+                "left=$left rows=$rows columns=$columns n=$n",
+                dockCorners(n, columns, rows, left),
+                dockSlotCorners(List(n) { true }, columns, rows, left),
+            )
+        }
+    }
+
+    @Test fun aGapBreaksTheGroup() {
+        val packed = dockSlotCorners(listOf(true, true, true), 3, 1, leftHanded = false)
+        val gap = dockSlotCorners(listOf(true, false, true), 3, 1, leftHanded = false)
+        assertNotEquals(packed[0], gap[0])
+        assertEquals(com.psyberition.arcessa.ui.CardCorners.All, gap[0])
+        assertEquals(com.psyberition.arcessa.ui.CardCorners.All, gap[2])
+    }
+
+    // ---- Changing the size (#57) ----
+
+    @Test fun shrinkingRowsMovesWhatNoLongerFitsToTheNextFreeSlotAtOnce() {
+        // 3 columns x 2 rows: a b _ / d e f; back to 1 row. d, e and f are in the removed row; slot 2 is free.
+        val stored = listOf("a", "b", E, "d", "e", "f")
+        val after = DockSlots.resize(stored, 3, 3, 1, none)
+        // d takes the free slot 2; e and f have none left, so they stay in the overflow behind the grid.
+        assertEquals(listOf("a", "b", "d", "e", "f"), after)
+        assertEquals(stored.filter { it != E }.toSet(), after.toSet())
+        // d, e and f each changed slot: that is what the notice counts.
+        assertEquals(3, GridResize.moved(listOf(stored), listOf(after)))
+    }
+
+    @Test fun shrinkingRowsKeepsWhatStillFitsWhereItWas() {
+        val stored = listOf("a", E, "c", "d")
+        assertEquals(listOf("a", E, "c", "d"), DockSlots.resize(stored, 4, 4, 1, none))
+        assertEquals(0, GridResize.moved(listOf(stored), listOf(DockSlots.resize(stored, 4, 4, 1, none))))
+    }
+
+    @Test fun anItemInTheRemovedRowGoesToAFreeVisibleSlotBeforeAnyOverflow() {
+        // The dock had 2 rows of 3 and an app in the top row; with a gap in the bottom row it moves there.
+        val after = DockSlots.resize(listOf("a", E, "c", "x"), 3, 3, 1, none)
+        assertEquals(listOf("a", "x", "c"), after)
+    }
+
+    @Test fun shrinkingColumnsKeepsRowAndThumbSideDistance() {
+        // 4 columns to 3, one row: the 4th item doesn't fit and there's no free slot, so it overflows.
+        assertEquals(listOf("a", "b", "c", "d"), DockSlots.resize(listOf("a", "b", "c", "d"), 4, 3, 1, none))
+        // 2 rows x 4 -> 2 rows x 3: row 1's items keep their row.
+        val stored = listOf("a", "b", "c", "d", "e", "f", "g", "h")
+        val after = DockSlots.resize(stored, 4, 3, 2, none)
+        assertEquals(setOf("a", "b", "c", "d", "e", "f", "g", "h"), after.toSet())
+        assertEquals("e", after[3]); assertEquals("f", after[4]); assertEquals("g", after[5])
+    }
+
+    @Test fun growingTheDockMovesNothing() {
+        val stored = listOf("a", E, "c", "d", "e")
+        assertEquals(listOf("a", E, "c", "d", "e"), DockSlots.resize(stored, 4, 4, 2, none))
+    }
+}
