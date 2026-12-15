@@ -72,6 +72,12 @@ data class SettingEntry(
     val subtitle: String? = null,
     val description: String? = null,
     val keywords: String = "",
+    /**
+     * Words that put this row first in the search results when typed (whole word, case-insensitive),
+     * so that for example "lock", "pin" or "hidden" jumps to Hidden apps ahead of rows that only
+     * mention those words in passing.
+     */
+    val aliases: String = "",
     val iconRes: Int? = null,
     val checked: Boolean = false,
     val unavailableReason: String? = null,
@@ -88,6 +94,7 @@ object SettingId {
     const val ForceShape = "force_shape"
     const val Contacts = "search_contacts"
     const val Shortcuts = "search_shortcuts"
+    const val DeviceSettings = "search_device_settings"
     const val ResetHistory = "reset_history"
     const val CompactSearchBar = "compact_search_bar"
     const val ColoredCards = "colored_cards"
@@ -96,7 +103,7 @@ object SettingId {
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
-    const val HiddenAppsLock = "hidden_apps_lock"
+    const val UnhideAll = "unhide_all"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
@@ -131,6 +138,7 @@ fun buildSettingEntries(
     contactsEnabled: Boolean = false,
     shortcutsEnabled: Boolean = false,
     shortcutsAccess: Boolean = true,
+    deviceSettingsEnabled: Boolean = false,
     compactSearchBar: Boolean = false,
     forcePortrait: Boolean = true,
     singleColumn: Boolean = false,
@@ -149,8 +157,6 @@ fun buildSettingEntries(
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
-    hiddenAppsLock: Boolean = false,
-    hiddenAppsLockUnavailableReason: String? = null,
 ): List<SettingEntry> = listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -180,16 +186,16 @@ fun buildSettingEntries(
     SettingEntry(
         SettingId.HiddenApps, "Hidden apps", SettingKind.Choice,
         subtitle = hiddenAppsSummary,
-        description = "Left out of the drawer, search and history. Open this list to launch or unhide them",
-        keywords = "hidden hide apps drawer secret invisible",
+        description = "Left out of the drawer, search and history. Open this list to launch or unhide them. The lock icon on the list sets a Device lock or a Custom PIN",
+        keywords = "hidden hide apps drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
+        aliases = "hidden lock pin",
         iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry(
-        SettingId.HiddenAppsLock, "Require screen lock for hidden apps", SettingKind.Toggle,
-        description = "Ask for your fingerprint, face, PIN, pattern or password before showing hidden apps, and before turning this off. The list locks again when you leave it or Arcessa goes to the background",
-        keywords = "hidden apps lock screen lock biometric fingerprint face pin pattern password secure protect",
-        checked = hiddenAppsLock,
-        unavailableReason = hiddenAppsLockUnavailableReason,
+        SettingId.UnhideAll, "Unhide all apps", SettingKind.Action,
+        description = "Show every hidden app again. This also removes the hidden apps lock, and asks for it first if one is set",
+        keywords = "hidden hide apps unhide all show reset forgot pin lock",
+        iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
     SettingEntry(
@@ -286,6 +292,12 @@ fun buildSettingEntries(
         checked = shortcutsEnabled,
     ),
     SettingEntry(
+        SettingId.DeviceSettings, "Device settings", SettingKind.Toggle,
+        description = "Find Android settings pages, like Wi-Fi or Battery, and open them from search",
+        keywords = "search android system settings wifi bluetooth display battery storage security developer options pages",
+        checked = deviceSettingsEnabled,
+    ),
+    SettingEntry(
         SettingId.DefaultSearch, "Default search", SettingKind.Choice,
         subtitle = defaultSearchLabel,
         keywords = "search web default google duckduckgo bing brave youtube wikipedia maps play store provider",
@@ -365,12 +377,18 @@ fun buildSettingEntries(
 fun filterSettings(all: List<SettingEntry>, query: String): List<SettingEntry> {
     val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return all
-    return all.filter { entry ->
+    val hits = all.filter { entry ->
         entry.kind != SettingKind.Header && run {
             val haystack = "${entry.title} ${entry.subtitle.orEmpty()} ${entry.description.orEmpty()} ${entry.keywords}".lowercase()
             words.all { it in haystack }
         }
     }
+    // Rows that name the typed word as an alias come first, so they are the top result.
+    val (named, others) = hits.partition { entry ->
+        val aliases = entry.aliases.lowercase().split(' ').filter { it.isNotEmpty() }
+        aliases.isNotEmpty() && words.size == 1 && words[0] in aliases
+    }
+    return named + others
 }
 
 private val FullSpan: (SettingEntry) -> Boolean = { it.kind == SettingKind.Header }

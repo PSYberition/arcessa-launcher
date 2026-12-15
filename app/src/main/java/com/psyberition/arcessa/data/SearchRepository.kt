@@ -33,12 +33,21 @@ class SearchRepository(
     private val launcherApps = appContext.getSystemService(LauncherApps::class.java)
     private val contactsSource = DemoMode.contactsSource(appContext)
     private val shortcutsSource = ShortcutsSource(appContext)
+    private val deviceSettingsSource = DeviceSettingsSource(appContext)
 
     private val _contactsEnabled = MutableStateFlow(prefs.getBoolean(PREF_CONTACTS, DemoMode.contactsOnByDefault))
     val contactsEnabled: StateFlow<Boolean> = _contactsEnabled.asStateFlow()
 
     private val _shortcutsEnabled = MutableStateFlow(prefs.getBoolean(PREF_SHORTCUTS, false))
     val shortcutsEnabled: StateFlow<Boolean> = _shortcutsEnabled.asStateFlow()
+
+    /** Device settings search: Android system settings pages in launcher search. Off by default. */
+    private val _deviceSettingsEnabled = MutableStateFlow(prefs.getBoolean(PREF_DEVICE_SETTINGS, false))
+    val deviceSettingsEnabled: StateFlow<Boolean> = _deviceSettingsEnabled.asStateFlow()
+
+    /** The curated pages this device can open (empty while the option is off). */
+    private val _deviceSettings = MutableStateFlow<List<DeviceSetting>>(emptyList())
+    val deviceSettings: StateFlow<List<DeviceSetting>> = _deviceSettings.asStateFlow()
 
     private val _contacts = MutableStateFlow<List<ContactEntry>>(emptyList())
     val contacts: StateFlow<List<ContactEntry>> = _contacts.asStateFlow()
@@ -83,6 +92,7 @@ class SearchRepository(
         if (!DemoMode.blocksShortcuts) launcherApps.registerCallback(shortcutCallback)
         scope.launch { apps.collect { if (_shortcutsEnabled.value) reloadShortcuts(delayMs = 0) } }
         if (_contactsEnabled.value) watchContacts()
+        if (_deviceSettingsEnabled.value) reloadDeviceSettings()
         refresh()
     }
 
@@ -109,6 +119,23 @@ class SearchRepository(
             _contacts.value = emptyList()
         }
     }
+
+    fun setDeviceSettingsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_DEVICE_SETTINGS, enabled).apply()
+        _deviceSettingsEnabled.value = enabled
+        if (enabled) reloadDeviceSettings() else _deviceSettings.value = emptyList()
+    }
+
+    private fun reloadDeviceSettings() {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { deviceSettingsSource.available() }
+            if (_deviceSettingsEnabled.value) _deviceSettings.value = loaded
+        }
+    }
+
+    fun startDeviceSetting(setting: DeviceSetting): Boolean = deviceSettingsSource.start(setting)
+
+    fun deviceSettingIcon() = deviceSettingsSource.icon()
 
     fun setShortcutsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(PREF_SHORTCUTS, enabled).apply()
@@ -269,6 +296,7 @@ class SearchRepository(
         const val PREF_LINKS = "links_json"
         const val PREF_PHOTO_PICKS = "contact_photo_picks"
         const val SHORTCUT_REFRESH_MS = 30_000L
+        const val PREF_DEVICE_SETTINGS = "search_device_settings"
 
         fun encode(state: LinkState): String {
             val root = JSONObject()

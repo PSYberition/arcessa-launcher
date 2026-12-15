@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, UnhideAll }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp
@@ -411,6 +411,7 @@ internal fun DialogOptionRow(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
     unavailableReason: String? = null,
+    subtitle: String? = null,
     leading: @Composable () -> Unit,
 ) {
     val unavailable = unavailableReason != null
@@ -439,6 +440,14 @@ internal fun DialogOptionRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (subtitle != null && !unavailable) {
+            Text(
+                text = subtitle,
+                modifier = Modifier.fillMaxWidth(),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (unavailable) {
             Text(
                 text = SettingAvailability.DISABLED_PREFIX + ". " + unavailableReason,
@@ -512,7 +521,7 @@ fun ResetHistoryDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 /** Asks before a factory reset, which erases everything the app has stored. */
 @Composable
-fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, forgotPinHint: String? = null) {
     LauncherDialog(onDismiss) {
         DialogTitle("Factory reset?")
         Text(
@@ -523,6 +532,14 @@ fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             color = LocalSurface.current.contentMuted,
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (forgotPinHint != null) {
+            Text(
+                text = forgotPinHint,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),

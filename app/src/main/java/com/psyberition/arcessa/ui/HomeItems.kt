@@ -5,6 +5,8 @@ import com.psyberition.arcessa.data.AppEntry
 import com.psyberition.arcessa.data.AppVisibility
 import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DeviceSetting
+import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.ItemKeys
@@ -55,6 +57,17 @@ class ShortcutItem(val shortcut: ShortcutEntry) : HomeItem {
     override fun hashCode() = shortcut.key.hashCode()
 }
 
+/** An Android system settings page found by device settings search. Opens directly; never recorded in history. */
+@Immutable
+class DeviceSettingItem(val setting: DeviceSetting) : HomeItem {
+    override val key get() = setting.key
+    override val label get() = setting.label
+    override val iconKey get() = setting.key
+    override val historyKey get() = setting.key
+    override fun equals(other: Any?) = other is DeviceSettingItem && other.setting.key == setting.key
+    override fun hashCode() = setting.key.hashCode()
+}
+
 /**
  * Everything that can be searched or linked, with lookups by link key. Rebuilt whenever apps,
  * contacts, shortcuts or links change, never while scrolling.
@@ -69,7 +82,10 @@ class Directory(
     val hiddenAppKeys: Set<String> = emptySet(),
     /** [AppEntry.key] values excluded from history. They stay in the drawer and in search. */
     val historyExcludedAppKeys: Set<String> = emptySet(),
+    /** The system settings pages search can open (empty while Device settings search is off). */
+    val deviceSettings: List<DeviceSetting> = emptyList(),
 ) {
+    private val deviceSettingsByKey = deviceSettings.associateBy { it.key }
     private val appsByKey = apps.associateBy { it.linkKey }
     private val contactsByKey = contacts.associateBy { it.key }
     private val shortcutsByKey = shortcuts.associateBy { it.key }
@@ -108,6 +124,7 @@ class Directory(
     fun app(key: String): AppEntry? = appsByKey[key]
     fun contact(key: String): ContactEntry? = contactsByKey[key]
     fun shortcut(key: String): ShortcutEntry? = shortcutsByKey[key]
+    fun deviceSetting(key: String): DeviceSetting? = deviceSettingsByKey[key]
     fun custom(key: String): CustomLink? = if (ItemKeys.isCustom(key)) links.custom[key.removePrefix(ItemKeys.CUSTOM)] else null
 
     fun labelOf(key: String): String? =
@@ -163,7 +180,7 @@ class Directory(
 
     /**
      * The results for [query]. A blank query shows just the visible apps. Otherwise apps, then
-     * contacts, then shortcuts. Hidden apps are left out, including when the query names them.
+     * contacts, then shortcuts, then system settings pages. Hidden apps are left out, including when the query names them.
      * Linked shortcuts and linked secondary contacts are hidden (they live on their primary
      * contact's card), and a contact also matches the names of what is linked to it, except a
      * hidden app's name.
@@ -182,6 +199,7 @@ class Directory(
             query,
             { it.label },
         ).mapTo(out, ::ShortcutItem)
+        DeviceSettings.search(deviceSettings, query).mapTo(out, ::DeviceSettingItem)
         return out
     }
 }

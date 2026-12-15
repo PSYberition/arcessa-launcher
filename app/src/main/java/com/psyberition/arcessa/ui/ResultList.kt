@@ -232,7 +232,7 @@ internal fun ItemIcon(
         when (item) {
             is ShortcutItem -> AppBadge(item.shortcut, actions, iconEpoch, corner)
             is ContactItem -> if (item.linkedCount > 0) LinkBadge(corner)
-            is AppItem -> Unit
+            is AppItem, is DeviceSettingItem -> Unit
         }
         if (checked) {
             CheckBadge(

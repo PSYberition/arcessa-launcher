@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Hidden apps lock** moved into the Hidden apps list. Tap the lock icon in its corner and choose **Device** (your screen lock), **Custom PIN** (a PIN used only in Arcessa) or **None** (the default). Switching away from a lock, or changing the PIN, asks for the current lock first. If the phone has no screen lock, tapping Device opens Android's settings to set one up. The PIN is kept only as a salted hash and is never included in Android backups or device transfers, so after a restore your hidden apps stay hidden but are not protected until you set a new lock. If you forget the PIN, your device lock can open the list; without one, clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage (which also clears the hidden list).
+- Too many wrong Custom PINs slow the guessing down: after 5 wrong PINs you wait 30 seconds, and each further round of 5 doubles the wait up to 5 minutes. The wait survives restarting Arcessa, and the dialog shows the time left. The device lock is still a way in.
+- The **Require screen lock for hidden apps** setting is gone. If you had it on, your hidden apps stay protected with the Device lock.
+- New **Unhide all apps** in Settings shows every hidden app again and removes the lock; it asks for the lock first.
+- **Factory reset** asks for the hidden apps lock first when one is set (Device or Custom PIN). With a Custom PIN, your device lock also counts when the phone has one. With None, Factory reset is unchanged. If a Custom PIN is set and the phone has no screen lock, the reset dialog says: "Forgot your PIN? Clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage."
+- Searching Settings for **lock**, **PIN** or **hidden** goes straight to Hidden apps.
+- New **Device settings** search option (off by default, next to Contacts and App shortcuts). When it is on, search also finds Android settings pages, such as Wi-Fi, Bluetooth, Display, Battery or App info, and opens them directly. It works from a built-in list and needs no network or extra permission.
+
 ## 1.3.3
 
 - **Hidden apps** now open only from **Settings > Hidden apps**. The Hidden apps row in the app drawer is gone, and nothing in the drawer, search, history or dock shows that you have hidden apps.

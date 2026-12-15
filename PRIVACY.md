@@ -27,7 +27,7 @@ Arcessa does not sell or share your data, and has no third-party SDKs.
 
 ## Android backup
 
-Arcessa allows Android's backup feature (`allowBackup`). If you use Android's own device backup (for example to Google Drive), Android may include Arcessa's stored settings, history, favorites and tags, and may restore them on a new device. That backup is handled by Android and your backup provider, not by Arcessa. You can turn it off in your Android system settings.
+Arcessa allows Android's backup feature (`allowBackup`). If you use Android's own device backup (for example to Google Drive), Android may include Arcessa's stored settings, history, favorites, tags and hidden apps list, and may restore them on a new device. The hidden apps lock (its mode and the Custom PIN's hash) is kept in a separate file that is excluded from backup and device transfer, so it never leaves the phone and a restored phone has no lock until you set one. That backup is handled by Android and your backup provider, not by Arcessa. You can turn it off in your Android system settings.
 
 ## Children
 
