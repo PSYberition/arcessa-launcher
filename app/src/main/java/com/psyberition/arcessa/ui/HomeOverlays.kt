@@ -245,7 +245,7 @@ private fun ItemMenuDialog(
                 }
             }
             // A settings page can't be favorited, linked or put in history; it only goes on the home page.
-            if (item is DeviceSettingItem) {
+            if (item is DeviceSettingItem || item is CustomLinkItem) {
                 Unit
             } else if (isFavorite) {
                 ActionRow(R.drawable.ic_star, "Remove from favorites") {
@@ -304,7 +304,7 @@ private fun ItemMenuDialog(
                         }
                     }
                 }
-                is DeviceSettingItem -> Unit
+                is DeviceSettingItem, is CustomLinkItem -> Unit
                 is ShortcutItem -> {
                     val childKey = item.shortcut.key
                     val owner = links.primaryOf(childKey)

@@ -37,7 +37,10 @@ import com.psyberition.arcessa.data.HiddenLockStore
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
+import com.psyberition.arcessa.data.CustomLink
 import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.HomePages
+import com.psyberition.arcessa.data.HomeSlot
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.HomeStore
 import com.psyberition.arcessa.data.IconShape
@@ -224,11 +227,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val homeMode: StateFlow<HomeMode> = repository.homeMode
     fun setHomeMode(mode: HomeMode) = repository.setHomeMode(mode)
 
-    /** The stored home page keys, in slot order (hidden apps included). */
-    val homeKeys: StateFlow<List<String>> = homeStore.entries
+    /** The stored home page keys, per page in slot order (hidden apps included). */
+    val homeKeys: StateFlow<HomePages> = homeStore.entries
 
     /** The free-arranged home page's items, slot 0 first, built off the main thread. Hidden apps are left out. */
-    val homeItems: StateFlow<List<HomeItem>> = combine(directory, homeStore.entries) { dir, stored -> dir.home(stored) }
+    val homeItems: StateFlow<List<HomeItem>> = combine(directory, homeStore.entries) { dir, stored -> dir.home(stored, HomeLayout.FIRST_PAGE) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
@@ -237,13 +240,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun reportHomeCapacity(capacity: Int) { _homeCapacity.value = capacity }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
-    data class HomeRemoval(val key: String, val label: String, val index: Int, val id: Long)
+    data class HomeRemoval(val key: String, val label: String, val slot: HomeSlot, val id: Long)
 
     private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
     val homeRemoval: StateFlow<HomeRemoval?> = _homeRemoval.asStateFlow()
 
     /** Whether [item] (or the contact it is linked to) is on the home page. */
-    fun isOnHome(item: HomeItem, stored: List<String> = homeStore.entries.value): Boolean =
+    fun isOnHome(item: HomeItem, stored: HomePages = homeStore.entries.value): Boolean =
         HomeLayout.contains(stored, item.historyKey, directory.value.links)
 
     /** Whether [item] can go on the home page now; says why not when it is full. Already there counts as yes. */
@@ -271,19 +274,19 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Takes [key] off the home page and offers to undo it. */
     fun removeFromHome(key: String, label: String) {
         val links = directory.value.links
-        var index = -1
+        var slot: HomeSlot? = null
         homeStore.change { stored ->
             val (next, at) = HomeLayout.remove(stored, key, links)
-            index = at
+            slot = at
             next
         }
-        if (index >= 0) _homeRemoval.value = HomeRemoval(History.canonicalKey(key, links), label, index, System.nanoTime())
+        slot?.let { _homeRemoval.value = HomeRemoval(HomeLayout.canonicalKey(key, links), label, it, System.nanoTime()) }
     }
 
     fun undoHomeRemoval() {
         val removal = _homeRemoval.value ?: return
         _homeRemoval.value = null
-        homeStore.change { HomeLayout.restore(it, removal.key, removal.index, directory.value.links) }
+        homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, directory.value.links) }
     }
 
     fun dismissHomeRemoval(id: Long) {
@@ -307,7 +310,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             shortcutKeys = dir.shortcuts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
             contactKeys = dir.contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
             deviceSettingKeys = DeviceSettings.catalog.mapTo(HashSet()) { it.key },
+            customKeys = dir.links.custom.keys.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { ItemKeys.custom(it) },
             stillInstalled = { pkg -> runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess },
+            // Apps of a work profile or Private Space vanish from the list while it is paused or locked; they are not gone.
+            mainUser = android.os.Process.myUserHandle().hashCode().toString(),
         )
         val current = homeStore.entries.value
         if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
@@ -524,6 +530,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun launchDeviceSetting(setting: DeviceSetting) {
         if (!search.startDeviceSetting(setting)) toast("Couldn't open ${setting.label}")
     }
+
+    /** Opens a custom link that sits on the home page by itself (not from its contact's card). */
+    fun launchCustomLink(link: CustomLink) = openLinkedItem(ItemKeys.custom(link.id))
 
     fun launchShortcut(entry: ShortcutEntry) {
         if (search.startShortcut(entry)) recordLaunch(entry.key) else toast("Couldn't open ${entry.label}")
