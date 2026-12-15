@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import com.psyberition.arcessa.data.GridSettings
 import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
@@ -545,39 +547,49 @@ private fun GridSizePicker(
             }
             Text(value, color = content, style = MaterialTheme.typography.bodyLarge)
         }
-        Spacer(Modifier.size(8.dp))
-        Row(Modifier.padding(start = 40.dp), verticalAlignment = Alignment.Bottom) {
-            val chip = RoundedCornerShape(12.dp)
-            Box(
-                Modifier
-                    .clip(chip)
-                    .background(content.copy(alpha = if (isAuto) 0.22f else 0.08f))
-                    .clickable { onPick(null, null) }
-                    .semantics {
-                        contentDescription = "Auto, ${surface.label}"
-                        selected = isAuto
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) { Text("Auto", color = content, style = MaterialTheme.typography.labelLarge) }
-            Spacer(Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val leftHanded = LocalHandedness.current == Handedness.Left
+        Box(
+            Modifier
+                .padding(start = 40.dp)
+                .heightIn(min = PickerTouchTarget)
+                .clip(RoundedCornerShape(12.dp))
+                .background(content.copy(alpha = if (isAuto) 0.22f else 0.08f))
+                .clickable { onPick(null, null) }
+                .semantics {
+                    contentDescription = "Auto, ${surface.label}"
+                    selected = isAuto
+                }
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("Auto", color = content, style = MaterialTheme.typography.labelLarge) }
+        // The cells fill like the grids do (bottom row first, from the thumb corner), and sit at the thumb's side.
+        Box(Modifier.fillMaxWidth(), contentAlignment = if (leftHanded) Alignment.TopStart else Alignment.TopEnd) {
+            Column(Modifier.horizontalScroll(rememberScrollState())) {
                 // The top row of the picker is the highest row number: grids fill from the bottom.
                 for (row in gridRows downTo 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (column in 1..maxColumns) {
+                    Row {
+                        for (position in 0 until maxColumns) {
+                            val column = HandOrder.columnsAt(position, maxColumns, leftHanded)
                             val lit = pickedColumns != null && column <= pickedColumns && (!rowsChoosable || row <= (pickedRows ?: gridRows))
                             val size = if (rowsChoosable) "$column by $row" else if (column == 1) "1 column" else "$column columns"
+                            // A 48dp touch target around the small visible cell.
                             Box(
                                 Modifier
-                                    .size(18.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(content.copy(alpha = if (lit) 0.85f else 0.15f))
+                                    .size(PickerTouchTarget)
                                     .clickable { onPick(column, if (rowsChoosable) row else null) }
                                     .semantics {
                                         contentDescription = "$size, ${surface.label}"
                                         selected = pickedColumns == column && (!rowsChoosable || pickedRows == row)
                                     },
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(content.copy(alpha = if (lit) 0.85f else 0.15f)),
+                                )
+                            }
                         }
                     }
                 }
@@ -585,6 +597,9 @@ private fun GridSizePicker(
         }
     }
 }
+
+/** The smallest touch target of a size picker cell. */
+private val PickerTouchTarget = 48.dp
 
 /** "Columns" with a minus and a plus button: Auto, then 1 up to [maxColumns]. */
 /** Small swatch of a surface style. */

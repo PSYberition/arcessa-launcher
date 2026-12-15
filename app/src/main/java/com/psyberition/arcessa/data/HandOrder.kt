@@ -42,6 +42,14 @@ object HandOrder {
     }
 
     /**
+     * How many columns (1 or more) the cell drawn at [position] (0 = leftmost) of a picker row of [columns] cells
+     * stands for. A size picker fills like the grids do, from the thumb corner: right-handed the rightmost cell is
+     * 1 column and the count grows to the left; left-handed it grows to the right.
+     */
+    fun columnsAt(position: Int, columns: Int, leftHanded: Boolean): Int =
+        indexAt(position, columns, columns, leftHanded) + 1
+
+    /**
      * [logical] (first item first) in drawing order, left to right. Only for a single row (a dock or
      * a one-row list); grids use [rows].
      */
