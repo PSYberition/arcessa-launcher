@@ -9,6 +9,7 @@ import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.ItemKeys
 import com.psyberition.arcessa.data.LinkState
 import com.psyberition.arcessa.data.ShortcutEntry
@@ -158,6 +159,21 @@ class Directory(
     /** The favorites dock: [stored] keys in dock order, resolved like [history]. Hidden apps stay stored. */
     fun favorites(stored: List<String>): List<HomeItem> =
         itemsFor(AppVisibility.dockKeys(Favorites.normalize(stored, links), hiddenAppKeys, concealedPackages))
+
+    /**
+     * The free-arranged home page: [stored] keys in slot order. Hidden apps (and shortcuts of fully
+     * hidden packages) are left out but stay stored, so they come back in place when unhidden. What
+     * can't be found right now is skipped. Device settings stay openable while their search is off.
+     */
+    fun home(stored: List<String>): List<HomeItem> =
+        HomeLayout.shownKeys(stored, links, hiddenAppKeys, concealedPackages).mapNotNull { key ->
+            when {
+                ItemKeys.isDeviceSetting(key) ->
+                    (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
+                ItemKeys.isCustom(key) -> null
+                else -> itemsFor(listOf(key)).firstOrNull()
+            }
+        }
 
     private fun itemsFor(keys: List<String>): List<HomeItem> =
         keys.mapNotNull { key ->

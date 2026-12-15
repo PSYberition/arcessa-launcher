@@ -1,0 +1,223 @@
+package com.psyberition.arcessa.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * What the area above the dock shows while nothing is typed (Settings > Home mode). [Off] is the
+ * classic history page. Typing always switches to the search results, whatever the mode.
+ * New modes (for example a minimal one with only the dock and the search bar) slot in here; the
+ * home page host picks what to draw from the mode.
+ */
+enum class HomeMode(val id: String, val label: String, val summary: String) {
+    Off("off", "Off", "Your recent apps, contacts and shortcuts above the search bar"),
+    FreeArrange("free_arrange", "Free arrange", "A home page you arrange yourself. Long-press anything and drag it there"),
+    ;
+
+    companion object {
+        /** The mode a fresh install starts in. Flip this one line to make another mode the default. */
+        val DEFAULT: HomeMode = Off
+
+        /** The mode saved as [id]; anything unknown (or nothing saved) is [DEFAULT]. */
+        fun fromId(id: String?): HomeMode = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/**
+ * The geometry of the free-arranged home page: an ordered list of items laid on a snapping grid.
+ * Slot 0 sits in the bottom corner on the thumb's side (bottom-right for right-handed, bottom-left
+ * for left-handed); slots fill along the bottom row away from the thumb, then the row above. So
+ * the first items are always the easiest to reach, and the grid grows upwards only as needed.
+ */
+object HomeGrid {
+    private const val MIN_COLUMNS = 3
+    private const val MAX_COLUMNS = 8
+
+    /** How many columns fit [widthDp] (inside [sideMarginDp] on each side) with cells at least [minCellDp] wide. */
+    fun columns(widthDp: Float, minCellDp: Float, sideMarginDp: Float = 12f): Int {
+        if (minCellDp <= 0f) return MIN_COLUMNS
+        return ((widthDp - sideMarginDp * 2) / minCellDp).toInt().coerceIn(MIN_COLUMNS, MAX_COLUMNS)
+    }
+
+    /** The narrowest a cell may be for icons of [iconDp]: the icon plus room for a short label. */
+    fun minCellWidth(iconDp: Float): Float = iconDp + 36f
+
+    /** How many whole rows of [cellDp] fit [heightDp]. */
+    fun rows(heightDp: Float, cellDp: Float): Int =
+        if (cellDp <= 0f || heightDp <= 0f) 0 else (heightDp / cellDp).toInt()
+
+    /** A cell: [row] 0 is the bottom row; [column] 0 is the leftmost column. */
+    data class Cell(val row: Int, val column: Int)
+
+    /** The cell of slot [index] on a grid [columns] wide. */
+    fun cellOf(index: Int, columns: Int, leftHanded: Boolean): Cell {
+        val cols = columns.coerceAtLeast(1)
+        val inRow = index % cols
+        return Cell(row = index / cols, column = if (leftHanded) inRow else cols - 1 - inRow)
+    }
+
+    /** The slot shown in [cell], the inverse of [cellOf]. */
+    fun indexOf(cell: Cell, columns: Int, leftHanded: Boolean): Int {
+        val cols = columns.coerceAtLeast(1)
+        val inRow = if (leftHanded) cell.column else cols - 1 - cell.column
+        return cell.row * cols + inRow
+    }
+
+    enum class Direction { Left, Right, Up, Down }
+
+    /**
+     * The slot next to [index] on screen in [direction], among [count] filled slots, or null at an
+     * edge. Used by the screen reader's Move actions, so "Move left" always moves left on screen.
+     */
+    fun neighbor(index: Int, direction: Direction, columns: Int, count: Int, leftHanded: Boolean): Int? {
+        if (index !in 0 until count) return null
+        val cols = columns.coerceAtLeast(1)
+        val cell = cellOf(index, cols, leftHanded)
+        val next = when (direction) {
+            Direction.Left -> cell.copy(column = cell.column - 1)
+            Direction.Right -> cell.copy(column = cell.column + 1)
+            Direction.Up -> cell.copy(row = cell.row + 1)
+            Direction.Down -> cell.copy(row = cell.row - 1)
+        }
+        if (next.column !in 0 until cols || next.row < 0) return null
+        return indexOf(next, cols, leftHanded).takeIf { it in 0 until count }
+    }
+}
+
+/**
+ * The rules of the home page's contents, as plain functions over stored link keys (see [ItemKeys])
+ * in slot order. Hidden apps keep their place in the stored list but are never shown while hidden,
+ * so unhiding puts them back where they were. Nothing here touches the platform.
+ */
+object HomeLayout {
+    /** What a key can be resolved against right now, for [prune]. Null sets are "not known now, keep everything". */
+    class Catalog(
+        /** [AppEntry.linkKey] of every installed launchable app, hidden ones included. */
+        val appKeys: Set<String>,
+        /** Packages with an installed app. */
+        val installedPackages: Set<String>,
+        /** Shortcut keys, or null while shortcuts are off or not loaded. */
+        val shortcutKeys: Set<String>? = null,
+        /** Contact keys, or null while contacts are off or not loaded. */
+        val contactKeys: Set<String>? = null,
+        /** Device setting keys the launcher knows (the whole catalog, not only the searchable ones). */
+        val deviceSettingKeys: Set<String> = emptySet(),
+        /**
+         * Whether a package missing from [installedPackages] is still on the device (asked of the
+         * system), so an app that is only being updated or is briefly disabled keeps its place.
+         */
+        val stillInstalled: (String) -> Boolean = { false },
+    )
+
+    /** [stored] as canonical keys (a linked item counts as its contact), no duplicates, same order. */
+    fun normalize(stored: List<String>, links: LinkState): List<String> = History.visibleKeys(stored, links)
+
+    /** The keys to show, in slot order: [normalize]d, without hidden apps and shortcuts of fully hidden packages. */
+    fun shownKeys(stored: List<String>, links: LinkState, hidden: Set<String>, concealedPackages: Set<String>): List<String> =
+        AppVisibility.dockKeys(normalize(stored, links), hidden, concealedPackages)
+
+    /** True when [key] (or what it counts as now) is on the home page. */
+    fun contains(stored: List<String>, key: String, links: LinkState): Boolean =
+        History.canonicalKey(key, links) in normalize(stored, links)
+
+    /** [stored] with [key] inserted at slot [at] (clamped; null = after the last), unchanged if it is already there. */
+    fun add(stored: List<String>, key: String, links: LinkState, at: Int? = null): List<String> {
+        val canonical = History.canonicalKey(key, links)
+        val current = normalize(stored, links)
+        if (canonical in current) return current
+        val index = (at ?: current.size).coerceIn(0, current.size)
+        return current.toMutableList().also { it.add(index, canonical) }
+    }
+
+    /** [stored] without [key] (or what counts as it), plus the slot it had (-1 if it wasn't there), for undo. */
+    fun remove(stored: List<String>, key: String, links: LinkState): Pair<List<String>, Int> {
+        val canonical = History.canonicalKey(key, links)
+        val current = normalize(stored, links)
+        val index = current.indexOf(canonical)
+        return (if (index < 0) current else current.filterIndexed { i, _ -> i != index }) to index
+    }
+
+    /** Undo of [remove]: [key] back at slot [index]. */
+    fun restore(stored: List<String>, key: String, index: Int, links: LinkState): List<String> =
+        add(stored, key, links, at = index.takeIf { it >= 0 })
+
+    /**
+     * [stored] rearranged so the keys in [shown] (what is on screen, in its new order) sit in that
+     * order. Keys that are stored but not on screen (hidden apps, or ones that don't fit after a
+     * rotation) keep their places. A key in [shown] that isn't stored yet (dropped in from search)
+     * is inserted after the shown key before it.
+     */
+    fun applyShownOrder(stored: List<String>, shown: List<String>, links: LinkState): List<String> {
+        val current = normalize(stored, links).toMutableList()
+        val wanted = shown.map { History.canonicalKey(it, links) }.distinct()
+        wanted.forEachIndexed { i, key ->
+            if (key in current) return@forEachIndexed
+            val before = wanted.subList(0, i).lastOrNull { it in current }
+            current.add(if (before == null) 0 else current.indexOf(before) + 1, key)
+        }
+        return Favorites.applyOrder(current, wanted)
+    }
+
+    /**
+     * [stored] without what is gone for good: uninstalled apps, shortcuts of uninstalled packages or
+     * that their app removed, deleted contacts and device settings the launcher no longer knows.
+     * Anything that can't be checked right now (a source switched off, not loaded) is kept.
+     * Call only once apps are loaded ([Catalog.appKeys] not empty).
+     */
+    fun prune(stored: List<String>, catalog: Catalog): List<String> {
+        if (catalog.appKeys.isEmpty()) return stored
+        return stored.filter { key ->
+            when {
+                key.startsWith(ItemKeys.APP) -> key in catalog.appKeys ||
+                    appPackage(key)?.let { it in catalog.installedPackages || catalog.stillInstalled(it) } ?: false
+                ItemKeys.isShortcut(key) -> {
+                    val pkg = AppVisibility.shortcutPackage(key)
+                    when {
+                        pkg != null && pkg !in catalog.installedPackages -> catalog.stillInstalled(pkg)
+                        catalog.shortcutKeys != null -> key in catalog.shortcutKeys
+                        else -> true
+                    }
+                }
+                ItemKeys.isContact(key) -> catalog.contactKeys?.let { key in it } ?: true
+                ItemKeys.isDeviceSetting(key) -> key in catalog.deviceSettingKeys
+                else -> true
+            }
+        }
+    }
+
+    /** Package of an app key (`app:package/activity#user`), otherwise null. */
+    fun appPackage(key: String): String? {
+        val rest = AppVisibility.appKeyOf(key) ?: return null
+        val slash = rest.indexOf('/')
+        return rest.take(slash).takeIf { slash > 0 }
+    }
+
+    fun encode(keys: List<String>): String = keys.joinToString("\n")
+
+    fun decode(text: String?): List<String> =
+        text.orEmpty().split('\n').filter { it.isNotBlank() }.distinct()
+}
+
+/**
+ * The persisted home page, in slot order, in the launcher's main preferences (so it is backed up
+ * and restored with the favorites and other layout; see backup_rules.xml). Small, read at once.
+ */
+class HomeStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
+    private val _entries = MutableStateFlow(HomeLayout.decode(prefs.getString(PREF_HOME, null)))
+
+    /** Stored keys in slot order. */
+    val entries: StateFlow<List<String>> = _entries
+
+    fun change(transform: (List<String>) -> List<String>) {
+        val before = _entries.value
+        _entries.update(transform)
+        if (_entries.value != before) prefs.edit().putString(PREF_HOME, HomeLayout.encode(_entries.value)).apply()
+    }
+
+    private companion object {
+        const val PREF_HOME = "home_layout"
+    }
+}

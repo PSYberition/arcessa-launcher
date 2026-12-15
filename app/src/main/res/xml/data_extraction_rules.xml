@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Backup and device-transfer rules for Android 12 and newer (android:dataExtractionRules).
-  Same scope as backup_rules.xml: settings, history, favorites, tags and renames are kept; the
+  Same scope as backup_rules.xml: settings, history, favorites, the home page layout, tags and renames are kept; the
   rebuildable icon pack cache, the update checker's state and the hidden apps lock (the Custom PIN's
   hash and the lock mode, arcessa_hidden_lock.xml) are not.
 -->

@@ -36,6 +36,10 @@ import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.HiddenLockStore
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
+import com.psyberition.arcessa.data.DeviceSettings
+import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.HomeStore
 import com.psyberition.arcessa.data.IconShape
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.ItemKeys
@@ -74,6 +78,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     private val historyStore = HistoryStore(application, viewModelScope)
     private val favoriteStore = FavoritesStore(application)
+    private val homeStore = HomeStore(application)
     private val launchCounts = LaunchCountsStore(application)
     private val visibility = AppVisibilityStore(application)
     private val hiddenLock = HiddenLockStore(application)
@@ -205,6 +210,101 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val to = from + delta
         if (from < 0 || to !in drawn.indices) return
         setFavoriteOrder(Reorder.move(drawn, from, to))
+    }
+
+    // ---- Home page (Settings > Home mode) ----
+
+    /** What the area above the dock shows while nothing is typed. */
+    val homeMode: StateFlow<HomeMode> = repository.homeMode
+    fun setHomeMode(mode: HomeMode) = repository.setHomeMode(mode)
+
+    /** The stored home page keys, in slot order (hidden apps included). */
+    val homeKeys: StateFlow<List<String>> = homeStore.entries
+
+    /** The free-arranged home page's items, slot 0 first, built off the main thread. Hidden apps are left out. */
+    val homeItems: StateFlow<List<HomeItem>> = combine(directory, homeStore.entries) { dir, stored -> dir.home(stored) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
+
+    /** How many slots the home grid has on screen right now (it measures itself). */
+    fun reportHomeCapacity(capacity: Int) { _homeCapacity.value = capacity }
+
+    /** The last item taken off the home page, offered for undo until [id] is dismissed. */
+    data class HomeRemoval(val key: String, val label: String, val index: Int, val id: Long)
+
+    private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
+    val homeRemoval: StateFlow<HomeRemoval?> = _homeRemoval.asStateFlow()
+
+    /** Whether [item] (or the contact it is linked to) is on the home page. */
+    fun isOnHome(item: HomeItem, stored: List<String> = homeStore.entries.value): Boolean =
+        HomeLayout.contains(stored, item.historyKey, directory.value.links)
+
+    /** Whether [item] can go on the home page now; says why not when it is full. Already there counts as yes. */
+    fun canAddToHome(item: HomeItem): Boolean {
+        if (isOnHome(item)) return true
+        if (homeItems.value.size >= _homeCapacity.value) {
+            toast("Home is full. Remove something first.")
+            return false
+        }
+        return true
+    }
+
+    /** Puts [item] on the home page after the last slot (menus and the screen reader's Add to Home). */
+    fun addToHome(item: HomeItem) {
+        if (isOnHome(item)) {
+            toast("Already on Home")
+            return
+        }
+        if (!canAddToHome(item)) return
+        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links) }
+    }
+
+    fun removeFromHome(item: HomeItem) = removeFromHome(item.historyKey, item.label)
+
+    /** Takes [key] off the home page and offers to undo it. */
+    fun removeFromHome(key: String, label: String) {
+        val links = directory.value.links
+        var index = -1
+        homeStore.change { stored ->
+            val (next, at) = HomeLayout.remove(stored, key, links)
+            index = at
+            next
+        }
+        if (index >= 0) _homeRemoval.value = HomeRemoval(History.canonicalKey(key, links), label, index, System.nanoTime())
+    }
+
+    fun undoHomeRemoval() {
+        val removal = _homeRemoval.value ?: return
+        _homeRemoval.value = null
+        homeStore.change { HomeLayout.restore(it, removal.key, removal.index, directory.value.links) }
+    }
+
+    fun dismissHomeRemoval(id: Long) {
+        if (_homeRemoval.value?.id == id) _homeRemoval.value = null
+    }
+
+    /**
+     * The home page's new order: [shownKeys] are the keys on screen, slot 0 first (a drag, a drop from
+     * search, or the screen reader's Move actions). Stored keys not on screen keep their places.
+     */
+    fun setHomeOrder(shownKeys: List<String>) =
+        homeStore.change { HomeLayout.applyShownOrder(it, shownKeys, directory.value.links) }
+
+    /** Drops what is gone for good (uninstalled apps, removed shortcuts, deleted contacts) from the home page. */
+    private fun pruneHome(dir: Directory) {
+        if (dir.apps.isEmpty()) return
+        val pm = getApplication<Application>().packageManager
+        val catalog = HomeLayout.Catalog(
+            appKeys = dir.apps.mapTo(HashSet()) { it.linkKey },
+            installedPackages = dir.apps.mapTo(HashSet()) { it.componentName.packageName },
+            shortcutKeys = dir.shortcuts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
+            contactKeys = dir.contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
+            deviceSettingKeys = DeviceSettings.catalog.mapTo(HashSet()) { it.key },
+            stillInstalled = { pkg -> runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess },
+        )
+        val current = homeStore.entries.value
+        if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
     }
 
     /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
@@ -394,6 +494,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        viewModelScope.launch(Dispatchers.Default) { directory.collect(::pruneHome) }
         // "Add new apps to history": put each newly installed app at the front of the history, through
         // the same rules as a launch, so hidden and excluded apps stay out.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
