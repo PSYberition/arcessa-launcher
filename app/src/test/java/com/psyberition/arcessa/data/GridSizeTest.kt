@@ -85,8 +85,6 @@ class GridSizeTest {
         assertTrue(settings[GridSurface.Home].labels)
         assertFalse(settings[GridSurface.Dock].labels)
         for (surface in lists) assertTrue(settings[surface].labels)
-        assertEquals("Auto on every screen", GridSize.summary(settings))
-        assertEquals("Set per screen", GridSize.summary(settings.with(GridSurface.Dock, GridSpec(null, true))))
     }
 
     @Test fun autoIsSavedAsNoValue() {

@@ -44,6 +44,7 @@ import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DockFullPrompt
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HomeLayout
@@ -196,6 +197,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val dockRows: StateFlow<Int> = repository.dockRows
     fun setDockRows(rows: Int) = repository.setDockRows(rows)
 
+    /** Whether the dock's rows are on Auto (as many as the screen allows). */
+    val dockRowsAuto: StateFlow<Boolean> = repository.dockRowsAuto
+    fun setDockRowsAuto(auto: Boolean) = repository.setDockRowsAuto(auto)
+
     private val _dockRowsMax = MutableStateFlow(
         DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
     )
@@ -207,6 +212,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** How many rows the dock has right now, so the long-press menu updates its Move actions with it. */
     val dockRowsShownForMenu: StateFlow<Int> = _dockRowsShown.asStateFlow()
     private val _dockColumnsShown = MutableStateFlow(1)
+
+    /** How many dock positions a row has right now, which is what Auto columns means for the dock. */
+    val dockPerRow: StateFlow<Int> = _dockColumnsShown.asStateFlow()
 
     /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
     fun reportDockRows(max: Int, rows: Int, perRow: Int) {
@@ -221,10 +229,23 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     val favoriteKeys: StateFlow<List<String>> = favoriteStore.entries
 
+    private val _dockFullPrompt = MutableStateFlow<DockFullPrompt?>(null)
+
+    /** Set when a favorite could not be added because the dock is full; the screen shows a snackbar that leads to the dock's grid size. */
+    val dockFullPrompt: StateFlow<DockFullPrompt?> = _dockFullPrompt.asStateFlow()
+    fun dismissDockFullPrompt() { _dockFullPrompt.value = null }
+
+    private val _settingsFocus = MutableStateFlow<String?>(null)
+
+    /** The settings row Settings should scroll to when it opens (see [openSettingsAt]); cleared once it has. */
+    val settingsFocus: StateFlow<String?> = _settingsFocus.asStateFlow()
+    fun openSettingsAt(id: String) { _settingsFocus.value = id }
+    fun consumeSettingsFocus() { _settingsFocus.value = null }
+
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
         if (favorites.value.size >= capacity) {
-            toast("Favorites are full ($capacity). Remove one first.")
+            _dockFullPrompt.value = DockFullPrompt(capacity, System.nanoTime())
             return
         }
         favoriteStore.change { Favorites.add(it, item.historyKey, directory.value.links) }

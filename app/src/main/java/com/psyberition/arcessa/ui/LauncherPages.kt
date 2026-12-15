@@ -119,9 +119,10 @@ fun HistoryScreen(
     val leftHanded by viewModel.leftHanded.collectAsState()
     // Dock rows (Settings > Grid size > Dock): as chosen, within what this screen's height allows.
     val chosenDockRows by viewModel.dockRows.collectAsState()
+    val dockRowsAuto by viewModel.dockRowsAuto.collectAsState()
     val dockRowHeightDp = dockRowHeight(dockIconSize, dockSpec.labels)
     val dockRowsMax = DockRows.maxRows(LocalConfiguration.current.screenHeightDp.toFloat(), dockRowHeightDp.value)
-    val dockRows = DockRows.clamp(chosenDockRows, dockRowsMax)
+    val dockRows = DockRows.effective(chosenDockRows, dockRowsAuto, dockRowsMax)
     // Positions in each row: the chosen grid size, or for Auto what fits the width.
     val dockPerRow = dockSlots ?: capacity
     LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }

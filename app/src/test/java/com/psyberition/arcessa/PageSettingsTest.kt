@@ -1,0 +1,226 @@
+package com.psyberition.arcessa
+
+import com.psyberition.arcessa.data.AppRepository
+import com.psyberition.arcessa.data.CellState
+import com.psyberition.arcessa.data.DockFull
+import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.GridCardState
+import com.psyberition.arcessa.data.GridCards
+import com.psyberition.arcessa.data.GridEnv
+import com.psyberition.arcessa.data.GridPicker
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.IconStyle
+import com.psyberition.arcessa.ui.AppInfo
+import com.psyberition.arcessa.ui.SettingId
+import com.psyberition.arcessa.ui.SettingKind
+import com.psyberition.arcessa.ui.buildSettingEntries
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The per-page grid size cards (#49), the Dock category (#45) and the dock-full jump (#52). */
+class PageSettingsTest {
+    private val app = AppInfo("Arcessa Launcher", "1.5.0", 40, "com.psyberition.arcessa")
+    private val env = GridEnv(maxColumns = 6, smallestWidthDp = 360, autoSingleColumn = false, dockRows = 2, dockRowsMax = 3, dockPerRow = 5)
+    private fun entries(settings: GridSettings = GridSettings(), env: GridEnv = this.env) =
+        buildSettingEntries(isDefaultLauncher = true, iconPackLabel = "System icons", style = IconStyle(), app = app, gridSettings = settings, gridEnv = env)
+
+    private fun card(surface: GridSurface, settings: GridSettings = GridSettings()) = GridCards.state(surface, settings, env)
+
+    // ---- Auto logic ----
+
+    @Test fun columnsAndRowsHaveSeparateAutoSwitches() {
+        val home = card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(columns = 4, rows = null)))
+        assertEquals(4, home.columns)
+        assertNull(home.rows)
+        // Turning rows Auto off settles on the default rows, leaving the columns alone.
+        assertEquals(5, GridPicker.toggleRowsAuto(home))
+        assertNull(GridPicker.toggleColumnsAuto(home))
+        val both = card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(columns = 4, rows = 6)))
+        assertNull(GridPicker.toggleRowsAuto(both))
+        assertNull(GridPicker.toggleColumnsAuto(both))
+    }
+
+    @Test fun autoOffKeepsWhatAutoMeant() {
+        // A card list on Auto is two columns here (not single column); turning Auto off keeps two.
+        val drawer = card(GridSurface.Drawer)
+        assertNull(drawer.columns)
+        assertEquals(2, GridPicker.toggleColumnsAuto(drawer))
+        assertEquals(1, GridPicker.toggleColumnsAuto(GridCards.state(GridSurface.Drawer, GridSettings(), env.copy(autoSingleColumn = true))))
+        // The dock's Auto columns are what a row holds right now; Auto rows are what the screen allows.
+        val dock = card(GridSurface.Dock)
+        assertEquals(5, GridPicker.toggleColumnsAuto(dock))
+        assertEquals(1, GridPicker.toggleRowsAuto(dock.copy(rows = null, autoRows = null, defaultRows = 1)))
+    }
+
+    @Test fun aTapLeavesAnAutoAxisAlone() {
+        val bothAuto = card(GridSurface.Home)
+        assertEquals(3 to 4, GridPicker.pick(bothAuto, 3, 4))
+        val columnsOnly = bothAuto.copy(columns = 5, rows = null)
+        assertEquals(2 to null, GridPicker.pick(columnsOnly, 2, 4))
+        val rowsOnly = bothAuto.copy(columns = null, rows = 5)
+        assertEquals(null to 2, GridPicker.pick(rowsOnly, 4, 2))
+        val manual = bothAuto.copy(columns = 5, rows = 5)
+        assertEquals(2 to 3, GridPicker.pick(manual, 2, 3))
+        // Lists have no rows to pick.
+        assertEquals(1 to null, GridPicker.pick(card(GridSurface.History), 1, 1))
+    }
+
+    @Test fun tapsStayWithinWhatThisScreenOffers() {
+        val home = card(GridSurface.Home)
+        assertEquals(6 to GridSize.MAX_HOME_ROWS, GridPicker.pick(home, 99, 99))
+        assertEquals(DockRows.MAX, card(GridSurface.Dock).maxRows)
+    }
+
+    @Test fun theDefaultSizeIsMarkedPerSurface() {
+        val home = card(GridSurface.Home)
+        assertTrue(GridPicker.isDefault(home, 4, 5))
+        assertFalse(GridPicker.isDefault(home, 4, 4))
+        assertEquals("4 × 5", GridPicker.defaultLabel(home))
+        val large = GridCards.state(GridSurface.Home, GridSettings(), env.copy(smallestWidthDp = 900, maxColumns = 10))
+        assertEquals("8 × 6", GridPicker.defaultLabel(large))
+        // A list's default is its Auto columns; the dock's is one row of what fits.
+        assertTrue(GridPicker.isDefault(card(GridSurface.Drawer), 2, 1))
+        assertTrue(GridPicker.isDefault(card(GridSurface.Dock), 5, 1))
+    }
+
+    @Test fun cellsAreLitByWhatIsPickedOrWhatAutoCovers() {
+        val manual = card(GridSurface.Home).copy(columns = 3, rows = 2)
+        assertEquals(CellState.On, GridPicker.cell(manual, 3, 2))
+        assertEquals(CellState.Off, GridPicker.cell(manual, 4, 1))
+        assertEquals(CellState.Off, GridPicker.cell(manual, 1, 3))
+        assertEquals(CellState.Auto, GridPicker.cell(manual.copy(rows = null), 3, 7))
+        assertEquals(CellState.Auto, GridPicker.cell(card(GridSurface.Drawer), 2, 1))
+        assertEquals(CellState.Off, GridPicker.cell(card(GridSurface.Drawer), 3, 1))
+    }
+
+    @Test fun valuesReadAsASize() {
+        assertEquals("Auto", GridPicker.valueLabel(card(GridSurface.Home)))
+        assertEquals("4 × Auto", GridPicker.valueLabel(card(GridSurface.Home).copy(columns = 4)))
+        assertEquals("Auto × 3", GridPicker.valueLabel(card(GridSurface.Home).copy(rows = 3)))
+        assertEquals("Auto (2)", GridPicker.valueLabel(card(GridSurface.Drawer)))
+        assertEquals("3", GridPicker.valueLabel(card(GridSurface.Results).copy(columns = 3)))
+    }
+
+    @Test fun dockRowsAutoIsOffByDefaultAndTakesTheScreensMostWhenOn() {
+        val off = GridCards.state(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = false, dockRows = 2))
+        assertEquals(2, off.rows)
+        assertNull(GridCards.state(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = true)).rows)
+        assertEquals(2, DockRows.effective(chosen = 2, auto = false, max = 3))
+        assertEquals(3, DockRows.effective(chosen = 1, auto = true, max = 3))
+        assertEquals(1, DockRows.effective(chosen = 3, auto = false, max = 1))
+        assertEquals(1, DockRows.effective(chosen = 1, auto = true, max = 0))
+    }
+
+    // ---- Settings structure ----
+
+    @Test fun everyConfigurableSurfaceHasItsOwnCategoryWithACardAndNameTags() {
+        val all = entries()
+        val ids = all.map { it.id }
+        val headers = mapOf(
+            GridSurface.Home to "header_home", GridSurface.Dock to "header_dock", GridSurface.History to "header_history",
+            GridSurface.Drawer to "header_drawer", GridSurface.Results to "header_results", GridSurface.HiddenApps to "header_hidden_apps",
+        )
+        for (surface in GridSurface.entries.filter { it.configurable }) {
+            val header = headers.getValue(surface)
+            val cardIndex = ids.indexOf(SettingId.gridCard(surface))
+            val tagsIndex = ids.indexOf(SettingId.nameTags(surface))
+            assertTrue("$surface card", cardIndex >= 0 && tagsIndex >= 0)
+            // The list runs bottom-up: a category's header is the row right after its last (topmost) row.
+            val next = ids.drop(cardIndex).first { it.startsWith("header_") }
+            assertEquals("$surface card sits under its own header", header, next)
+            assertEquals(SettingKind.GridSize, all[cardIndex].kind)
+            assertEquals(surface, all[cardIndex].grid?.surface)
+            assertEquals(SettingKind.Toggle, all[tagsIndex].kind)
+        }
+        // Settings is a single column and has no card.
+        assertFalse(ids.contains(SettingId.gridCard(GridSurface.Settings)))
+        assertEquals(1, GridSurface.Settings.screen.fixedColumns)
+        // The old combined picker row is gone.
+        assertFalse(ids.contains("grid_size"))
+    }
+
+    @Test fun theDockCategoryGathersEveryDockSetting() {
+        val ids = entries().map { it.id }
+        val header = ids.indexOf("header_dock")
+        // Rows of the category: from the one after the Home header up to the Dock header.
+        val category = ids.subList(ids.indexOf("header_home") + 1, header)
+        assertEquals(
+            setOf(SettingId.gridCard(GridSurface.Dock), SettingId.nameTags(GridSurface.Dock), SettingId.DockOrder, SettingId.ExcludeFavorites),
+            category.toSet(),
+        )
+        // Nothing dock-related is left behind in History.
+        val history = ids.subList(ids.indexOf("header_wallpaper").let { ids.indexOf("header_dock") } + 1, ids.indexOf("header_history"))
+        assertFalse(history.contains(SettingId.DockOrder))
+        assertFalse(history.contains(SettingId.ExcludeFavorites))
+        // The grid card is the first thing in the category (top of the screen).
+        assertEquals(SettingId.gridCard(GridSurface.Dock), category.last())
+    }
+
+    @Test fun nameTagSwitchesFollowTheSavedChoice() {
+        val settings = GridSettings().with(GridSurface.Dock, GridSpec(null, true)).with(GridSurface.Home, GridSpec(null, false))
+        val all = entries(settings)
+        assertTrue(all.first { it.id == SettingId.nameTags(GridSurface.Dock) }.checked)
+        assertFalse(all.first { it.id == SettingId.nameTags(GridSurface.Home) }.checked)
+        assertEquals(GridSurface.Dock, SettingId.nameTagsSurface(SettingId.nameTags(GridSurface.Dock)))
+        assertNull(SettingId.nameTagsSurface(SettingId.DockOrder))
+    }
+
+    @Test fun cardsAreFoundBySearch() {
+        val all = entries()
+        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "dock grid size").any { it.id == SettingId.gridCard(GridSurface.Dock) })
+        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "columns rows auto").size >= 6)
+    }
+
+    // ---- Preference keys stay as they were ----
+
+    @Test fun preferenceKeysAreUnchanged() {
+        assertEquals("grid_columns_home", GridSize.columnsKey(GridSurface.Home))
+        assertEquals("grid_columns_dock", GridSize.columnsKey(GridSurface.Dock))
+        assertEquals("grid_columns_history", GridSize.columnsKey(GridSurface.History))
+        assertEquals("grid_columns_drawer", GridSize.columnsKey(GridSurface.Drawer))
+        assertEquals("grid_columns_results", GridSize.columnsKey(GridSurface.Results))
+        assertEquals("grid_columns_hidden_apps", GridSize.columnsKey(GridSurface.HiddenApps))
+        assertEquals("grid_rows_home", GridSize.rowsKey(GridSurface.Home))
+        assertEquals("grid_labels_dock", GridSize.labelsKey(GridSurface.Dock))
+        assertEquals("grid_labels_hidden_apps", GridSize.labelsKey(GridSurface.HiddenApps))
+        assertEquals("grid_size_migrated", GridSize.PREF_MIGRATED)
+        assertEquals("grid_hidden_migrated", GridSize.PREF_HIDDEN_MIGRATED)
+        assertEquals("dock_rows", DockRows.PREF)
+        assertEquals("dock_sort", AppRepository.PREF_DOCK_SORT)
+        assertEquals("exclude_favorites", AppRepository.PREF_EXCLUDE_FAVORITES)
+        assertEquals("home_mode", AppRepository.PREF_HOME_MODE)
+        assertEquals("left_handed", AppRepository.PREF_LEFT_HANDED)
+        assertEquals("colored_cards", AppRepository.PREF_COLORED_CARDS)
+        // The one new key is the dock rows' Auto flag; it is off unless the user switches it on.
+        assertEquals("dock_rows_auto", DockRows.PREF_AUTO)
+    }
+
+    @Test fun settingRowIdsOfTheMovedSettingsAreUnchanged() {
+        assertEquals("dock_order", SettingId.DockOrder)
+        assertEquals("exclude_favorites", SettingId.ExcludeFavorites)
+        assertEquals("home_mode", SettingId.HomeMode)
+        assertEquals("hidden_apps", SettingId.HiddenApps)
+    }
+
+    // ---- The full-dock snackbar (#52) ----
+
+    @Test fun theFullDockSnackbarLeadsToTheDockGridSizeCard() {
+        assertEquals("Dock size", DockFull.ACTION)
+        assertEquals("Favorites are full (6)", DockFull.message(6))
+        // Its jump target is a row that exists, in the Dock category.
+        val target = SettingId.gridCard(GridSurface.Dock)
+        val all = entries()
+        val card = all.firstOrNull { it.id == target }
+        assertNotNull(card)
+        assertEquals("Dock grid size", card!!.title)
+        val ids = all.map { it.id }
+        assertEquals("header_dock", ids.drop(ids.indexOf(target)).first { it.startsWith("header_") })
+    }
+}
