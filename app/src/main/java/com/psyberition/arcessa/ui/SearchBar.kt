@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
+import com.psyberition.arcessa.data.HandOrder
 
 private val SearchBarHorizontalPadding = 18.dp
 private val RoundButtonIconSize = 24.dp
@@ -50,8 +52,10 @@ fun SearchBar(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     hint: String = "Search apps",
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
-    val shape = remember { searchBarShape(SearchBarPart.Pill) }
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    val shape = remember(leftHanded) { searchBarShape(SearchBarPart.Pill, leftHanded) }
     val surface = LocalSurface.current
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         color = surface.content,
@@ -62,7 +66,8 @@ fun SearchBar(
         onValueChange = onQueryChange,
         modifier = modifier
             .fillMaxWidth()
-            .height(LocalSearchBarHeight.current),
+            .height(LocalSearchBarHeight.current)
+            .then(if (onFocusChange != null) Modifier.onFocusChanged { onFocusChange(it.isFocused) } else Modifier),
         singleLine = true,
         textStyle = textStyle,
         cursorBrush = SolidColor(surface.content),
@@ -102,7 +107,8 @@ fun RoundButton(
     icon: @Composable () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
-    val shape = remember { searchBarShape(SearchBarPart.Button) }
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    val shape = remember(leftHanded) { searchBarShape(SearchBarPart.Button, leftHanded) }
     val surface = LocalSurface.current
     Box(
         modifier = modifier
@@ -140,6 +146,10 @@ fun RoundButtonGlyph(iconRes: Int) {
     )
 }
 
+/** The search bar's parts drawn left to right: the round button is item 1, so it takes the thumb's corner. */
+fun searchBarOrder(leftHanded: Boolean): List<SearchBarPart> =
+    HandOrder.arrange(listOf(SearchBarPart.Button, SearchBarPart.Pill), leftHanded)
+
 /** The glyph currently shown in the round button. */
 enum class RoundButtonIcon { Idle, Search }
 
@@ -147,6 +157,8 @@ enum class RoundButtonIcon { Idle, Search }
  * The bottom bar shared by the pages: search pill plus a round button. While the pill has text the
  * button shows a magnifier: tap runs [onSearch] (same as the keyboard's Search key); it has no
  * long-press action. With an empty pill it shows [idleIcon] and uses [onButton] / [onButtonLongClick].
+ * The button sits on the thumb's side (right when right-handed, left when left-handed, see [HandOrder]).
+ * [onFocusChange] reports whether the pill has the keyboard focus.
  */
 @Composable
 fun BottomBar(
@@ -160,19 +172,27 @@ fun BottomBar(
     onButtonLongClick: (() -> Unit)? = null,
     idleIcon: @Composable () -> Unit,
     searchDescription: String = "Search",
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     // Whitespace alone does not count as typing: the magnifier would have nothing to search.
     val typing = query.isNotBlank()
+    val leftHanded = LocalHandedness.current == Handedness.Left
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        SearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            onSearch = onSearch,
-            hint = hint,
-            modifier = Modifier.weight(1f),
-        )
-        // Same gap as between grid cards, so the pill and button read as one grouped block.
-        Spacer(Modifier.width(CardSpacing))
+        val pill = @Composable {
+            SearchBar(
+                query = query,
+                onQueryChange = onQueryChange,
+                onSearch = onSearch,
+                hint = hint,
+                modifier = Modifier.weight(1f),
+                onFocusChange = onFocusChange,
+            )
+        }
+        val gap = @Composable {
+            // Same gap as between grid cards, so the pill and button read as one grouped block.
+            Spacer(Modifier.width(CardSpacing))
+        }
+        val button = @Composable {
         RoundButton(
             description = if (typing) searchDescription else buttonDescription,
             onClick = if (typing) onSearch else onButton,
@@ -190,5 +210,14 @@ fun BottomBar(
                 }
             },
         )
+        }
+        // The button is the first item: it takes the thumb's corner, the pill fills the rest.
+        searchBarOrder(leftHanded).forEachIndexed { slot, part ->
+            if (slot > 0) gap()
+            when (part) {
+                SearchBarPart.Pill -> pill()
+                SearchBarPart.Button -> button()
+            }
+        }
     }
 }

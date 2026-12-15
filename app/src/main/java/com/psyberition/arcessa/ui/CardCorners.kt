@@ -17,6 +17,9 @@ data class CardCorners(
     val bottomLeft: Boolean,
     val bottomRight: Boolean,
 ) {
+    /** The same card in a left-right mirrored layout. */
+    fun mirrored() = CardCorners(topLeft = topRight, topRight = topLeft, bottomLeft = bottomRight, bottomRight = bottomLeft)
+
     companion object {
         /** A card with no neighbours: every corner is large. */
         val All = CardCorners(true, true, true, true)
@@ -58,8 +61,8 @@ internal fun <T> gridCorners(rows: List<GridRow<T>>, index: Int): RowCorners {
     val above = rows.getOrNull(index + 1)
     val below = rows.getOrNull(index - 1)
     fun occupied(other: GridRow<T>?, rightColumn: Boolean) =
-        other is GridRow.Single<T> || (other is GridRow.Pair<T> && (rightColumn || other.left != null))
-    val hasLeft = row.left != null
+        other is GridRow.Single<T> || (other is GridRow.Pair<T> && (rightColumn || other.second != null))
+    val hasLeft = row.second != null
     return RowCorners(
         left = if (hasLeft) {
             cardCorners(occupied(above, false), occupied(below, false), left = false, right = true)
@@ -90,9 +93,10 @@ enum class SearchBarPart { Pill, Button }
  * corners facing each other are small ([CardInnerCornerRadius]), in both the normal and the
  * Compact search bar modes.
  */
-fun searchBarCorners(part: SearchBarPart) =
+fun searchBarCorners(part: SearchBarPart, leftHanded: Boolean = false) =
     cardCorners(above = false, below = false, left = part == SearchBarPart.Button, right = part == SearchBarPart.Pill)
+        .let { if (leftHanded) it.mirrored() else it }
 
 /** The shape of the search pill or its round button, with [searchBarCorners] applied. */
-fun searchBarShape(part: SearchBarPart): Shape =
-    searchBarCorners(part).toShape()
+fun searchBarShape(part: SearchBarPart, leftHanded: Boolean = false): Shape =
+    searchBarCorners(part, leftHanded).toShape()

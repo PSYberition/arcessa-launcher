@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.SearchApp
 
 /** Extra tap and highlight room around each dock icon in the default (icon-only) look. */
@@ -135,6 +137,7 @@ internal fun IconDockRow(
     scrollWhenOverflow: Boolean = false,
     capacity: Int = Int.MAX_VALUE,
     reorder: DockReorder? = null,
+    startAtEnd: Boolean = false,
     icon: @Composable (index: Int, corners: CardCorners) -> Unit,
 ) {
     // The row is drawn above its neighbours (the search pill) while a favorite is being dragged.
@@ -146,6 +149,11 @@ internal fun IconDockRow(
     if (count == 0) return
     val height = cardHeight(iconSize)
     val overflow = scrollWhenOverflow && count > capacity
+    val scroll = rememberScrollState()
+    // A scrolling row opens at the thumb's end, where its first item is.
+    LaunchedEffect(scroll.maxValue, overflow, startAtEnd) {
+        if (overflow && startAtEnd) scroll.scrollTo(scroll.maxValue)
+    }
     if (coloredCards) {
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         val cardWidth = if (overflow) {
@@ -157,7 +165,7 @@ internal fun IconDockRow(
             modifier = modifier
                 .fillMaxWidth()
                 .then(container)
-                .then(if (overflow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)
                 .padding(horizontal = CardHorizontalMargin),
             horizontalArrangement = Arrangement.spacedBy(CardSpacing),
         ) {
@@ -186,7 +194,7 @@ internal fun IconDockRow(
             modifier = modifier
                 .fillMaxWidth()
                 .then(container)
-                .then(if (overflow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .then(if (overflow) Modifier.horizontalScroll(scroll) else Modifier)
                 .padding(horizontal = sidePadding),
             horizontalArrangement = when {
                 overflow -> Arrangement.spacedBy(spreadGap)
@@ -284,21 +292,25 @@ fun SearchAppsBar(
     modifier: Modifier = Modifier,
     onLongPress: ((SearchApp) -> Unit)? = null,
 ) {
+    // Like the dock: the first app is in the thumb's corner, so a right-handed row is drawn reversed.
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    val drawn = remember(apps, leftHanded) { HandOrder.arrange(apps, leftHanded) }
     IconDockRow(
-        count = apps.size,
+        count = drawn.size,
         coloredCards = coloredCards,
         iconSize = iconSize,
-        iconKey = { apps[it].iconKey() },
-        label = { "Search in ${apps[it].label}" },
-        onClick = { onPick(apps[it]) },
-        onLongClick = onLongPress?.let { l -> { i: Int -> l(apps[i]) } },
+        iconKey = { drawn[it].iconKey() },
+        label = { "Search in ${drawn[it].label}" },
+        onClick = { onPick(drawn[it]) },
+        onLongClick = onLongPress?.let { l -> { i: Int -> l(drawn[i]) } },
         actions = actions,
         iconEpoch = iconEpoch,
         modifier = modifier,
         scrollWhenOverflow = true,
         capacity = capacity,
+        startAtEnd = !leftHanded,
     ) { index, _ ->
-        val icon by rememberRenderedIcon(apps[index].iconKey(), actions, iconEpoch)
+        val icon by rememberRenderedIcon(drawn[index].iconKey(), actions, iconEpoch)
         if (icon != null) {
             Image(
                 bitmap = icon!!.image,
