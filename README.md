@@ -59,11 +59,12 @@ opens the drawer, and holding it opens Settings.
 </td>
 <td width="62%" valign="middle">
 
-One search bar works on every page. It matches app names and your own tags, and, if you turn
-them on, your contacts and app shortcuts too. While you type, the favorites dock turns into a
+One search bar works on every page. Type several words and every one has to match. It finds app
+names and your own tags, and, if you turn them on, your contacts, app shortcuts and Android
+settings pages such as Wi-Fi, Bluetooth and Battery. While you type, the favorites dock turns into a
 row of search apps, so a tap sends your query straight to a browser, YouTube, the Play Store,
-Maps, Spotify and more. The magnifier opens the top result, or searches in your default search
-app when nothing matches.
+Maps, Spotify and more. You choose which search apps show and which one is the default. The
+magnifier opens the top result, or searches in your default search app when nothing matches.
 
 </td>
 </tr>
@@ -77,7 +78,7 @@ app when nothing matches.
 
 Turn on Contacts and search for a name to open a small contact card. It shows every saved
 number with call and message buttons, email addresses, and postal addresses that open in your
-maps app. With Colored cards on, a contact with a photo gets a light pastel color taken from it.
+maps app. Choose which app handles Call and Message, just once or always. With Colored cards on, a contact with a photo gets a light pastel color taken from it.
 If a contact comes from several linked contacts with different photos, tap the picture to choose
 which one Arcessa shows. You can also link an app, a shortcut or a custom link to a person, so
 everything about them lives in one place.
@@ -99,9 +100,11 @@ everything about them lives in one place.
 <td width="62%" valign="middle">
 
 Use an icon pack, pick an icon shape, switch on large icons or colored cards, and choose a
-surface style, including **For you**, which takes Material You colors from your wallpaper.
-Go single column, mirror the layout for left-handed use, or set a new wallpaper right from
-Settings. Settings has its own search, so any option is a few letters away.
+surface style: **For you** (Material You colors from your wallpaper, on Android 12 and newer),
+Amoled, Dark, Transparent, Light or Flashbang. Go single column, use a compact search bar, mirror
+the layout for left-handed use, or set a wallpaper from your gallery on the home screen, the lock
+screen or both, right from Settings. Settings has its own search, so any option is a few letters
+away.
 
 </td>
 </tr>
@@ -110,7 +113,7 @@ Settings. Settings has its own search, so any option is a few letters away.
 ## Private by design, tidy by choice
 
 - **Small and quiet.** About 2 MB to download, with no ads, no analytics and no tracking.
-- **Stays on your phone.** Your history, favorites, tags and settings are stored only on the device. Arcessa has no analytics or tracking.
+- **Stays on your phone.** Your history, favorites, tags, renames and settings are stored only on the device. With Android backup on, they come back when you restore or move to a new phone.
 - **Exclude from history.** Keep an app out of history for good, until you choose to include it again.
 - **Permissions only when needed.** Contacts are off by default, and Arcessa asks for access only when you turn them on.
 - **Free and open source.** Licensed under GPL-3.0 and written from scratch in Kotlin with Jetpack Compose.
@@ -120,9 +123,14 @@ Settings. Settings has its own search, so any option is a few letters away.
 | | |
 |---|---|
 | **Favorites dock** | Pin apps, contacts and shortcuts above the search bar, and reorder them with Move left / Move right. |
-| **Tags** | Give apps your own names to search by, and manage them in a tag editor. |
-| **Long-press menu** | Rename an app, edit its tags, add it to favorites, hide it, open App info or uninstall it. |
-| **Quick tutorial** | A short basics tutorial on first launch. Every card has a **Skip** button. |
+| **Tags** | Give apps your own words to search by, and manage them in a tag editor. |
+| **Renames** | Rename any app to the name you prefer. Reset to the original name any time. |
+| **Custom links** | Link a URL or deep link, an app or a shortcut to a person, so everything about them is on one card. |
+| **Long-press menu** | Rename an app, edit its tags, add it to favorites, open App info or uninstall it. |
+| **New installs** | A newly installed app jumps to the front of your history so you can open it right away. |
+| **Work profile** | Apps from your work profile show up alongside the rest. |
+| **Any screen** | Phones, tablets, foldables and Chromebooks. Large icons start on for big screens, and single column starts on for small screens and large font sizes. |
+| **Quick tutorial** | A short basics tutorial on first launch. Every card has a **Skip** button, and you can replay it in Settings. |
 | **Easy updates** | The GitHub build tells you when a new release is out and links to the download. |
 
 ## Download
