@@ -126,7 +126,7 @@ fun HistoryScreen(
     val dockRows = DockRows.clamp(chosenDockRows, dockRowsMax)
     // Positions in each row: the chosen grid size, or for Auto what fits the width.
     val dockPerRow = dockSlots ?: capacity
-    LaunchedEffect(dockRowsMax, dockRows, dockPerRow, dockSlots) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow, dockSlots) }
+    LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
     val dockCap = DockRows.capacity(maxOf(capacity, dockSlots ?: 0), dockRows)

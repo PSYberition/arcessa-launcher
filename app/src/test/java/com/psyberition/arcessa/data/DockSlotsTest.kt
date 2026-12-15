@@ -226,4 +226,34 @@ class DockSlotsTest {
         val stored = listOf("a", E, "c", "d", "e")
         assertEquals(listOf("a", E, "c", "d", "e"), DockSlots.resize(stored, 4, 4, 2, none))
     }
+
+    // ---- TalkBack moves (ScreenMoves, after #48) ----
+
+    @Test fun talkBackMovesSwapWithTheSlotNextOnScreenIncludingEmptyOnes() {
+        // 3 columns x 2 rows: a, gap, c in the bottom row; d above a.
+        val stored = listOf("a", E, "c", "d")
+        for (left in listOf(false, true)) {
+            val moves = ScreenMoves.forSlot(0, 3, 6, left).associate { it.label to it.target }
+            // Away from the thumb along the bottom row is "left" for right-handed, "right" for left-handed.
+            val away = if (left) "Move right" else "Move left"
+            val next = moves.getValue(away)
+            assertEquals(1, next)
+            // Into the empty neighbour: the item moves, its slot is left empty, nothing else moves.
+            assertEquals(listOf(E, "a", "c", "d"), DockSlots.swap(stored, 0, next))
+            // Up swaps with the slot above.
+            assertEquals(3, moves.getValue("Move up"))
+            assertEquals(listOf("d", E, "c", "a"), DockSlots.swap(stored, 0, 3))
+        }
+        // Swap with an occupied neighbour.
+        val rightMoves = ScreenMoves.forSlot(2, 3, 6, leftHanded = true).associate { it.label to it.target }
+        assertEquals(1, rightMoves.getValue("Move left"))
+        assertEquals(listOf("a", "c", E, "d"), DockSlots.swap(stored, 2, 1))
+    }
+
+    @Test fun talkBackMovesStayOnScreenAtTheEdges() {
+        // One row of 4 slots: left and right only.
+        assertEquals(listOf("Move left", "Move right"), ScreenMoves.forSlot(1, 4, 4, true).map { it.label })
+        // A corner of a 2-row dock: nothing past the thumb-side edge or below the bottom row.
+        assertEquals(setOf("Move left", "Move up"), ScreenMoves.forSlot(0, 3, 6, false).map { it.label }.toSet())
+    }
 }

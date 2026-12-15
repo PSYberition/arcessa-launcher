@@ -304,20 +304,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val dockRowsMax: StateFlow<Int> = _dockRowsMax.asStateFlow()
     private val _dockRowsShown = MutableStateFlow(1)
 
-    /** How many rows the dock has right now, so the long-press menu updates its Move actions with it. */
-    val dockRowsShownForMenu: StateFlow<Int> = _dockRowsShown.asStateFlow()
     private val _dockColumnsShown = MutableStateFlow(1)
 
     /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
-    fun reportDockRows(max: Int, rows: Int, perRow: Int, fixedColumns: Int? = null) {
+    fun reportDockRows(max: Int, rows: Int, perRow: Int) {
         _dockRowsMax.value = max
         _dockRowsShown.value = rows
         _dockColumnsShown.value = perRow.coerceAtLeast(1)
-        _dockFixedColumns.value = fixedColumns
     }
 
-    /** The dock's chosen grid size (null = Auto), as the home page last measured it. */
-    private val _dockFixedColumns = MutableStateFlow<Int?>(null)
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
     fun isFavorite(item: HomeItem, stored: List<String>): Boolean =
@@ -349,45 +344,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val links = directory.value.links
         val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
         favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
-    }
-
-    /** The dock as drawn right now: its columns, and how many slots it has. */
-    private fun dockGridNow(): DockGrid {
-        val content = DockSlots.content(dockSlots.value.take(favoriteCapacity()))
-        return DockGrid.of(content.size, _dockFixedColumns.value, _dockColumnsShown.value, _dockRowsShown.value)
-    }
-
-    /** The slot [item] is in on the dock, or null. */
-    private fun dockSlotOf(item: HomeItem): Int? =
-        dockSlots.value.indexOfFirst { it?.key == item.key }.takeIf { it >= 0 }
-
-    /**
-     * Where the long-press menu's Move actions send [item]: each direction with a slot next to it on screen
-     * (empty slots included), with its label, by [DockRows.neighbor] (the same lookup as the screen reader's
-     * actions). A single-row dock only goes left and right. Only in the Custom order.
-     */
-    fun dockMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
-        if (!DockOrder.canReorder(dockSort.value)) return emptyList()
-        val index = dockSlotOf(item) ?: return emptyList()
-        val grid = dockGridNow()
-        val rows = _dockRowsShown.value
-        return DockRows.moveDirections.filter { (direction, _) ->
-            (rows > 1 || direction == HomeGrid.Direction.Left || direction == HomeGrid.Direction.Right) &&
-                DockRows.neighbor(index, direction, grid.columns, grid.slotCount, leftHanded.value) != null
-        }
-    }
-
-    /**
-     * Moves [item] into the slot next to it on screen in [direction], from the long-press menu, swapping with
-     * what is there. Only in the Custom order.
-     */
-    fun moveFavoriteOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
-        if (!DockOrder.canReorder(dockSort.value)) return
-        val links = directory.value.links
-        val index = dockSlotOf(item) ?: return
-        val grid = dockGridNow()
-        val target = DockRows.neighbor(index, direction, grid.columns, grid.slotCount, leftHanded.value) ?: return
-        favoriteStore.change { DockSlots.swap(Favorites.normalize(it, links), index, target) }
     }
 
     // ---- Home page (Settings > Home mode) ----
@@ -542,28 +498,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val page = HomeLayout.pageOf(pages, item.historyKey, links) ?: return null
         val slot = pages[page].indexOf(HomeLayout.canonicalKey(item.historyKey, links))
         return if (slot < 0) null else HomeSlot(page, slot)
-    }
-
-    /**
-     * The long-press menu's Move actions for [item] on the Grid home: the directions with a slot next to it
-     * on screen, by the same screen-neighbour lookup as the screen reader's ([HomeGrid.neighbor]).
-     */
-    fun homeMenuMoves(item: HomeItem): List<Pair<HomeGrid.Direction, String>> {
-        val at = homeSlotOf(item) ?: return emptyList()
-        val capacity = _homeCapacity.value
-        if (capacity == Int.MAX_VALUE || at.index >= capacity) return emptyList()
-        return DockRows.moveDirections.filter { (direction, _) ->
-            HomeGrid.neighbor(at.index, direction, _homeColumns.value, capacity, leftHanded.value) != null
-        }
-    }
-
-    /** Moves [item] into the slot next to it on screen in [direction], swapping with what is there; nothing else moves. */
-    fun moveHomeItemOnScreen(item: HomeItem, direction: HomeGrid.Direction) {
-        val at = homeSlotOf(item) ?: return
-        val capacity = _homeCapacity.value
-        if (capacity == Int.MAX_VALUE) return
-        val target = HomeGrid.neighbor(at.index, direction, _homeColumns.value, capacity, leftHanded.value) ?: return
-        homeStore.change { HomeLayout.swapSlots(HomeLayout.normalize(it, directory.value.links), at.page, at.index, target) }
     }
 
     /** The last item taken off the home page, offered for undo until [id] is dismissed. */
