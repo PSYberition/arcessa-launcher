@@ -137,6 +137,13 @@ class AppVisibilityStore(context: Context) {
 
     fun setHidden(appKey: String, hidden: Boolean) = update(_hidden, PREF_HIDDEN, appKey, hidden)
 
+    /** Unhides every app (Settings > Unhide all). History exclusions are separate and stay. */
+    fun clearHidden() {
+        if (_hidden.value.isEmpty()) return
+        _hidden.value = emptySet()
+        prefs.edit().remove(PREF_HIDDEN).apply()
+    }
+
     fun setHistoryExcluded(appKey: String, excluded: Boolean) = update(_excluded, PREF_EXCLUDED, appKey, excluded)
 
     private fun update(flow: MutableStateFlow<Set<String>>, pref: String, key: String, on: Boolean) {

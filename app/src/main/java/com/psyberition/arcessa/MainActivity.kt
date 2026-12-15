@@ -69,6 +69,11 @@ import com.psyberition.arcessa.ui.HiddenAppsScreen
 import com.psyberition.arcessa.ui.HiddenAppsAuthenticator
 import com.psyberition.arcessa.ui.isDeviceSecure
 import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.HiddenLockMode
+import androidx.biometric.BiometricManager
+import com.psyberition.arcessa.ui.HiddenLockActions
+import com.psyberition.arcessa.ui.PinEntryDialog
+import com.psyberition.arcessa.ui.UnhideAllDialog
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
 import com.psyberition.arcessa.ui.HistoryMaxDialog
@@ -121,6 +126,9 @@ import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
 
 private enum class Page { Home, Drawer, Settings, Credits, Hidden }
+
+/** A PIN prompt waiting for the user: [message] says why, [onResult] gets true once the PIN (or the device lock) was right. */
+private class PinRequest(val message: String, val onResult: (Boolean) -> Unit)
 
 /**
  * The HOME activity over the wallpaper: the history page (main screen), the app drawer, Settings
@@ -245,6 +253,28 @@ class MainActivity : FragmentActivity() {
      * Opens the system's choose-default-home flow: the role dialog on Android 10+, otherwise (or
      * if Arcessa already is the default, to let the user change it) the Home settings screen.
      */
+    /** Opens Android's screen-lock setup, for choosing the Device lock on a phone that has none. */
+    private fun openDeviceLockSetup() {
+        skipNextHomeReset = true
+        val enroll = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(
+                Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+        try {
+            startActivity(enroll)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, "Couldn't open the screen lock settings", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun openDefaultLauncherSettings() {
         skipNextHomeReset = true
         val asked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching {
@@ -324,10 +354,12 @@ class MainActivity : FragmentActivity() {
                 val hiddenBack = Page.Settings
                 // Screen lock for hidden apps. "Unlocked" lives in the ViewModel, so a rotation keeps
                 // it but a recreated process never shows the list without asking again.
-                val hiddenLockOn by viewModel.hiddenAppsLock.collectAsState()
+                val hiddenLockMode by viewModel.hiddenLockMode.collectAsState()
+                val hiddenPinSet by viewModel.hiddenPinSet.collectAsState()
                 val resumeForLock = resumeTick.intValue
                 val deviceSecure = remember(resumeForLock) { isDeviceSecure(this@MainActivity) }
-                val hiddenLockActive = HiddenAppsLock.lockActive(hiddenLockOn, deviceSecure)
+                val effectiveLock = HiddenAppsLock.effectiveMode(hiddenLockMode, deviceSecure, hiddenPinSet)
+                val hiddenLockActive = effectiveLock != HiddenLockMode.None
                 // Unlocked only for the "background count" it was unlocked in, so going to the background
                 // locks it on the very next composition, even before any effect has run.
                 var hiddenUnlockedAt by remember { mutableIntStateOf(if (viewModel.hiddenAppsUnlocked) backgroundCount.intValue else -1) }
@@ -355,11 +387,43 @@ class MainActivity : FragmentActivity() {
                         onResult(ok)
                     }
                 }
+                var pinRequest by remember { mutableStateOf<PinRequest?>(null) }
+                // Asks for the lock that applies now: the device prompt, or the PIN dialog.
+                fun verifyHiddenLock(subtitle: String, onResult: (Boolean) -> Unit) {
+                    when (effectiveLock) {
+                        HiddenLockMode.None -> onResult(true)
+                        HiddenLockMode.Device -> authenticateHidden(subtitle, onResult)
+                        HiddenLockMode.Pin -> pinRequest = PinRequest(subtitle, onResult)
+                    }
+                }
+                pinRequest?.let { request ->
+                    PinEntryDialog(
+                        message = request.message,
+                        deviceFallback = deviceSecure,
+                        verify = viewModel::verifyHiddenPin,
+                        onSuccess = {
+                            pinRequest = null
+                            request.onResult(true)
+                        },
+                        onUseDeviceLock = {
+                            authenticateHidden(request.message) { ok ->
+                                if (ok) {
+                                    pinRequest = null
+                                    request.onResult(true)
+                                }
+                            }
+                        },
+                        onDismiss = {
+                            pinRequest = null
+                            request.onResult(false)
+                        },
+                    )
+                }
                 val openHidden = {
                     if (!hiddenLockActive) {
                         page = Page.Hidden
                     } else {
-                        authenticateHidden("Unlock to see your hidden apps") { ok ->
+                        verifyHiddenLock("Unlock to see your hidden apps") { ok ->
                             if (ok) {
                                 setHiddenUnlocked(true)
                                 page = Page.Hidden
@@ -389,12 +453,13 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(backgrounded) {
                     if (backgrounded > 0 && !legacyPromptOpen) {
                         setHiddenUnlocked(false)
+                        pinRequest = null
                         if (page == Page.Hidden) page = Page.Settings
                     }
                 }
                 // Never show the list while the lock applies and it has not been unlocked this visit
                 // (for example after the activity was recreated).
-                val hiddenVisible = HiddenAppsLock.canShow(hiddenLockOn, deviceSecure, hiddenUnlocked)
+                val hiddenVisible = HiddenAppsLock.canShow(hiddenLockMode, deviceSecure, hiddenPinSet, hiddenUnlocked)
                 LaunchedEffect(page, hiddenVisible) {
                     if (page == Page.Hidden && !hiddenVisible) page = Page.Settings
                 }
@@ -466,6 +531,25 @@ class MainActivity : FragmentActivity() {
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
+                        lock = HiddenLockActions(
+                            mode = effectiveLock,
+                            deviceSecure = deviceSecure,
+                            verifyCurrent = ::verifyHiddenLock,
+                            // The page is open, so it stays unlocked after the lock changes.
+                            setNone = {
+                                viewModel.setHiddenLockNone()
+                                setHiddenUnlocked(true)
+                            },
+                            setDevice = {
+                                viewModel.setHiddenLockDevice()
+                                setHiddenUnlocked(true)
+                            },
+                            setPin = { pin ->
+                                viewModel.setHiddenLockPin(pin)
+                                setHiddenUnlocked(true)
+                            },
+                            setUpDeviceLock = ::openDeviceLockSetup,
+                        ),
                         onBack = {
                             setHiddenUnlocked(false)
                             page = hiddenBack
@@ -485,16 +569,16 @@ class MainActivity : FragmentActivity() {
                             onToggleShortcuts = ::toggleShortcuts,
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
                             onOpenHidden = openHidden,
-                            onToggleHiddenLock = {
-                                if (!hiddenLockOn) {
-                                    // Turning it on needs no prompt.
-                                    if (isDeviceSecure(this@MainActivity)) viewModel.setHiddenAppsLock(true)
-                                } else if (!isDeviceSecure(this@MainActivity)) {
-                                    // Shown disabled; ignored.
+                            lockSet = hiddenLockActive,
+                            onUnhideAll = {
+                                val unhide = {
+                                    viewModel.unhideAllApps()
+                                    setHiddenUnlocked(false)
+                                }
+                                if (hiddenLockActive) {
+                                    verifyHiddenLock("Confirm it's you to unhide all apps") { ok -> if (ok) unhide() }
                                 } else {
-                                    authenticateHidden("Confirm it's you to turn off the screen lock") { ok ->
-                                        if (ok) viewModel.setHiddenAppsLock(false)
-                                    }
+                                    unhide()
                                 }
                             },
                             compactSearchBar = compactSearchBar,
@@ -597,7 +681,8 @@ private fun SettingsScreen(
     onToggleShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
     onOpenHidden: () -> Unit,
-    onToggleHiddenLock: () -> Unit,
+    lockSet: Boolean,
+    onUnhideAll: () -> Unit,
     compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
@@ -609,6 +694,7 @@ private fun SettingsScreen(
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val shortcutsAccess by viewModel.shortcutsAccess.collectAsState()
+    val deviceSettingsOn by viewModel.deviceSettingsEnabled.collectAsState()
     val iconPack by viewModel.iconPack.collectAsState()
     val iconPackLabel = remember(iconPack) { iconPack?.let { IconPacks.label(context, it) } ?: "System icons" }
     val defaultSearchTarget = rememberDefaultSearchApp(viewModel)
@@ -646,10 +732,6 @@ private fun SettingsScreen(
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
     val directory by viewModel.directory.collectAsState()
-    val hiddenLockOn by viewModel.hiddenAppsLock.collectAsState()
-    val hiddenLockUnavailable = remember(resumeTick) {
-        HiddenAppsLock.unavailableReason(isDeviceSecure(context))
-    }
     val hiddenSummary = when (val n = directory.hiddenCount) { 0 -> "None"; 1 -> "1 hidden"; else -> "$n hidden" }
     val excludedSummary = when (val n = directory.historyExcludedCount) { 0 -> "None"; 1 -> "1 app"; else -> "$n apps" }
     // Device capabilities that decide whether a setting can work. LocalConfiguration changes when the
@@ -660,15 +742,13 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, hiddenLockOn, hiddenLockUnavailable) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory) {
         buildSettingEntries(
-            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, compactSearchBar,
+            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar,
             forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
-            hiddenLockOn,
-            hiddenLockUnavailable,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -775,6 +855,15 @@ private fun SettingsScreen(
             onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.UnhideAll -> UnhideAllDialog(
+            count = directory.hiddenCount,
+            lockSet = lockSet,
+            onConfirm = {
+                dialog = null
+                onUnhideAll()
+            },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.Tags -> TagManagerDialog(
             book = tagBook,
             onCreate = viewModel::createTag,
@@ -854,11 +943,13 @@ private fun SettingsScreen(
                 SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()
-                // Ignored while the device has no screen lock (the row is shown disabled).
-                SettingId.HiddenAppsLock -> if (hiddenLockUnavailable == null) onToggleHiddenLock()
+                SettingId.UnhideAll ->
+                    if (directory.hiddenCount == 0) Toast.makeText(context, "No hidden apps", Toast.LENGTH_SHORT).show()
+                    else dialog = SettingsDialog.UnhideAll
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
                 SettingId.Shortcuts -> onToggleShortcuts()
+                SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
                 SettingId.About -> onOpenCredits()
                 else -> updater.onSettingClick(id)
             }

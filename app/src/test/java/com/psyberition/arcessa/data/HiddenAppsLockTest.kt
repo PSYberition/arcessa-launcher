@@ -1,10 +1,10 @@
 package com.psyberition.arcessa.data
 
+import com.psyberition.arcessa.ui.AppInfo
 import com.psyberition.arcessa.ui.SettingId
 import com.psyberition.arcessa.ui.SettingKind
-import com.psyberition.arcessa.ui.AppInfo
-import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.ui.buildSettingEntries
+import com.psyberition.arcessa.ui.filterSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,26 +12,85 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HiddenAppsLockTest {
-    private val app = AppInfo("Arcessa Launcher", "1.3.2", 39, "com.psyberition.arcessa")
+    private val app = AppInfo("Arcessa Launcher", "1.4.0", 41, "com.psyberition.arcessa")
+    private val none = HiddenLockMode.None
+    private val device = HiddenLockMode.Device
+    private val pin = HiddenLockMode.Pin
 
-    @Test fun lockOnlyAppliesWhenOnAndTheDeviceHasAScreenLock() {
-        assertFalse(HiddenAppsLock.lockActive(settingOn = false, deviceSecure = true))
-        assertFalse(HiddenAppsLock.lockActive(settingOn = false, deviceSecure = false))
-        assertTrue(HiddenAppsLock.lockActive(settingOn = true, deviceSecure = true))
+    // ---- Which lock applies ----
+
+    @Test fun noLockIsTheDefaultAndNeverApplies() {
+        assertFalse(HiddenAppsLock.lockActive(none, deviceSecure = true, pinSet = true))
+        assertEquals(none, HiddenAppsLock.effectiveMode(none, deviceSecure = false, pinSet = false))
+    }
+
+    @Test fun deviceLockOnlyAppliesWhileThePhoneHasAScreenLock() {
+        assertEquals(device, HiddenAppsLock.effectiveMode(device, deviceSecure = true, pinSet = false))
         // Removing the screen lock stops the lock applying, so the list stays reachable.
-        assertFalse(HiddenAppsLock.lockActive(settingOn = true, deviceSecure = false))
+        assertEquals(none, HiddenAppsLock.effectiveMode(device, deviceSecure = false, pinSet = false))
     }
 
-    @Test fun listShowsOnlyWhenUnlockedOrUnlockedByTheSetting() {
-        assertTrue(HiddenAppsLock.canShow(settingOn = false, deviceSecure = true, unlocked = false))
-        assertFalse(HiddenAppsLock.canShow(settingOn = true, deviceSecure = true, unlocked = false))
-        assertTrue(HiddenAppsLock.canShow(settingOn = true, deviceSecure = true, unlocked = true))
-        assertTrue(HiddenAppsLock.canShow(settingOn = true, deviceSecure = false, unlocked = false))
+    @Test fun customPinOnlyAppliesWhileAPinIsSaved() {
+        assertEquals(pin, HiddenAppsLock.effectiveMode(pin, deviceSecure = false, pinSet = true))
+        // A restored backup has the mode choice at most, never the PIN.
+        assertEquals(none, HiddenAppsLock.effectiveMode(pin, deviceSecure = true, pinSet = false))
     }
 
-    @Test fun noScreenLockDisablesTheSettingWithTheReason() {
-        assertNull(HiddenAppsLock.unavailableReason(deviceSecure = true))
-        assertEquals("No screen lock is set up on this device", HiddenAppsLock.unavailableReason(deviceSecure = false))
+    @Test fun listShowsOnlyWhenNoLockAppliesOrItWasUnlockedThisVisit() {
+        assertTrue(HiddenAppsLock.canShow(none, true, false, unlocked = false))
+        assertFalse(HiddenAppsLock.canShow(device, true, false, unlocked = false))
+        assertTrue(HiddenAppsLock.canShow(device, true, false, unlocked = true))
+        assertFalse(HiddenAppsLock.canShow(pin, false, true, unlocked = false))
+        assertTrue(HiddenAppsLock.canShow(pin, false, true, unlocked = true))
+        assertTrue(HiddenAppsLock.canShow(device, deviceSecure = false, pinSet = false, unlocked = false))
+    }
+
+    // ---- Transitions ----
+
+    @Test fun settingAFirstLockAsksForNothing() {
+        assertEquals(LockPlan(LockStep.Apply), HiddenAppsLock.plan(none, device, deviceSecure = true))
+        assertEquals(LockPlan(LockStep.Apply, askNewPin = true), HiddenAppsLock.plan(none, pin, deviceSecure = false))
+        assertEquals(LockPlan(LockStep.NoChange), HiddenAppsLock.plan(none, none, deviceSecure = true))
+    }
+
+    @Test fun switchingAwayFromALockAsksForTheCurrentLock() {
+        assertEquals(LockPlan(LockStep.VerifyThenApply), HiddenAppsLock.plan(device, none, deviceSecure = true))
+        assertEquals(LockPlan(LockStep.VerifyThenApply), HiddenAppsLock.plan(pin, none, deviceSecure = false))
+        assertEquals(LockPlan(LockStep.VerifyThenApply), HiddenAppsLock.plan(pin, device, deviceSecure = true))
+        assertEquals(LockPlan(LockStep.VerifyThenApply, askNewPin = true), HiddenAppsLock.plan(device, pin, deviceSecure = true))
+    }
+
+    @Test fun changingThePinAsksForTheCurrentLockThenANewPin() {
+        assertEquals(LockPlan(LockStep.VerifyThenApply, askNewPin = true), HiddenAppsLock.plan(pin, pin, deviceSecure = false))
+    }
+
+    @Test fun pickingTheCurrentDeviceOrNoLockChangesNothing() {
+        assertEquals(LockPlan(LockStep.NoChange), HiddenAppsLock.plan(device, device, deviceSecure = true))
+    }
+
+    @Test fun deviceWithoutAScreenLockSendsTheUserToSetOneUp() {
+        for (current in HiddenLockMode.entries) {
+            assertEquals(LockPlan(LockStep.SetUpDeviceLock), HiddenAppsLock.plan(current, device, deviceSecure = false))
+        }
+    }
+
+    // ---- The old setting ----
+
+    @Test fun oldDeviceLockSettingBecomesTheDeviceLock() {
+        assertEquals(device, HiddenAppsLock.initialMode(stored = null, legacyDeviceLockOn = true))
+        assertEquals(none, HiddenAppsLock.initialMode(stored = null, legacyDeviceLockOn = false))
+    }
+
+    @Test fun aSavedChoiceBeatsTheOldSetting() {
+        assertEquals(none, HiddenAppsLock.initialMode(stored = "none", legacyDeviceLockOn = true))
+        assertEquals(pin, HiddenAppsLock.initialMode(stored = "pin", legacyDeviceLockOn = true))
+        // An unknown saved value (a future version) falls back like a missing one.
+        assertEquals(none, HiddenAppsLock.initialMode(stored = "face", legacyDeviceLockOn = false))
+    }
+
+    @Test fun modesRoundTripThroughTheirStoredNames() {
+        for (mode in HiddenLockMode.entries) assertEquals(mode, HiddenLockMode.fromStored(mode.stored))
+        assertNull(HiddenLockMode.fromStored(null))
     }
 
     @Test fun combinedPromptFromAndroid11() {
@@ -41,22 +100,29 @@ class HiddenAppsLockTest {
         assertTrue(HiddenAppsLock.usesCombinedAuthenticators(36))
     }
 
-    @Test fun settingRowIsOffByDefaultAndNextToHiddenApps() {
-        val rows = buildSettingEntries(isDefaultLauncher = true, iconPackLabel = "System icons", style = IconStyle(), app = app)
-        val row = rows.first { it.id == SettingId.HiddenAppsLock }
-        assertEquals("Require screen lock for hidden apps", row.title)
-        assertEquals(SettingKind.Toggle, row.kind)
-        assertFalse(row.checked)
-        assertFalse(row.unavailable)
-        val ids = rows.map { it.id }
-        assertEquals(ids.indexOf(SettingId.HiddenApps) + 1, ids.indexOf(SettingId.HiddenAppsLock))
+    // ---- Settings ----
 
-        val disabled = buildSettingEntries(
-            isDefaultLauncher = true, iconPackLabel = "System icons", style = IconStyle(), app = app,
-            hiddenAppsLock = true,
-            hiddenAppsLockUnavailableReason = HiddenAppsLock.unavailableReason(deviceSecure = false),
-        ).first { it.id == SettingId.HiddenAppsLock }
-        assertTrue(disabled.unavailable)
-        assertTrue(disabled.checked) // stored value untouched
+    private fun rows() = buildSettingEntries(isDefaultLauncher = true, iconPackLabel = "System icons", style = IconStyle(), app = app)
+
+    @Test fun theOldScreenLockRowIsGone() {
+        assertFalse(rows().any { it.title.contains("Require screen lock") || it.id == "hidden_apps_lock" })
+    }
+
+    @Test fun unhideAllIsAnActionNextToHiddenApps() {
+        val ids = rows().map { it.id }
+        assertEquals(ids.indexOf(SettingId.HiddenApps) + 1, ids.indexOf(SettingId.UnhideAll))
+        assertEquals(SettingKind.Action, rows().first { it.id == SettingId.UnhideAll }.kind)
+    }
+
+    @Test fun lockPinAndHiddenSearchesPutHiddenAppsFirst() {
+        for (query in listOf("lock", "pin", "hidden", "Lock", "PIN")) {
+            val top = filterSettings(rows(), query).first { it.kind != SettingKind.Header }
+            assertEquals("query $query", SettingId.HiddenApps, top.id)
+        }
+    }
+
+    @Test fun otherSearchesKeepTheirOrder() {
+        val ids = filterSettings(rows(), "portrait").map { it.id }
+        assertEquals(listOf(SettingId.ForcePortrait), ids)
     }
 }

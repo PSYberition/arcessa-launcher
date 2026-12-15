@@ -9,12 +9,14 @@ object ItemKeys {
     const val SHORTCUT = "shortcut:"
     const val CUSTOM = "custom:"
     const val APP = "app:"
+    const val DEVICE_SETTING = "devset:"
 
     fun contact(lookupKey: String) = CONTACT + lookupKey
     fun custom(id: String) = CUSTOM + id
     fun isContact(key: String) = key.startsWith(CONTACT)
     fun isShortcut(key: String) = key.startsWith(SHORTCUT)
     fun isCustom(key: String) = key.startsWith(CUSTOM)
+    fun isDeviceSetting(key: String) = key.startsWith(DEVICE_SETTING)
 }
 
 /** A user-made link: a label plus a URL or deep link and/or an app to open it with. */

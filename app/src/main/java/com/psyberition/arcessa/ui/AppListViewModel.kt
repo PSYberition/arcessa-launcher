@@ -23,9 +23,12 @@ import kotlinx.coroutines.withContext
 import com.psyberition.arcessa.data.ContactAddresses
 import com.psyberition.arcessa.data.ContactDetails
 import com.psyberition.arcessa.data.DemoMode
+import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.FavoritesStore
+import com.psyberition.arcessa.data.HiddenLockMode
+import com.psyberition.arcessa.data.HiddenLockStore
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.IconShape
@@ -67,6 +70,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private val historyStore = HistoryStore(application, viewModelScope)
     private val favoriteStore = FavoritesStore(application)
     private val visibility = AppVisibilityStore(application)
+    private val hiddenLock = HiddenLockStore(application)
     private val tutorials = TutorialStore(application)
 
     private val _tutorial = MutableStateFlow<String?>(null)
@@ -101,6 +105,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val contactsEnabled: StateFlow<Boolean> = search.contactsEnabled
     val shortcutsEnabled: StateFlow<Boolean> = search.shortcutsEnabled
     val shortcutsAccess: StateFlow<Boolean> = search.shortcutsAccess
+    val deviceSettingsEnabled: StateFlow<Boolean> = search.deviceSettingsEnabled
 
     /** [AppEntry.key] values the user has hidden. */
     val hiddenAppKeys: StateFlow<Set<String>> = visibility.hidden
@@ -110,13 +115,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** All searchable things plus the links between them, as one snapshot. */
     val directory: StateFlow<Directory> = combine(
-        combine(repository.apps, search.contacts, search.shortcuts, search.links) { apps, contacts, shortcuts, links ->
-            Catalog(apps, contacts, shortcuts, links)
+        combine(repository.apps, search.contacts, search.shortcuts, search.links, search.deviceSettings) { apps, contacts, shortcuts, links, deviceSettings ->
+            Catalog(apps, contacts, shortcuts, links, deviceSettings)
         },
         visibility.hidden,
         visibility.historyExcluded,
     ) { catalog, hidden, excluded ->
-        Directory(catalog.apps, catalog.contacts, catalog.shortcuts, catalog.links, hidden, excluded)
+        Directory(catalog.apps, catalog.contacts, catalog.shortcuts, catalog.links, hidden, excluded, catalog.deviceSettings)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
 
     /** The history page: recent launches as cards, built off the main thread whenever something changes. */
@@ -235,14 +240,28 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val addNewAppsToHistory: StateFlow<Boolean> = repository.addNewAppsToHistory
     fun setAddNewAppsToHistory(on: Boolean) = repository.setAddNewAppsToHistory(on)
 
-    val hiddenAppsLock: StateFlow<Boolean> = repository.hiddenAppsLock
+    /** The saved hidden-apps lock choice; whether it applies now is [com.psyberition.arcessa.data.HiddenAppsLock.effectiveMode]. */
+    val hiddenLockMode: StateFlow<HiddenLockMode> = hiddenLock.mode
+
+    /** Whether a Custom PIN is saved. */
+    val hiddenPinSet: StateFlow<Boolean> = hiddenLock.pinSet
 
     /**
      * Whether the hidden-apps list was unlocked this visit. Kept in the ViewModel so a rotation
      * doesn't lock it; cleared when leaving the list or the app goes to the background. Never saved.
      */
     var hiddenAppsUnlocked: Boolean = false
-    fun setHiddenAppsLock(on: Boolean) = repository.setHiddenAppsLock(on)
+
+    fun setHiddenLockNone() = hiddenLock.setNone()
+    fun setHiddenLockDevice() = hiddenLock.setDevice()
+    suspend fun setHiddenLockPin(pin: String) = hiddenLock.setPin(pin)
+    suspend fun verifyHiddenPin(pin: String): Boolean = hiddenLock.verifyPin(pin)
+
+    /** Settings > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
+    fun unhideAllApps() {
+        visibility.clearHidden()
+        hiddenLock.setNone()
+    }
 
     val excludeFavorites: StateFlow<Boolean> = repository.excludeFavorites
     fun setExcludeFavorites(on: Boolean) = repository.setExcludeFavorites(on)
@@ -289,6 +308,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun hasContactsPermission() = search.hasContactsPermission()
     fun setContactsEnabled(enabled: Boolean) = search.setContactsEnabled(enabled)
     fun setShortcutsEnabled(enabled: Boolean) = search.setShortcutsEnabled(enabled)
+    fun setDeviceSettingsEnabled(enabled: Boolean) = search.setDeviceSettingsEnabled(enabled)
 
     /** Call when the launcher returns to the front: re-reads shortcuts (the home role may have changed). */
     fun refreshSources() {
@@ -344,6 +364,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun launch(entry: AppEntry) {
         repository.launch(entry)
         recordLaunch(entry.linkKey)
+    }
+
+    /** Opens a system settings page. Not recorded in history: it is a search result, not something you launched. */
+    fun launchDeviceSetting(setting: DeviceSetting) {
+        if (!search.startDeviceSetting(setting)) toast("Couldn't open ${setting.label}")
     }
 
     fun launchShortcut(entry: ShortcutEntry) {
@@ -621,6 +646,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         dir.shortcut(iconKey)?.let { s ->
             return repository.loadShaped(s.key, s.packageName.hashCode()) { search.shortcutIcon(s) }
         }
+        dir.deviceSetting(iconKey)?.let { s ->
+            return repository.loadShaped(s.key, 0) { search.deviceSettingIcon() }
+        }
         dir.contact(iconKey)?.let { c ->
             return repository.loadContactIcon(c.key, c, search::contactPhoto) { size -> search.contactAvatar(c, size) }
         }
@@ -687,4 +715,5 @@ private data class Catalog(
     val contacts: List<ContactEntry>,
     val shortcuts: List<ShortcutEntry>,
     val links: LinkState,
+    val deviceSettings: List<DeviceSetting>,
 )

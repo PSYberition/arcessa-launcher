@@ -223,6 +223,7 @@ internal fun DialogTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
     onDone: (() -> Unit)? = null,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
 ) {
     val surface = LocalSurface.current
     val style: TextStyle = MaterialTheme.typography.bodyLarge.copy(color = surface.content)
@@ -231,6 +232,7 @@ internal fun DialogTextField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
+        visualTransformation = visualTransformation,
         textStyle = style,
         cursorBrush = SolidColor(surface.content),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),

@@ -276,6 +276,7 @@ private fun ItemMenuDialog(
                         }
                     }
                 }
+                is DeviceSettingItem -> Unit
                 is ShortcutItem -> {
                     val childKey = item.shortcut.key
                     val owner = links.primaryOf(childKey)

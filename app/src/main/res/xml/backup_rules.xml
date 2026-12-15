@@ -3,9 +3,11 @@
   Auto Backup rules for Android 11 and older (android:fullBackupContent).
   Arcessa's settings, history, favorites, tags and renames live in shared preferences and are worth
   restoring. Left out: the icon pack cache (files/iconpacks, rebuilt on demand from the installed icon
-  packs) and the update checker's state (github flavor only, tied to the installed version).
+  packs), the update checker's state (github flavor only, tied to the installed version) and the hidden
+  apps lock (arcessa_hidden_lock.xml: the Custom PIN's hash and the lock mode never leave the phone).
 -->
 <full-backup-content>
     <exclude domain="file" path="iconpacks" />
     <exclude domain="sharedpref" path="updater.xml" />
+    <exclude domain="sharedpref" path="arcessa_hidden_lock.xml" />
 </full-backup-content>

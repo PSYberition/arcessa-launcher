@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, UnhideAll }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 private val DialogOptionIconSize = 32.dp
@@ -411,6 +411,7 @@ internal fun DialogOptionRow(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
     unavailableReason: String? = null,
+    subtitle: String? = null,
     leading: @Composable () -> Unit,
 ) {
     val unavailable = unavailableReason != null
@@ -439,6 +440,14 @@ internal fun DialogOptionRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (subtitle != null && !unavailable) {
+            Text(
+                text = subtitle,
+                modifier = Modifier.fillMaxWidth(),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (unavailable) {
             Text(
                 text = SettingAvailability.DISABLED_PREFIX + ". " + unavailableReason,

@@ -300,18 +300,6 @@ class AppRepository(
         prefs.edit().putBoolean(PREF_ADD_NEW_APPS, on).apply()
     }
 
-    /**
-     * "Require screen lock for hidden apps": off by default. When on, opening the hidden-apps list
-     * and turning this setting off need the device's screen lock (see [HiddenAppsLock]).
-     */
-    private val _hiddenAppsLock = MutableStateFlow(prefs.getBoolean(PREF_HIDDEN_APPS_LOCK, false))
-    val hiddenAppsLock: StateFlow<Boolean> = _hiddenAppsLock.asStateFlow()
-
-    fun setHiddenAppsLock(on: Boolean) {
-        _hiddenAppsLock.value = on
-        prefs.edit().putBoolean(PREF_HIDDEN_APPS_LOCK, on).apply()
-    }
-
     private val _newInstalls = MutableSharedFlow<List<AppEntry>>(extraBufferCapacity = 16)
 
     /** Batches of newly installed launchable apps, oldest first, found when the app list reloads. */
@@ -725,7 +713,6 @@ class AppRepository(
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"
         const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
-        const val PREF_HIDDEN_APPS_LOCK = "hidden_apps_lock"
         const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
 
         /** Extra reloads after an install, in case the new app is listed a little late. */

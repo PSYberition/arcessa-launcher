@@ -41,6 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
+import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.HiddenLockMode
+import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
@@ -360,10 +365,13 @@ fun HiddenAppsScreen(
     iconEpoch: Int,
     iconLarge: Boolean,
     searchBarHeight: Dp,
+    lock: HiddenLockActions,
     onBack: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
+    // The lock picker and what it leads to. The page is already unlocked while it is open.
+    var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -382,6 +390,37 @@ fun HiddenAppsScreen(
 
     val actions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
+
+    when (lockDialog) {
+        HiddenLockDialog.Picker -> LockPickerDialog(
+            current = lock.mode,
+            deviceSecure = lock.deviceSecure,
+            onDismiss = { lockDialog = null },
+            onPick = { target ->
+                val plan = HiddenAppsLock.plan(lock.mode, target, lock.deviceSecure)
+                lockDialog = null
+                val apply = {
+                    when {
+                        plan.askNewPin -> lockDialog = HiddenLockDialog.NewPin
+                        target == HiddenLockMode.Device -> lock.setDevice()
+                        else -> lock.setNone()
+                    }
+                }
+                when (plan.step) {
+                    LockStep.NoChange -> Unit
+                    LockStep.SetUpDeviceLock -> lock.setUpDeviceLock()
+                    LockStep.Apply -> apply()
+                    LockStep.VerifyThenApply -> lock.verifyCurrent("Confirm it's you to change the lock") { ok -> if (ok) apply() }
+                }
+            },
+        )
+        HiddenLockDialog.NewPin -> NewPinDialog(
+            changing = lock.mode == HiddenLockMode.Pin,
+            onSave = lock.setPin,
+            onDismiss = { lockDialog = null },
+        )
+        null -> Unit
+    }
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
@@ -410,6 +449,16 @@ fun HiddenAppsScreen(
                 singleColumn = singleColumn,
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
+            )
+            // The lock: a round button in the top corner on the side away from the thumb.
+            RoundIconButton(
+                iconRes = if (lock.mode == HiddenLockMode.None) R.drawable.ic_lock_open else R.drawable.ic_lock,
+                description = "Hidden apps lock",
+                onClick = { lockDialog = HiddenLockDialog.Picker },
+                modifier = Modifier
+                    .align(if (LocalHandedness.current == Handedness.Left) Alignment.TopStart else Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(12.dp),
             )
             if (items.isEmpty()) {
                 Text(
@@ -449,10 +498,12 @@ private fun rememberResultActions(
                 when (item) {
                     is AppItem -> vm.launch(item.app)
                     is ShortcutItem -> vm.launchShortcut(item.shortcut)
+                    is DeviceSettingItem -> vm.launchDeviceSetting(item.setting)
                     is ContactItem -> currentSetOverlay(Overlay.Card(item.contact.key))
                 }
             },
-            onLongClick = { currentSetOverlay(Overlay.Menu(it, source)) },
+            // A settings page has no menu: it can't be favorited, linked or put in history.
+            onLongClick = { if (it !is DeviceSettingItem) currentSetOverlay(Overlay.Menu(it, source)) },
         )
     }
 }
@@ -467,3 +518,6 @@ private fun rememberStableHeight(current: Dp, vararg configKeys: Any): Dp {
     if (current.value > best[0]) best[0] = current.value
     return best[0].dp
 }
+
+/** The dialogs the hidden-apps page can show for its lock. */
+private enum class HiddenLockDialog { Picker, NewPin }
