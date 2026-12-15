@@ -53,8 +53,8 @@ object HiddenAppsLock {
 
     /** Shown next to the Custom PIN option: what happens when the PIN is forgotten. */
     const val FORGOT_PIN_NOTE =
-        "If you forget the PIN, your device lock can open the list. Without a device lock, the only way " +
-            "out is Factory reset, which also clears the hidden list."
+        "If you forget the PIN, your device lock can open the list. Without a device lock, clear Arcessa's " +
+            "storage in Android Settings > Apps > Arcessa > Storage, which also clears the hidden list."
 
     /** Settings > Hidden apps lock key used before 1.4.0 (a plain on/off for the device lock). */
     const val LEGACY_PREF_DEVICE_LOCK = "hidden_apps_lock"
@@ -94,6 +94,26 @@ object HiddenAppsLock {
             else -> LockPlan(LockStep.VerifyThenApply, askNewPin)
         }
     }
+
+    /**
+     * Settings > Factory reset: with a hidden-apps lock set (Device or Custom PIN) the reset has to pass
+     * that lock first, so it can't be used to get rid of the lock and the hidden list. With None it stays
+     * as it was.
+     */
+    fun factoryResetNeedsLock(mode: HiddenLockMode, deviceSecure: Boolean, pinSet: Boolean): Boolean =
+        lockActive(mode, deviceSecure, pinSet)
+
+    /**
+     * The line in the reset confirm dialog for the one case with no in-app way back: a Custom PIN is set
+     * and the phone has no screen lock to fall back on (so a forgotten PIN can only end in a reset, which
+     * now asks for that PIN).
+     */
+    fun factoryResetForgotPinHint(mode: HiddenLockMode, deviceSecure: Boolean, pinSet: Boolean): String? =
+        if (effectiveMode(mode, deviceSecure, pinSet) == HiddenLockMode.Pin && !deviceSecure) FORGOT_PIN_STORAGE_HINT else null
+
+    /** Shown in the reset confirm dialog; see [factoryResetForgotPinHint]. */
+    const val FORGOT_PIN_STORAGE_HINT =
+        "Forgot your PIN? Clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage."
 
     /** Whether the prompt can offer biometrics and the screen lock together (API 30+). */
     fun usesCombinedAuthenticators(sdkInt: Int): Boolean = sdkInt >= COMBINED_AUTHENTICATORS_MIN_SDK

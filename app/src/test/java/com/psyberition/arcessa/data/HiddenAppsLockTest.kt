@@ -125,4 +125,33 @@ class HiddenAppsLockTest {
         val ids = filterSettings(rows(), "portrait").map { it.id }
         assertEquals(listOf(SettingId.ForcePortrait), ids)
     }
+
+    @Test fun factoryResetAsksForTheLockOnlyWhenOneApplies() {
+        // None: unchanged.
+        assertFalse(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.None, deviceSecure = true, pinSet = false))
+        assertFalse(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.None, deviceSecure = false, pinSet = false))
+        // Device lock, and the phone has a screen lock.
+        assertTrue(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Device, deviceSecure = true, pinSet = false))
+        // Device lock chosen, but the phone lost its screen lock: the lock no longer applies.
+        assertFalse(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Device, deviceSecure = false, pinSet = false))
+        // Custom PIN, with or without a screen lock on the phone.
+        assertTrue(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Pin, deviceSecure = true, pinSet = true))
+        assertTrue(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Pin, deviceSecure = false, pinSet = true))
+        // Custom PIN chosen but no PIN saved (restored backup): no lock applies.
+        assertFalse(HiddenAppsLock.factoryResetNeedsLock(HiddenLockMode.Pin, deviceSecure = true, pinSet = false))
+    }
+
+    @Test fun forgotPinHintOnlyForACustomPinWithNoScreenLock() {
+        val hint = "Forgot your PIN? Clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage."
+        assertEquals(hint, HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.Pin, deviceSecure = false, pinSet = true))
+        assertNull(HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.Pin, deviceSecure = true, pinSet = true))
+        assertNull(HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.Device, deviceSecure = true, pinSet = false))
+        assertNull(HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.None, deviceSecure = false, pinSet = false))
+        assertNull(HiddenAppsLock.factoryResetForgotPinHint(HiddenLockMode.Pin, deviceSecure = false, pinSet = false))
+    }
+
+    @Test fun forgotPinNoteNoLongerPointsAtFactoryReset() {
+        assertFalse(HiddenAppsLock.FORGOT_PIN_NOTE.contains("Factory reset"))
+        assertTrue(HiddenAppsLock.FORGOT_PIN_NOTE.contains("Storage"))
+    }
 }

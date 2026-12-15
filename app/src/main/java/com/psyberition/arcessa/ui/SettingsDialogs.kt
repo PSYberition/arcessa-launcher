@@ -521,7 +521,7 @@ fun ResetHistoryDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 /** Asks before a factory reset, which erases everything the app has stored. */
 @Composable
-fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, forgotPinHint: String? = null) {
     LauncherDialog(onDismiss) {
         DialogTitle("Factory reset?")
         Text(
@@ -532,6 +532,14 @@ fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             color = LocalSurface.current.contentMuted,
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (forgotPinHint != null) {
+            Text(
+                text = forgotPinHint,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                color = LocalSurface.current.contentMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),

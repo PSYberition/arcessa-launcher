@@ -252,6 +252,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      */
     var hiddenAppsUnlocked: Boolean = false
 
+    /** Whether the hidden-apps lock was passed for the Factory reset dialog in this visit. Never saved. */
+    var factoryResetAuthorized: Boolean = false
+
     fun setHiddenLockNone() = hiddenLock.setNone()
     fun setHiddenLockDevice() = hiddenLock.setDevice()
     suspend fun setHiddenLockPin(pin: String) = hiddenLock.setPin(pin)

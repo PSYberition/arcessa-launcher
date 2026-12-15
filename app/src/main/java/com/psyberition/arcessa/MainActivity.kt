@@ -166,6 +166,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) viewModel.factoryResetAuthorized = false
         // A rotation or other configuration change is not leaving the app.
         if (!isChangingConfigurations) {
             // Locked right here, not only from the composition: nothing may show the list for a frame on return.
@@ -594,6 +595,13 @@ class MainActivity : FragmentActivity() {
                                     unhide()
                                 }
                             },
+                            // A hidden-apps lock (Device or Custom PIN) has to be passed first, also when the
+                            // row was reached through Settings search. With None, nothing changes.
+                            verifyHiddenLock = ::verifyHiddenLock,
+                            hiddenLockMode = hiddenLockMode,
+                            hiddenPinSet = hiddenPinSet,
+                            deviceSecureForReset = deviceSecure,
+                            backgroundCount = backgroundCount.intValue,
                             compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
                             surfaceStyle = surfaceStyle,
@@ -696,6 +704,12 @@ private fun SettingsScreen(
     onOpenHidden: () -> Unit,
     lockSet: Boolean,
     onUnhideAll: () -> Unit,
+    /** Asks for the hidden-apps lock that applies now; the result is true when it was passed (or none applies). */
+    verifyHiddenLock: (subtitle: String, onResult: (Boolean) -> Unit) -> Unit,
+    hiddenLockMode: HiddenLockMode,
+    hiddenPinSet: Boolean,
+    deviceSecureForReset: Boolean,
+    backgroundCount: Int,
     compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
@@ -719,6 +733,26 @@ private fun SettingsScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
+    // The Factory reset dialog needs the hidden-apps lock first. It is saved with the dialog, so a restored
+    // activity (process death) opens it again only if the lock was passed in this visit; otherwise it closes.
+    // In the ViewModel, so a rotation keeps it but a recreated process does not.
+    val factoryResetPassed = viewModel.factoryResetAuthorized
+    LaunchedEffect(Unit) {
+        if (dialog == SettingsDialog.FactoryReset && !factoryResetPassed &&
+            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
+        ) {
+            dialog = null
+        }
+    }
+    // Leaving the app closes the Factory reset dialog when a hidden-apps lock applies, so coming back
+    // can't confirm it without passing the lock again.
+    LaunchedEffect(backgroundCount) {
+        if (backgroundCount > 0 && dialog == SettingsDialog.FactoryReset &&
+            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
+        ) {
+            dialog = null
+        }
+    }
     val gridState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The photo picked for the wallpaper, waiting for the Home / Lock / Both choice.
@@ -836,6 +870,7 @@ private fun SettingsScreen(
             onDismiss = { dialog = null },
         )
         SettingsDialog.FactoryReset -> FactoryResetDialog(
+            forgotPinHint = HiddenAppsLock.factoryResetForgotPinHint(hiddenLockMode, deviceSecureForReset, hiddenPinSet),
             onConfirm = {
                 dialog = null
                 FactoryReset.wipeAll(context)
@@ -913,7 +948,18 @@ private fun SettingsScreen(
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
-                SettingId.FactoryReset -> dialog = SettingsDialog.FactoryReset
+                SettingId.FactoryReset ->
+                    if (HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)) {
+                        verifyHiddenLock("Confirm it's you to factory reset Arcessa") { ok ->
+                            if (ok) {
+                                viewModel.factoryResetAuthorized = true
+                                dialog = SettingsDialog.FactoryReset
+                            }
+                        }
+                    } else {
+                        viewModel.factoryResetAuthorized = true
+                        dialog = SettingsDialog.FactoryReset
+                    }
                 SettingId.ReplayTutorial -> {
                     viewModel.replayBasicsTutorial()
                     onBack()
