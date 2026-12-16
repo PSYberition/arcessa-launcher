@@ -269,7 +269,7 @@ fun buildSettingEntries(
     SettingEntry(
         SettingId.HomeMode, "Home mode", SettingKind.Choice,
         subtitle = homeModeLabel,
-        description = "What sits above the search bar while you aren't typing. Off shows your history. Free arrange is a home page you set up yourself: search for something, then press, hold and drag it up there",
+        description = "What sits above the search bar while you aren't typing. History shows your recent apps, contacts and shortcuts. Grid is a home page you set up yourself: search for something, then press, hold and drag it up there. Minimal shows just your dock and the search bar",
         keywords = "home screen page mode free arrange arrangement layout grid icons drag place pin desktop classic history",
         iconRes = R.drawable.ic_home,
     ),

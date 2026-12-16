@@ -104,4 +104,11 @@ class SettingsLayoutTest {
         assertTrue(filterSettings(all, "tutorial").any { it.id == SettingId.ReplayTutorial })
         assertTrue(all.filter { it.id in listOf(SettingId.Reload, SettingId.FactoryReset) }.all { it.description != null && it.kind == SettingKind.Action })
     }
+
+    @Test fun homeModeHelpNamesMinimalHistoryAndGrid() {
+        val help = entries().first { it.id == SettingId.HomeMode }.description.orEmpty()
+        for (label in listOf("Minimal", "History", "Grid")) assertTrue(label, help.contains(label))
+        assertFalse(help.contains("Free arrange"))
+        assertFalse(help.contains("Off "))
+    }
 }
