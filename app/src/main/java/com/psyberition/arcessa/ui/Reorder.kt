@@ -157,6 +157,15 @@ class ReorderState<K : Any> internal constructor(
         this.outside = outside
     }
 
+    /** A free-placement drag of [key] held over slot [target], so a unit test can drive [drop]. */
+    internal fun liftFreeForTest(key: K, target: Int?) {
+        original = shownKeys
+        order = original
+        lifted = key
+        outside = false
+        targetSlot = target
+    }
+
     // Where the slots are, read live from their layout coordinates and measured from the container's
     // top-left corner (the same space as the container's pointer positions), so a moving screen or an
     // animating ancestor never leaves stale numbers behind. Slots are numbered in drawing order.
@@ -723,5 +732,10 @@ private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed 
                 }
             }
         }
-        .offset { if (ready) target?.let { animated.value - it } ?: IntOffset.Zero else IntOffset.Zero }
+        .offset {
+            // A snapping slot (lifted, or just dropped) is drawn where it is laid out now. Reading the snap
+            // here, at draw time, means the frame that first lays it out in its new slot never draws the
+            // stale [animated] position, which the coroutine below only catches up with afterwards.
+            Reorder.placementShift(snap(), ready, animated.value, target)
+        }
 }
