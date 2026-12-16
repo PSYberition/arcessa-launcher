@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +71,7 @@ import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
 import com.psyberition.arcessa.data.searchButtonTap
+import com.psyberition.arcessa.data.searchAppQuery
 
 /**
  * The launcher's main screen: recent launches (apps, contacts, shortcuts), most recent at the
@@ -314,8 +316,10 @@ fun HistoryScreen(
     dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
+    // #114: read the query as it is when the app is picked, not as a lambda captured it earlier.
+    val liveQuery = rememberUpdatedState(query)
     fun runInSearchApp(app: SearchApp) {
-        viewModel.runAppSearch(app, query)
+        viewModel.runAppSearch(app, searchAppQuery(liveQuery.value))
         onQueryChange("")
     }
 
@@ -405,7 +409,7 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                     onSearch = {
                         when (searchButtonTap(query, hasTopResult = items.isNotEmpty(), searchAppWhenEmpty = hasDefaultSearchApp)) {
                             SearchButtonTap.OpenTopResult -> items.firstOrNull()?.let(actions.onClick)
-                            SearchButtonTap.DefaultSearchApp -> runDefaultSearch(query) { onQueryChange("") }
+                            SearchButtonTap.DefaultSearchApp -> runDefaultSearch(searchAppQuery(liveQuery.value)) { onQueryChange("") }
                             SearchButtonTap.Nothing -> Unit
                         }
                     },
@@ -623,6 +627,8 @@ fun AppDrawerScreen(
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
+    // #114: the query as it is when a search app is picked or the search button is tapped.
+    val liveDrawerQuery = rememberUpdatedState(query)
     // The search apps bar, in the same spot above the pill as History's dock.
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
@@ -646,7 +652,7 @@ fun AppDrawerScreen(
                     actions = actions,
                     iconEpoch = iconEpoch,
                     onPick = { app ->
-                        viewModel.runAppSearch(app, query)
+                        viewModel.runAppSearch(app, searchAppQuery(liveDrawerQuery.value))
                         query = ""
                     },
                     onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
@@ -667,7 +673,7 @@ fun AppDrawerScreen(
                     if (editing) return@BottomBar
                     when (searchButtonTap(query, hasTopResult = items.isNotEmpty(), searchAppWhenEmpty = hasDefaultSearchApp)) {
                         SearchButtonTap.OpenTopResult -> items.firstOrNull()?.let(actions.onClick)
-                        SearchButtonTap.DefaultSearchApp -> runDefaultSearch(query) { query = "" }
+                        SearchButtonTap.DefaultSearchApp -> runDefaultSearch(searchAppQuery(liveDrawerQuery.value)) { query = "" }
                         SearchButtonTap.Nothing -> Unit
                     }
                 },
