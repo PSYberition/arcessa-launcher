@@ -884,6 +884,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val surfaceStyle: StateFlow<SurfaceStyle> = repository.surfaceStyle
     fun setSurfaceStyle(style: SurfaceStyle) = repository.setSurfaceStyle(style)
 
+    val surfaceBorder: StateFlow<Boolean> = repository.surfaceBorder
+    fun setSurfaceBorder(on: Boolean) = repository.setSurfaceBorder(on)
+
     val defaultSearch: StateFlow<String?> = repository.defaultSearch
     fun setDefaultSearch(key: String) = repository.setDefaultSearch(key)
 

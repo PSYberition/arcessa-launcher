@@ -450,10 +450,13 @@ fun FreeArrangeHome(
         // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
         val tileInset = HomeTileSidePadding + CardSpacing / 2
         val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
-        val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
-        val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
+        // The natural row height decides how many rows fit; the rows drawn then share the whole grid
+        // height, so the grid always fills its area and no space is left below (or above) it.
+        val naturalCellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
+        val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
         // A chosen number of rows never takes more than fits; Auto is what fits.
         val rows = fixedRows?.coerceIn(1, fitRows.coerceAtLeast(1)) ?: fitRows
+        val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
         val capacity = rows * columns
         LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
         // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
@@ -670,7 +673,7 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
             .fillMaxSize()
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top,
+        verticalArrangement = Arrangement.Center,
     ) {
         ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
         // Without name tags the slot still gives the screen reader the name.

@@ -635,8 +635,12 @@ fun HiddenAppsScreen(
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    val drawerSpec = grid[GridSurface.HiddenApps]
-    val drawerColumns = ScreenSpecs.listColumns(GridSurface.HiddenApps, drawerSpec, autoSingleColumn, smallestWidth)
+    // Hidden apps has no grid size of its own: it draws with the app drawer's, and while searching
+    // within it, with the search results'. Its name tags stay its own.
+    val hiddenSurface = ScreenSpecs.hiddenAppsGridSurface(searching = query.isNotBlank())
+    val drawerSpec = grid[hiddenSurface]
+    val drawerColumns = ScreenSpecs.listColumns(hiddenSurface, drawerSpec, autoSingleColumn, smallestWidth)
+    val hiddenLabels = grid[GridSurface.HiddenApps].labels
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
 
     val back = {
@@ -722,7 +726,7 @@ fun HiddenAppsScreen(
                 modifier = frost,
                 contentPadding = padding,
                 columns = drawerColumns,
-            labels = drawerSpec.labels,
+            labels = hiddenLabels,
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
             )

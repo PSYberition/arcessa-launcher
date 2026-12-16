@@ -53,8 +53,8 @@ private val PreviewHeight = 168.dp
  * A surface's grid size card in Settings: a small phone mockup showing the grid at the scale it has on
  * this screen, a horizontal wheel for the columns and, where rows can be chosen, a vertical wheel for
  * the rows. Each wheel's first stop is Auto, which replaces the old Auto switches; leaving Auto lands on
- * the size shown on screen (see [GridWheels.settle]). The default stop is ringed and the selection sits
- * in the centre band. The rows wheel sits on the thumb side. Changes apply at once, and every part has a
+ * the numbers 1 up to the screen's maximum, with no separate Auto stop: the ringed default stop reads
+ * "Auto", and picking it picks Auto (see [GridWheels]). The selection sits in the centre band. The rows wheel sits on the thumb side. Changes apply at once, and every part has a
  * fixed size, so the card never changes size when the values do.
  */
 @Composable
@@ -156,28 +156,29 @@ private fun AxisCaption(text: String) {
     )
 }
 
-/** The wheel for one axis of [state], wired to [GridWheels]. */
+/** The wheel for one axis of [state], wired to [GridWheels]. The default stop reads "Auto": picking it picks Auto. */
 @Composable
 private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, onChange: (GridSpec) -> Unit) {
     val stops = GridWheels.stops(state, axis)
     if (stops.isEmpty()) return
     val max = GridWheels.max(state, axis)
     val value = GridWheels.value(state, axis)
-    val shown = GridWheels.leaveAuto(state, axis)
+    val autoNumber = GridWheels.autoNumber(state, axis)
     val default = GridWheels.defaultStop(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {
-        val v = GridWheels.valueAt(index, max)
-        if (v != value || (index == 0) != (value == null)) onChange(GridWheels.spec(state, axis, v))
+        val v = GridWheels.valueAt(index, autoNumber, max)
+        // Only a change is saved; resting on the stop of a saved number equal to the default keeps that number.
+        if (v != value) onChange(GridWheels.spec(state, axis, v))
     }
     WheelPicker(
         stops = stops,
-        selected = GridWheels.indexOf(value, max),
+        selected = GridWheels.indexOf(value, autoNumber, max),
         vertical = vertical,
         label = name + ", " + state.surface.label,
-        onSettle = { from, landed -> pick(GridWheels.settle(from, landed, shown, max)) },
+        onSettle = { _, landed -> pick(landed) },
         onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
-        stepFrom = { from, up -> GridWheels.step(from, up, shown, max) },
+        stepFrom = { from, up -> GridWheels.step(from, up, max) },
         isDefault = { it == default },
     )
 }

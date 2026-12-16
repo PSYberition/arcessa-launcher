@@ -1,5 +1,7 @@
 package com.psyberition.arcessa.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 
 import androidx.compose.foundation.Canvas
@@ -41,7 +43,10 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +66,7 @@ import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.AppEntry
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.IconPackInfo
+import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.IconShape
 import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
@@ -68,7 +74,6 @@ import com.psyberition.arcessa.data.WallpaperTarget
 import com.psyberition.arcessa.data.filterByLabel
 import com.psyberition.arcessa.data.iconShapePath
 import com.psyberition.arcessa.data.SettingAvailability
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
@@ -100,8 +105,27 @@ fun IconPackDialog(
                 }
             }
         }
-        DialogNote("Try Pix Material Expressive")
+        DialogLinkNote("Try Pix Material Expressive", IconPacks.PIX_MATERIAL_EXPRESSIVE_URL)
     }
+}
+
+/** A [DialogNote] that is a link: tapping it opens [url]. */
+@Composable
+private fun DialogLinkNote(text: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        text = text,
+        modifier = Modifier
+            .clickable(role = Role.Button) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics { contentDescription = "$text, opens the Play Store" },
+        color = LocalSurface.current.content,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+    )
 }
 
 /**
@@ -433,7 +457,8 @@ fun HomeModeDialog(
 /** Small swatch of a surface style. */
 @Composable
 private fun SurfacePreview(style: SurfaceStyle) {
-    val palette = rememberSurfacePalette(style)
+    // Previews follow the Border toggle, which is on exactly when the current surface has an outline.
+    val palette = rememberSurfacePalette(style).withBorder(LocalSurface.current.border != null)
     val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier

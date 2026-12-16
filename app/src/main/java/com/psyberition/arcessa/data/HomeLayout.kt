@@ -105,6 +105,13 @@ object HomeGrid {
     fun rows(heightDp: Float, cellDp: Float): Int =
         if (cellDp <= 0f || heightDp <= 0f) 0 else (heightDp / cellDp).toInt()
 
+    /**
+     * The height of each of [rows] rows that together fill [heightDp] exactly, so the grid always fills its
+     * whole area. With no rows (or no height) it is 0.
+     */
+    fun stretchedCellHeight(heightDp: Float, rows: Int): Float =
+        if (rows < 1 || heightDp <= 0f) 0f else heightDp / rows
+
     /** A cell: [row] 0 is the bottom row; [column] 0 is the leftmost column. */
     data class Cell(val row: Int, val column: Int)
 

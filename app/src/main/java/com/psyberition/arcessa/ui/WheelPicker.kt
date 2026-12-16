@@ -142,8 +142,7 @@ internal fun WheelPicker(
                 userScroll = false
                 val landed = centre()
                 settle(from, landed)
-                // The settled value may map elsewhere (leaving Auto lands on the shown size); the wheel then
-                // follows [selected].
+                // The settled value may map elsewhere; the wheel then follows [selected].
                 settleTick++
             }
         }
@@ -258,14 +257,14 @@ private fun WheelItem(stop: WheelStop, default: Boolean, distance: Int, vertical
     ) {
         Box(
             Modifier
-                .size(if (stop.isAuto) 40.dp else 34.dp)
+                .size(if (stop.readsAuto) 40.dp else 34.dp)
                 .then(if (default) Modifier.border(2.dp, surface.content.copy(alpha = 0.9f), CircleShape) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 GridWheels.label(stop),
                 color = surface.content,
-                fontSize = if (stop.isAuto) 13.sp else 18.sp,
+                fontSize = if (stop.readsAuto) 13.sp else 18.sp,
                 fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.graphicsLayer { alpha = if (distance == 0) 1f else 0.5f },
                 maxLines = 1,
