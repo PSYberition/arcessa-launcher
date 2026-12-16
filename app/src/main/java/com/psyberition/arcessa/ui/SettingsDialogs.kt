@@ -605,8 +605,11 @@ fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, forgotPinHi
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
         ) {
-            PillButton("Cancel", onDismiss)
-            PillButton("Reset", onConfirm, destructive = true)
+            // Cancel nearest the thumb, the destructive Reset away from it, by the shared HandOrder rule (#124).
+            val leftHanded = LocalHandedness.current == Handedness.Left
+            val cancel: @Composable () -> Unit = { PillButton("Cancel", onDismiss) }
+            val reset: @Composable () -> Unit = { PillButton("Reset", onConfirm, destructive = true) }
+            HandOrder.arrange(listOf(cancel, reset), leftHanded).forEach { it() }
         }
     }
 }
