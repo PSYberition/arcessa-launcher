@@ -11,7 +11,6 @@ enum class ItemMenuAction {
     AddToFavorites,
     RemoveFromHistory,
     AppInfo,
-    Rename,
     EditTags,
     Link,
     Unlink,
@@ -80,10 +79,8 @@ object ItemMenu {
         if (f.homeActions && !f.onHome) out += ItemMenuAction.AddToHome
         if (f.isApp) out += ItemMenuAction.AppInfo
         if (f.canFavorite && !f.isFavorite) out += ItemMenuAction.AddToFavorites
-        if (f.isApp) {
-            out += ItemMenuAction.Rename
-            out += ItemMenuAction.EditTags
-        }
+        // No Rename: the menu's title is tapped to rename the item instead (#65).
+        if (f.isApp) out += ItemMenuAction.EditTags
         if (f.isContact || f.isShortcut) out += ItemMenuAction.Link
         if ((f.isContact || f.isShortcut) && f.linked) out += ItemMenuAction.Unlink
         if (f.isContact) out += ItemMenuAction.OpenInContacts

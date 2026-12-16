@@ -922,7 +922,7 @@ private fun SettingsScreen(
     val dockShown = viewModel.dockShownSize
     val dockShownColumns = dockShown?.first
     val dockShownRows = dockShown?.second
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -936,7 +936,6 @@ private fun SettingsScreen(
             dockShownColumns = dockShownColumns,
             dockShownRows = dockShownRows,
             largeIcons = style.large,
-            coloredCards = style.coloredCards,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()

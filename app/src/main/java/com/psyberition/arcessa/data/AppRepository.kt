@@ -64,6 +64,9 @@ class AppRepository(
         PrefsTagStorage(appContext.getSharedPreferences("arcessa_tag_names", Context.MODE_PRIVATE)),
     )
 
+    /** Every custom name, by [AppEntry.key] for apps and by link key for contacts, shortcuts and custom links (#65). */
+    val customNamesFlow: StateFlow<Map<String, String>> = customNames.asStateFlow()
+
     /** The apps with custom names and tags applied, sorted by the name shown. */
     val apps: StateFlow<List<AppEntry>> = combine(rawApps, customNames, tags.book) { raw, names, book ->
         raw.withCustomizations(names, book.byApp)
@@ -302,8 +305,17 @@ class AppRepository(
         prefs.edit().putString(PREF_SURFACE_STYLE, style.name).apply()
     }
 
-    /** "Border": an outline on surfaces and cards, independent of the surface style. Off by default. */
-    private val _surfaceBorder = MutableStateFlow(prefs.getBoolean(SurfaceStyle.PREF_BORDER, false))
+    /**
+     * "Border": an outline on surfaces and cards, independent of the surface style. Off by default. The first
+     * load writes the result of the one-time migration (see [SurfaceStyle.migrateBorder]), so it never runs again.
+     */
+    private fun loadSurfaceBorder(): Boolean {
+        val saved = if (prefs.contains(SurfaceStyle.PREF_BORDER)) prefs.getBoolean(SurfaceStyle.PREF_BORDER, false) else null
+        val border = SurfaceStyle.migrateBorder(saved, prefs.getString(PREF_SURFACE_STYLE, null))
+        if (saved == null) prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, border).apply()
+        return border
+    }
+    private val _surfaceBorder = MutableStateFlow(loadSurfaceBorder())
     val surfaceBorder: StateFlow<Boolean> = _surfaceBorder.asStateFlow()
 
     fun setSurfaceBorder(on: Boolean) {
@@ -673,6 +685,16 @@ class AppRepository(
         val name = cleanAppName(typed, entry.originalLabel)
         namePrefs.edit().apply { if (name == null) remove(entry.key) else putString(entry.key, name) }.apply()
         customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(entry.key) else it[entry.key] = name }
+    }
+
+    /**
+     * Gives the contact, shortcut or custom link [key] the custom name [typed], or goes back to its
+     * default name [original] if that is blank or unchanged. Same store as app names.
+     */
+    fun setItemName(key: String, typed: String, original: String) {
+        val name = cleanAppName(typed, original)
+        namePrefs.edit().apply { if (name == null) remove(key) else putString(key, name) }.apply()
+        customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(key) else it[key] = name }
     }
 
     /** Returns the app icon (shaped per the icon style), loading it off the main thread and caching it. */
