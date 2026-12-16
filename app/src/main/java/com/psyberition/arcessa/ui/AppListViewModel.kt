@@ -1269,15 +1269,17 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun contactDetails(contact: ContactEntry): ContactDetails = search.contactDetails(contact)
 
-    suspend fun contactBigAvatar(contact: ContactEntry) = search.contactBigAvatar(contact)
+    suspend fun contactBigAvatar(contact: ContactEntry) =
+        repository.shapeContactPicture(contact.key, search.contactBigAvatar(contact))
 
     /** The photo the user picked per contact (see [PhotoPicks]). */
     val photoPicks: StateFlow<PhotoPicks> = search.photoPicks
 
     suspend fun contactPhotoOptions(contact: ContactEntry) = search.contactPhotoOptions(contact)
-    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int) = search.contactDefaultAvatar(contact, sizePx)
+    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int) =
+        repository.shapeContactPicture(contact.key, search.contactDefaultAvatar(contact, sizePx))
     suspend fun contactSourceAvatar(contact: ContactEntry, source: PhotoSource, sizePx: Int) =
-        search.contactSourceAvatar(contact, source, sizePx)
+        repository.shapeContactPicture(contact.key, search.contactSourceAvatar(contact, source, sizePx))
 
     /** Applies a choice from the picture dialog and reloads the contact's picture everywhere it shows. */
     fun choosePicture(contact: ContactEntry, choice: PictureChoice) {
