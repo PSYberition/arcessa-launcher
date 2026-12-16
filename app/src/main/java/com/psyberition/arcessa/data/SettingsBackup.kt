@@ -45,7 +45,7 @@ object SettingsBackup {
         fun keys(kind: Kind, vararg names: String) = names.forEach { put(it, kind) }
         keys(
             Kind.B,
-            "compact_search_bar", "force_portrait", "single_column", "left_handed", "dock_rows_auto",
+            "force_portrait", "single_column", "left_handed", "dock_rows_auto",
             "exclude_favorites", "show_favorites_in_history", SurfaceStyle.PREF_BORDER, "drawer_exclude_favorites",
             "add_new_apps_to_history", "icon_large", "icon_force", "colored_cards", "search_contacts",
             "search_shortcuts", "search_device_settings", "favorites_logical_order", "favorites_slots_migrated",
