@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.withFrameNanos
 import com.psyberition.arcessa.data.Reorder
 import com.psyberition.arcessa.data.SlotRect
 import kotlinx.coroutines.CoroutineScope
@@ -140,6 +141,21 @@ class ReorderState<K : Any> internal constructor(
     private var settleKey by mutableStateOf<K?>(null)
     private var settleOffset by mutableStateOf(Offset.Zero)
     private var settleJob: Job? = null
+    // The slot the user just put down inside the list: it takes its new place at once (see [Reorder.snapsIntoPlace]).
+    private var droppedKey by mutableStateOf<K?>(null)
+    private var droppedJob: Job? = null
+    /** What the last [drop] decided (see [Reorder.release]); for tests of the release path. */
+    internal var lastRelease: Reorder.Release? = null
+        private set
+    internal val settlingKeyForTest: K? get() = settleKey
+
+    /** Picks [key] up without a layout, so a unit test can drive [drop]. */
+    internal fun liftForTest(key: K, outside: Boolean) {
+        original = shownKeys
+        order = original
+        lifted = key
+        this.outside = outside
+    }
 
     // Where the slots are, read live from their layout coordinates and measured from the container's
     // top-left corner (the same space as the container's pointer positions), so a moving screen or an
@@ -197,6 +213,7 @@ class ReorderState<K : Any> internal constructor(
         if (!reorderable || lifted != null) return false
         settleJob?.cancel()
         settleKey = null
+        droppedKey = null
         external = true
         original = shownKeys
         lifted = key
@@ -252,6 +269,7 @@ class ReorderState<K : Any> internal constructor(
         if (external) return null
         settleJob?.cancel()
         settleKey = null
+        droppedKey = null
         lifted = null
         order = null
         outside = false
@@ -323,6 +341,7 @@ class ReorderState<K : Any> internal constructor(
         val rect = slotRect(index) ?: return
         settleJob?.cancel()
         settleKey = null
+        droppedKey = null
         original = shownKeys
         order = original
         lifted = key
@@ -421,7 +440,10 @@ class ReorderState<K : Any> internal constructor(
         external = false
         externalWindowPoint = null
         val dropOutside = onDropOutside
-        if (!wasExternal && !cancel && outside && dropOutside != null) {
+        // Decided before anything below resets [outside] (issue #47 review).
+        val release = Reorder.release(cancel, outside, wasExternal, dropOutside != null)
+        lastRelease = release
+        if (release == Reorder.Release.REMOVE && dropOutside != null) {
             // Let go outside a list that removes on drop: the slot leaves at once.
             lifted = null
             order = null
@@ -448,8 +470,32 @@ class ReorderState<K : Any> internal constructor(
         order = null
         outside = false
         if (final != original) commit(final) else pending = null
-        if (index >= 0) settle(key, residual)
+        if (index >= 0) {
+            if (release == Reorder.Release.SETTLE_BACK) {
+                settle(key, residual)
+            } else {
+                // Put down by the user: no settle from the finger, and no ease from its old slot.
+                settleJob?.cancel()
+                settleKey = null
+                markDropped(key)
+            }
+        }
     }
+
+    /** Remembers [key] as just dropped until the layout that puts it in its slot has been placed. */
+    private fun markDropped(key: K) {
+        droppedJob?.cancel()
+        droppedKey = key
+        droppedJob = scope.launch {
+            // Frame callbacks run before a frame's composition, so three of them leave at least one full
+            // frame in which the new order is recomposed and placed, however the drop fell within a frame.
+            repeat(3) { withFrameNanos { } }
+            droppedKey = null
+        }
+    }
+
+    /** True when [key] takes its place without easing: it is lifted, or the user just dropped it. */
+    internal fun snapsIntoPlace(key: K): Boolean = Reorder.snapsIntoPlace(key, lifted, droppedKey)
 
     /** The list as it was without [key]: a packed list closes the gap, a free grid leaves the slot empty. */
     private fun without(key: K): List<K> {
@@ -626,7 +672,7 @@ fun <K : Any> ReorderSlot(
         modifier = Modifier
             .zIndex(if (busy) 1f else 0f)
             .onPlaced { coords -> state.reportSlot(index, coords) }
-            .animatePlacement(snap = { state.isLifted(key) })
+            .animatePlacement(snap = { state.snapsIntoPlace(key) })
             .graphicsLayer {
                 val move = state.liftOffset(key, index)
                 translationX = move.x
@@ -654,7 +700,7 @@ fun <K : Any> ReorderSlot(
 
 /**
  * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true
- * (the slot is in the user's hand) follows the layout at once. Must be on a direct child of the container.
+ * (the slot is in the user's hand, or the user just dropped it) follows the layout at once. Must be on a direct child of the container.
  */
 private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed {
     val scope = rememberCoroutineScope()
@@ -667,8 +713,10 @@ private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed 
             if (place != target) {
                 val first = target == null
                 target = place
+                // Read now, when the slot is placed, not later when the coroutine runs.
+                val jump = first || snap()
                 scope.launch {
-                    if (first || snap()) {
+                    if (jump) {
                         animated.snapTo(place)
                         ready = true
                     } else animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1)))
