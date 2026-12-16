@@ -415,12 +415,12 @@ fun ImportExportWindow(
                 HandedButtons(primary = "Continue", onPrimary = { onNoticeContinue(dontShowAgain) }, secondary = "Cancel", onSecondary = onDismiss)
             }
             ImportExportStep.Menu -> {
-                DialogNote("Export saves your settings to a file you choose. Import replaces your current settings with those in a file you choose.")
+                DialogNote("Export saves your settings to a file you choose. Import updates your settings with the ones in the file. Anything not in the file stays as it is.")
                 ActionRow(R.drawable.ic_open_in_new, "Export settings", onClick = onExport)
                 ActionRow(R.drawable.ic_settings, "Import settings", onClick = onImport)
             }
             ImportExportStep.ConfirmImport -> {
-                DialogNote("This replaces your current settings with the ones in the file. Hidden apps and their PIN stay as they are. Arcessa restarts afterwards.")
+                DialogNote("Import updates your settings with the ones in the file. Anything not in the file stays as it is. Hidden apps and their PIN stay as they are. Arcessa restarts afterwards.")
                 HandedButtons(primary = "Import", onPrimary = onConfirmImport, secondary = "Cancel", onSecondary = onDismiss)
             }
         }
