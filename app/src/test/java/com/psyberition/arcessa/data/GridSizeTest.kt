@@ -72,8 +72,8 @@ class GridSizeTest {
         assertEquals(GridSpec(4, false), again[GridSurface.History])
         assertEquals(1, again[GridSurface.Drawer].columns)
         // The first load writes the hidden apps copy and the grid size migration; the second writes nothing.
-        // (plus the one-time name tags migration and the explicit name tags save)
-        assertEquals(5, store.edits)
+        // (plus the one-time name tags migrations, including the beta.6 Off defaults, and the explicit name tags save)
+        assertEquals(6, store.edits)
     }
 
     @Test fun migrationKeepsAValueAlreadyThere() {
@@ -84,11 +84,12 @@ class GridSizeTest {
     }
 
     @Test fun nameTagDefaults() {
-        // 1.6: a fresh install has every screen on Auto, which follows the Cards default (on).
+        // Beta.6 (#94): a fresh install starts with name tags Off on the dock and Grid home, saved as Off.
         val settings = GridSettingsStore(MapStore()).load(null)
-        assertTrue(settings[GridSurface.Home].labels)
-        assertTrue(settings[GridSurface.Dock].labels)
-        assertNull(settings.labelChoice(GridSurface.Dock))
+        assertFalse(settings[GridSurface.Home].labels)
+        assertEquals(false, settings.labelChoice(GridSurface.Home))
+        assertFalse(settings[GridSurface.Dock].labels)
+        assertEquals(false, settings.labelChoice(GridSurface.Dock))
         // An install from before 1.6 keeps its dock without names.
         val existing = GridSettingsStore(MapStore(mutableMapOf(GridSize.PREF_MIGRATED to true))).load(null)
         assertFalse(existing[GridSurface.Dock].labels)
@@ -118,14 +119,54 @@ class GridSizeTest {
         assertFalse(upgraded[GridSurface.Dock].labels)
     }
 
-    @Test fun aFreshInstallKeepsTheDockOnAutoEvenWhenLoadedAgain() {
+    @Test fun aFreshInstallStartsTheDockOffAndKeepsItOffWhenLoadedAgain() {
         val store = MapStore()
         val first = GridSettingsStore(store, existingInstall = false).load(null)
-        assertTrue(first[GridSurface.Dock].labels)
+        assertFalse(first[GridSurface.Dock].labels)
         // The first load wrote its migration flags; a second load must not take those for earlier data.
         val again = GridSettingsStore(store, existingInstall = false).load(null)
-        assertTrue(again[GridSurface.Dock].labels)
+        assertFalse(again[GridSurface.Dock].labels)
+        assertEquals(false, again.labelChoice(GridSurface.Dock))
+    }
+
+    @Test fun beta6TurnsOffUnsetDockAndGridHomeNameTagsButKeepsExplicitChoices() {
+        // An install already on 1.6: the 1.6 migration ran, the dock and Home are on Auto, the drawer was set On.
+        val store = MapStore(mutableMapOf<String, Any>(
+            GridSize.PREF_MIGRATED to true,
+            NameTags.PREF_AUTO_MIGRATED to true,
+            GridSize.labelsKey(GridSurface.Drawer) to true,
+        ))
+        val loaded = GridSettingsStore(store, existingInstall = true).load(null)
+        assertEquals(false, loaded.labelChoice(GridSurface.Dock))
+        assertEquals(false, loaded.labelChoice(GridSurface.Home))
+        assertFalse(loaded[GridSurface.Dock].labels)
+        assertFalse(loaded[GridSurface.Home].labels)
+        assertEquals(true, loaded.labelChoice(GridSurface.Drawer))
+        assertNull(loaded.labelChoice(GridSurface.History))
+        assertTrue(loaded[GridSurface.History].labels)
+
+        // Explicit choices are kept, including an explicit On.
+        val chosen = MapStore(mutableMapOf<String, Any>(
+            NameTags.PREF_AUTO_MIGRATED to true,
+            GridSize.labelsKey(GridSurface.Dock) to true,
+            GridSize.labelsKey(GridSurface.Home) to true,
+        ))
+        val kept = GridSettingsStore(chosen, existingInstall = true).load(null)
+        assertTrue(kept[GridSurface.Dock].labels)
+        assertTrue(kept[GridSurface.Home].labels)
+    }
+
+    @Test fun beta6DefaultRunsOnceSoAutoCanBePickedAfterwards() {
+        val store = MapStore()
+        val grid = GridSettingsStore(store, existingInstall = false)
+        grid.load(null)
+        grid.saveLabels(GridSurface.Dock, null)
+        grid.saveLabels(GridSurface.Home, null)
+        val again = GridSettingsStore(store, existingInstall = false).load(null)
         assertNull(again.labelChoice(GridSurface.Dock))
+        assertNull(again.labelChoice(GridSurface.Home))
+        assertTrue(again[GridSurface.Dock].labels)
+        assertTrue(again[GridSurface.Home].labels)
     }
 
     @Test fun autoIsSavedAsNoValue() {
@@ -205,7 +246,7 @@ class GridSizeTest {
         val store = MapStore()
         val grid = GridSettingsStore(store)
         grid.save(GridSurface.Home, GridSpec(4, true, rows = 5))
-        assertEquals(GridSpec(4, true, 5), grid.load(null)[GridSurface.Home])
+        assertEquals(GridSpec(4, false, 5), grid.load(null)[GridSurface.Home])
         grid.save(GridSurface.Home, GridSpec(4, true, rows = null))
         assertNull(grid.load(null)[GridSurface.Home].rows)
         assertEquals("4 × 5", GridSize.sizeLabel(4, 5))

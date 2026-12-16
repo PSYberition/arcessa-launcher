@@ -206,6 +206,7 @@ class GridSettingsStore(
         val existing = existingInstall == true || store.hasAny()
         migrateHiddenApps()
         migrateNameTags(existing)
+        migrateNameTagOffDefaults()
         if (!store.getBoolean(GridSize.PREF_MIGRATED, false)) {
             val migrated = GridSize.migrate(singleColumnChoice)
             store.edit {
@@ -249,6 +250,16 @@ class GridSettingsStore(
         store.edit {
             for ((surface, on) in writes) putBoolean(GridSize.labelsKey(surface), on)
             putBoolean(NameTags.PREF_AUTO_MIGRATED, true)
+        }
+    }
+
+    /** Beta.6 (#94): the dock and Grid home with no saved Name tags choice get Off saved; runs once. */
+    private fun migrateNameTagOffDefaults() {
+        if (store.getBoolean(NameTags.PREF_OFF_DEFAULTS_MIGRATED, false)) return
+        val writes = NameTags.offDefaults { store.contains(GridSize.labelsKey(it)) }
+        store.edit {
+            for ((surface, on) in writes) putBoolean(GridSize.labelsKey(surface), on)
+            putBoolean(NameTags.PREF_OFF_DEFAULTS_MIGRATED, true)
         }
     }
 

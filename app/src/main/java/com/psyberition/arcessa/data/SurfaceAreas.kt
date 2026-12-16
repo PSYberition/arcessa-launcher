@@ -136,6 +136,17 @@ object NameTags {
     fun effective(choice: Boolean?, cardsDefault: Boolean): Boolean = choice ?: cardsDefault
 
     /**
+     * Beta.6 (#94): the dock and Grid home start with name tags Off. Runs once per install: a screen here
+     * with no saved choice (Auto) gets Off saved as its explicit choice, so it no longer follows Cards.
+     * A screen with a saved On or Off keeps it. Afterwards the user can still pick Auto.
+     */
+    const val PREF_OFF_DEFAULTS_MIGRATED = "name_tags_off_defaults_migrated"
+    val OFF_BY_DEFAULT = listOf(GridSurface.Dock, GridSurface.Home)
+
+    fun offDefaults(saved: (GridSurface) -> Boolean): Map<GridSurface, Boolean> =
+        OFF_BY_DEFAULT.filter { !saved(it) }.associateWith { false }
+
+    /**
      * Before 1.6 a screen with no saved choice used its own default ([GridSurface.labelsByDefault]).
      * For an existing install (one that ran the grid size migration), the screens whose old default
      * differs from Auto's (the dock, which had no names) get that default saved, so nothing changes on
