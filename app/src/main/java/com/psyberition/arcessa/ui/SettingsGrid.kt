@@ -651,12 +651,10 @@ private fun SettingCard(
             .padding(horizontal = CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val text: @Composable (Modifier, TextAlign) -> Unit = { m, align -> SettingText(entry, align, m) }
+        val text: @Composable (Modifier, TextAlign) -> Unit = { m, align -> SettingText(entry, align, m, overline = showCategory) }
         val infoOnLeftSide = infoButtonOnLeft(glyphOnRight)
         val info: @Composable () -> Unit = {
-            if (showCategory && !infoOnLeftSide) CategoryTag(entry.category.label)
             if (entry.description != null || unavailable) InfoButton(entry.title, onInfo)
-            if (showCategory && infoOnLeftSide) CategoryTag(entry.category.label)
         }
         // Opposite the glyph/switch, so mirrored two-column cards mirror their info buttons too.
         val infoOnLeft = infoButtonOnLeft(glyphOnRight)
@@ -731,10 +729,22 @@ private fun SettingInfoDialog(entry: SettingEntry, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifier = Modifier) {
+private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifier = Modifier, overline: Boolean = false) {
     val surface = LocalSurface.current
     val value = entry.subtitle?.takeIf { it.isNotEmpty() }
     Column(modifier) {
+        // #105: a search result names its category in a small overline above the label.
+        if (overline) {
+            Text(
+                text = entry.category.label,
+                modifier = Modifier.fillMaxWidth(),
+                color = surface.contentMuted.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelSmall.copy(shadow = surface.contentShadow),
+                textAlign = align,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = entry.title,
             modifier = Modifier.fillMaxWidth(),
@@ -839,14 +849,3 @@ internal fun switchShape(corners: CardCorners?, outerRight: Boolean, height: Dp)
     }
 }
 
-/** A search result's category: plain, semi-faint text beside the info button. */
-@Composable
-private fun CategoryTag(label: String) {
-    Text(
-        text = label,
-        modifier = Modifier.padding(horizontal = 4.dp),
-        color = LocalSurface.current.contentMuted.copy(alpha = 0.6f),
-        style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-    )
-}
