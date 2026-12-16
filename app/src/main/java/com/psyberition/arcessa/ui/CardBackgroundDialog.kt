@@ -113,7 +113,7 @@ private fun CardBackgroundPreview(mode: CardBackground, customColor: Int) {
     }
     Box(
         Modifier
-            .size(32.dp)
+            .size(DialogOptionIconSize)
             .clip(shape)
             .then(
                 if (mode == CardBackground.Adaptive) {
@@ -151,7 +151,7 @@ private fun CustomColorPicker(color: Int, enabled: Boolean, onColor: (Int) -> Un
                     val isCurrent = (swatch or 0xFF000000.toInt()) == (color or 0xFF000000.toInt())
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .size(DialogOptionIconSize)
                             .clip(CircleShape)
                             .background(Color(swatch).copy(alpha = alpha))
                             .then(if (isCurrent) Modifier.border(3.dp, surface.content, CircleShape) else Modifier)
@@ -167,13 +167,23 @@ private fun CustomColorPicker(color: Int, enabled: Boolean, onColor: (Int) -> Un
             hue = h
             onColor(CardColorMath.fromHsv(h, if (hsv[1] == 0f) 0.7f else hsv[1], if (hsv[2] == 0f) 0.8f else hsv[2]))
         }
-        val toneColors = remember(hue, hsv[1]) {
+        // Tone is two sliders: saturation (grey to full colour) and brightness (black to full).
+        val saturationColors = remember(hue, hsv[2]) {
             listOf(
-                Color(CardColorMath.fromHsv(hue, hsv[1], 0f)),
+                Color(CardColorMath.fromHsv(hue, 0f, if (hsv[2] == 0f) 1f else hsv[2])),
+                Color(CardColorMath.fromHsv(hue, 1f, if (hsv[2] == 0f) 1f else hsv[2])),
+            )
+        }
+        LabeledSlider("Saturation", hsv[1], 0f..1f, enabled, Brush.horizontalGradient(saturationColors)) { sat ->
+            onColor(CardColorMath.fromHsv(hue, sat, if (hsv[2] == 0f) 0.8f else hsv[2]))
+        }
+        val brightnessColors = remember(hue, hsv[1]) {
+            listOf(
+                Color.Black,
                 Color(CardColorMath.fromHsv(hue, hsv[1], 1f)),
             )
         }
-        LabeledSlider("Tone", hsv[2], 0f..1f, enabled, Brush.horizontalGradient(toneColors)) { v ->
+        LabeledSlider("Brightness", hsv[2], 0f..1f, enabled, Brush.horizontalGradient(brightnessColors)) { v ->
             onColor(CardColorMath.fromHsv(hue, hsv[1], v))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,7 +232,7 @@ private fun LabeledSlider(
 ) {
     val surface = LocalSurface.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = surface.contentMuted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(40.dp))
+        Text(label, color = surface.contentMuted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(68.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(8.dp).clip(CircleShape).background(track))
             Slider(

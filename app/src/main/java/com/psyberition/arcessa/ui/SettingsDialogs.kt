@@ -75,7 +75,7 @@ import androidx.compose.ui.draw.alpha
 enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
-private val DialogOptionIconSize = 32.dp
+internal val DialogOptionIconSize = 32.dp
 
 /** Picks the icon pack. Choosing an option applies it and closes the dialog. */
 @Composable
