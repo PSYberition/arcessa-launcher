@@ -247,7 +247,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * what fits (columns) or what the screen allows (rows).
      */
     fun favoriteCapacity(): Int = DockRows.capacity(
-        dockColumns(repository.gridSettings.value[GridSurface.Dock]),
+        // Dynamic ignores the fixed columns: a row holds what fits.
+        if (repository.dockDynamic.value) favoriteRowCapacity() else dockColumns(repository.gridSettings.value[GridSurface.Dock]),
         dockRowsNow(),
     )
 
@@ -890,6 +891,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun setAreaBorder(area: com.psyberition.arcessa.data.SurfaceArea, on: Boolean) = repository.setAreaBorder(area, on)
     val drawerExcludeFavorites: StateFlow<Boolean> = repository.drawerExcludeFavorites
     fun setDrawerExcludeFavorites(on: Boolean) = repository.setDrawerExcludeFavorites(on)
+    val dockDynamic: StateFlow<Boolean> = repository.dockDynamic
+    fun setDockDynamic(on: Boolean) = repository.setDockDynamic(on)
     fun setNameTags(surface: GridSurface, choice: Boolean?) = repository.setNameTags(surface, choice)
     fun setCardsNameTags(on: Boolean) = repository.setCardsNameTags(on)
 

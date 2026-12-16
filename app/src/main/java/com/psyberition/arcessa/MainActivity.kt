@@ -102,6 +102,7 @@ import com.psyberition.arcessa.ui.CategoryDockBar
 import com.psyberition.arcessa.ui.CategoryDockHeight
 import com.psyberition.arcessa.ui.FeedbackWindow
 import com.psyberition.arcessa.ui.GridSizeWindow
+import com.psyberition.arcessa.ui.DynamicDockToggle
 import com.psyberition.arcessa.ui.NameTagsWindow
 import com.psyberition.arcessa.ui.SurfaceStyleWindow
 import com.psyberition.arcessa.ui.UpdatesWindow
@@ -944,13 +945,14 @@ private fun SettingsScreen(
     val surfaceCustomColor by viewModel.surfaceCustomColor.collectAsState()
     val areaSurfaces by viewModel.areaSurfaces.collectAsState()
     val drawerExcludeFavorites by viewModel.drawerExcludeFavorites.collectAsState()
+    val dockDynamic by viewModel.dockDynamic.collectAsState()
     val surfaces = remember(surfaceStyle, surfaceCustomColor, surfaceBorder, areaSurfaces, customCardColor) {
         SurfaceChoices(surfaceStyle, surfaceCustomColor, surfaceBorder, areaSurfaces)
     }
     val updatesSummary = "Version " + app.versionName + "  ·  " + Distribution.NAME
     val starredSearch = defaultSearchTarget?.label
     val searchAppsLine = searchAppsSummary + (if (starredSearch != null) "  ·  ★ " + starredSearch else "")
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaces, defaultSearchLabel, searchAppsLine, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode, drawerExcludeFavorites) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaces, defaultSearchLabel, searchAppsLine, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode, drawerExcludeFavorites, dockDynamic) {
         buildSettingEntries(
             isDefaultLauncher = isDefaultLauncher, iconPackLabel = iconPackLabel, style = style, app = app,
             contactsEnabled = contactsOn, shortcutsEnabled = shortcutsOn, shortcutsAccess = shortcutsAccess, shortcutsSummary = shortcutsSummary,
@@ -961,7 +963,7 @@ private fun SettingsScreen(
             hiddenAppsSummary = hiddenSummary, historyExcludedSummary = excludedSummary,
             forcePortraitUnavailableReason = forcePortraitUnavailable, addNewAppsToHistory = addNewAppsToHistory,
             dockOrderLabel = dockSort.label, homeModeLabel = homeMode.label, gridEnv = gridEnv, surfaceBorder = surfaceBorder,
-            surfaces = surfaces, drawerExcludeFavorites = drawerExcludeFavorites,
+            surfaces = surfaces, drawerExcludeFavorites = drawerExcludeFavorites, dockDynamic = dockDynamic,
             importExport = true,
         )
     }
@@ -1336,7 +1338,18 @@ private fun SettingsScreen(
             val entry = all.firstOrNull { it.id == openWindow }
             val state = entry?.grid
             if (entry != null && state != null) {
-                GridSizeWindow(entry = entry, state = state, onChange = { handlers.onGrid(state.surface, it) }, onDismiss = closeWindow)
+                val isDock = state.surface == GridSurface.Dock
+                GridSizeWindow(
+                    entry = entry,
+                    state = state,
+                    onChange = { handlers.onGrid(state.surface, it) },
+                    onDismiss = closeWindow,
+                    wheelsEnabled = !(isDock && dockDynamic),
+                    onWheelsBlocked = { toast("Dynamic is on, so the dock sizes its cards to your favorites. Turn Dynamic off to pick a grid") },
+                    extra = if (isDock) {
+                        { DynamicDockToggle(dockDynamic) { viewModel.setDockDynamic(!dockDynamic) } }
+                    } else null,
+                )
             } else {
                 windowId = null
             }

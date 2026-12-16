@@ -442,3 +442,15 @@ private fun HandedButtons(primary: String, onPrimary: () -> Unit, secondary: Str
         for (button in HandOrder.arrange(buttons, leftHanded)) button()
     }
 }
+
+/** Dock > Grid size > Dynamic (#74): cards adapt their width to the number of favorites, and the wheels step aside. */
+@Composable
+fun DynamicDockToggle(on: Boolean, onToggle: () -> Unit) {
+    DialogOptionRow(
+        "Dynamic",
+        false,
+        onToggle,
+        trailing = { MiniSwitch(on) },
+        subtitle = "Cards share the dock's width, however many favorites you have",
+    ) {}
+}
