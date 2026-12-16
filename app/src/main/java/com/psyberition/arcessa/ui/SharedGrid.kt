@@ -28,7 +28,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.scrollableArea
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -111,6 +116,8 @@ fun <T : Any> SharedGrid(
     fullSpan: (T) -> Boolean = { false },
     columns: Int = 2,
     userScrollEnabled: Boolean = true,
+    /** Settings (#120): show the platform overscroll stretch even when every row fits on screen. */
+    alwaysOverscroll: Boolean = false,
     animateRows: Boolean = false,
     arriveOnOpen: Boolean = false,
     itemContent: @Composable (item: T, iconOnRight: Boolean, corners: CardCorners) -> Unit,
@@ -129,10 +136,23 @@ fun <T : Any> SharedGrid(
             opening = false
         }
     }
+    // #120: Compose only feeds its overscroll effect while the list can scroll either way, so a list
+    // whose rows all fit never stretches. For settings the list's own scrolling is handed to an outer
+    // scrollable area (same reverse direction, same platform overscroll effect) whose state forwards
+    // every delta to the list but always reports that it can scroll, so the stretch runs at both ends.
+    val overscrollModifier = if (alwaysOverscroll) {
+        val overscrollState = remember(state) { AlwaysOverscrollState(state) }
+        Modifier.scrollableArea(
+            state = overscrollState,
+            orientation = Orientation.Vertical,
+            enabled = userScrollEnabled,
+            reverseScrolling = true,
+        )
+    } else Modifier
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.then(overscrollModifier).fillMaxSize(),
         state = state,
-        userScrollEnabled = userScrollEnabled,
+        userScrollEnabled = userScrollEnabled && !alwaysOverscroll,
         reverseLayout = true,
         contentPadding = PaddingValues(
             start = CardHorizontalMargin,
@@ -183,6 +203,23 @@ fun <T : Any> SharedGrid(
             }
         }
     }
+}
+
+/** Forwards scrolling to [list] but always reports it can scroll, so overscroll is always dispatched. */
+private class AlwaysOverscrollState(private val list: LazyListState) : ScrollableState {
+    override suspend fun scroll(scrollPriority: MutatePriority, block: suspend ScrollScope.() -> Unit) =
+        list.scroll(scrollPriority, block)
+
+    override fun dispatchRawDelta(delta: Float): Float = list.dispatchRawDelta(delta)
+
+    override val isScrollInProgress: Boolean
+        get() = list.isScrollInProgress
+
+    override val lastScrolledForward: Boolean
+        get() = list.lastScrolledForward
+
+    override val lastScrolledBackward: Boolean
+        get() = list.lastScrolledBackward
 }
 
 /** A row of the list: one full-width item, or a right item with an optional left neighbour. */
