@@ -237,17 +237,11 @@ private fun ItemMenuDialog(
     val leftHanded = LocalHandedness.current == Handedness.Left
 
     val cards = LinkedHashMap<ItemMenuAction, MenuCard>()
-    if (homeActions) {
-        if (onHome) {
-            cards[ItemMenuAction.RemoveFromHome] = MenuCard("Remove from Home", R.drawable.ic_home, true) {
-                vm.removeFromHome(item)
-                dismiss()
-            }
-        } else {
-            cards[ItemMenuAction.AddToHome] = MenuCard("Add to Home", R.drawable.ic_home, false) {
-                vm.addToHome(item)
-                dismiss()
-            }
+    // No Add to Home: an item goes on Home by holding it and dragging it there (#92).
+    if (homeActions && onHome) {
+        cards[ItemMenuAction.RemoveFromHome] = MenuCard("Remove from Home", R.drawable.ic_home, true) {
+            vm.removeFromHome(item)
+            dismiss()
         }
     }
     val placeable = item !is DeviceSettingItem && item !is CustomLinkItem

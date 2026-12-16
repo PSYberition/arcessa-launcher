@@ -359,6 +359,11 @@ internal fun SharedSlotGrid(
      * items a row, and every row fills the full width. Null (every other screen) keeps the shared columns.
      */
     dynamicRowCapacity: Int? = null,
+    /**
+     * Dynamic dock during a drag (#87): the slot count the rows are sized by, instead of [count], so the rows
+     * keep the sizes they had before pickup while the slots change. Null sizes them by [count].
+     */
+    dynamicSizingCount: Int? = null,
     slotKey: (Int) -> Any = { it },
     /**
      * With [wrapHeight], the rows the grid is as tall as; null is every row its slots take. Fewer rows makes
@@ -372,7 +377,9 @@ internal fun SharedSlotGrid(
     val dynamic = dynamicRowCapacity
     val scrolls = dynamic == null && scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
     val below = if (scrolls) cols * (max - 1) else count
-    val allRows = if (dynamic != null) SlotPlacement.dynamicRows(count, dynamic) else SlotPlacement.usedRows(count, cols, max)
+    // The count the Dynamic rows are sized by: [count], or the count before pickup while a drag holds it (#87).
+    val sizedBy = dynamicSizingCount ?: count
+    val allRows = if (dynamic != null) SlotPlacement.dynamicRows(sizedBy, dynamic) else SlotPlacement.usedRows(count, cols, max)
     val used = if (!wrapHeight) 0 else heightRows?.coerceIn(1, max) ?: allRows
     Layout(
         content = {
@@ -393,7 +400,7 @@ internal fun SharedSlotGrid(
         val placeables = measurables.mapIndexed { i, measurable ->
             if (i < below) {
                 val pos = if (dynamic != null) {
-                    SlotPlacement.placeDynamic(i, count, dynamic, leftHanded)
+                    SlotPlacement.placeDynamic(i, sizedBy, dynamic, leftHanded)
                 } else {
                     SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
                 }

@@ -99,6 +99,13 @@ class ResultActions(
     val onLongClick: (HomeItem) -> Unit,
     /** Set while the free-arranged home page is on: press, hold and drag a card to put it there. */
     val homeDrag: HomeDragSource? = null,
+    /** A drag started from the menu a long-press opened (#92): close that menu. */
+    var onMenuInterrupted: (() -> Unit)? = null,
+    /**
+     * The cards are on a page that goes away when the drag starts (the drawer, #92): the drag is carried on to
+     * Home by [HomeDragSource.startCarried] instead of being followed by the card.
+     */
+    val carryToHome: Boolean = false,
 )
 
 /**
@@ -196,6 +203,7 @@ private fun ResultCard(
                         interactionSource = press.interactionSource,
                         onClick = { press.click { actions.onClick(item) } },
                         onLongClick = { actions.onLongClick(item) },
+                        carry = actions.carryToHome,
                     )
             } ?: Modifier.combinedClickable(
                 interactionSource = press.interactionSource,

@@ -49,6 +49,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.ui.gridIconSize
@@ -447,6 +449,20 @@ class MainActivity : FragmentActivity() {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
                 var page by rememberSaveable { mutableStateOf(Page.Home) }
+                // One drag-onto-Home source for Home and the drawer: a drag that starts in the drawer switches to
+                // Home and goes on there, carried by the box around the pages (#92).
+                val homeDrag = remember(viewModel) {
+                    com.psyberition.arcessa.ui.HomeDragSource(
+                        keyOf = { com.psyberition.arcessa.data.HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
+                        canStart = viewModel::canAddToHome,
+                    )
+                }
+                homeDrag.onCarryStart = {
+                    focusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                    page = Page.Home
+                }
+                val pagesCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 val hiddenBack = Page.Settings
                 // Screen lock for hidden apps. "Unlocked" lives in the ViewModel, so a rotation keeps
                 // it but a recreated process never shows the list without asking again.
@@ -595,7 +611,23 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                Box {
+                Box(
+                    Modifier
+                        .onGloballyPositioned { pagesCoords[0] = it }
+                        // Sees every pointer first, without taking it: the page the drag began on (the drawer) is
+                        // gone, but this box stays in the gesture, so it carries the finger to Home (#92).
+                        .pointerInput(homeDrag) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    if (!homeDrag.carried) continue
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val window = pagesCoords[0]?.takeIf { it.isAttached }?.localToWindow(change.position) ?: change.position
+                                    if (change.pressed) homeDrag.move(window) else homeDrag.endCarried(cancel = false)
+                                }
+                            }
+                        },
+                ) {
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
@@ -611,6 +643,7 @@ class MainActivity : FragmentActivity() {
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
+                        sharedHomeDrag = homeDrag,
                         onOpenDrawer = {
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
@@ -628,6 +661,7 @@ class MainActivity : FragmentActivity() {
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
                         onBack = { page = Page.Home },
+                        homeDrag = homeDrag,
                         onOpenSettings = {
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
@@ -702,6 +736,13 @@ class MainActivity : FragmentActivity() {
                         onBack = { page = Page.Settings },
                     )
                 }
+                }
+                // A Home card being dragged is drawn here, above Home, the dock and the bar, which it would
+                // otherwise be drawn behind.
+                ProvideAreaSurface(SurfaceArea.Home) {
+                    com.psyberition.arcessa.ui.DragGhostLayer(homeDrag.ghost) {
+                        pagesCoords[0]?.takeIf { it.isAttached }?.localToWindow(androidx.compose.ui.geometry.Offset.Zero) ?: androidx.compose.ui.geometry.Offset.Zero
+                    }
                 }
                 // Keep the update prompt above the search pill, the dock spot above it and the keyboard / navigation bar.
                 val promptBottomInset = WindowInsets.ime.union(WindowInsets.navigationBars)
