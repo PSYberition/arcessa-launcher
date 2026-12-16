@@ -192,6 +192,11 @@ fun BottomBar(
     removeOver: Boolean = false,
     /** Where the button is, for the drag to tell when it is over it. */
     onButtonPlaced: ((LayoutCoordinates) -> Unit)? = null,
+    /**
+     * An extra round button on the thumb's side of the button (#112), drawn like it: same height and
+     * shape. It keeps the bar's order: thumb corner first, so it takes the outer thumb corner.
+     */
+    extraButton: (@Composable () -> Unit)? = null,
 ) {
     // Whitespace alone does not count as typing: the magnifier would have nothing to search.
     val typing = query.isNotBlank()
@@ -248,12 +253,12 @@ fun BottomBar(
         )
         }
         // The button is the first item: it takes the thumb's corner, the pill fills the rest.
-        searchBarOrder(leftHanded).forEachIndexed { slot, part ->
+        val order: List<@Composable () -> Unit> =
+            if (extraButton == null) searchBarOrder(leftHanded).map { if (it == SearchBarPart.Pill) pill else button }
+            else HandOrder.arrange(listOf(extraButton, button, pill), leftHanded)
+        order.forEachIndexed { slot, part ->
             if (slot > 0) gap()
-            when (part) {
-                SearchBarPart.Pill -> pill()
-                SearchBarPart.Button -> button()
-            }
+            part()
         }
     }
 }

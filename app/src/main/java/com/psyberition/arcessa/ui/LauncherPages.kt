@@ -811,6 +811,16 @@ fun HiddenAppsScreen(
                 idleIcon = { RoundButtonGlyph(R.drawable.ic_back) },
                 onSearch = { items.firstOrNull()?.let(actions.onClick) },
                 searchDescription = "Open top hidden app",
+                // The add button (#112): in the search bar row, in the thumb's outer corner next to Back,
+                // so it never covers an app card. Its side comes from HandOrder: right-handed rows are
+                // mirrored, so the thumb is on the right. This screen only shows once unlocked.
+                extraButton = {
+                    RoundButton(
+                        description = "Hide more apps",
+                        onClick = { pickerOpen = true },
+                        icon = { RoundButtonGlyph(R.drawable.ic_add) },
+                    )
+                },
             )
         },
     ) { frost, padding ->
@@ -862,18 +872,6 @@ fun HiddenAppsScreen(
                     lockButton()
                 }
             }
-            // The add button (#112): the thumb's bottom corner, just above the search bar. Its side comes
-            // from HandOrder: right-handed rows are mirrored, so the thumb is on the right.
-            RoundIconButton(
-                iconRes = R.drawable.ic_add,
-                description = "Hide more apps",
-                onClick = { pickerOpen = true },
-                size = 52.dp,
-                iconSize = 26.dp,
-                modifier = Modifier
-                    .align(if (HandOrder.mirrored(leftHanded)) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 12.dp),
-            )
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {

@@ -122,7 +122,9 @@ fun HideAppsPickerDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                     )
+                }
             }
+            // The buttons sit below the grid, at the bottom of the dialog.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
@@ -133,12 +135,15 @@ fun HideAppsPickerDialog(
                     val hide = @Composable {
                     PillButton(
                         if (selected.isEmpty()) "Hide" else "Hide " + selected.size,
-                        onClick = { onHide(HideAppsPicker.toHide(all.map { it.key }, selected)) },
-                        primary = true,
-                        enabled = selected.isNotEmpty(),
-                        onDisabledClick = {
-                            HideAppsPicker.confirmBlockedReason(selected)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        // With nothing picked it looks disabled (greyed) but still answers the tap with
+                        // why, so it is not disabled outright.
+                        onClick = {
+                            val blocked = HideAppsPicker.confirmBlockedReason(selected)
+                            if (blocked != null) Toast.makeText(context, blocked, Toast.LENGTH_SHORT).show()
+                            else onHide(HideAppsPicker.toHide(all.map { it.key }, selected))
                         },
+                        primary = true,
+                        dimmed = selected.isEmpty(),
                     )
                     }
                     if (com.psyberition.arcessa.data.HandOrder.mirrored(leftHanded)) {
@@ -152,7 +157,6 @@ fun HideAppsPickerDialog(
             }
         }
     }
-}
 
 /** One app card in the picker, drawn like the drawer's cards; picked ones get a check mark. */
 @Composable
