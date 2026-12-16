@@ -110,6 +110,15 @@ private fun CardBackgroundPreview(mode: CardBackground, customColor: Int) {
             fill = Color(customColor)
             label = Color(labelColorOn(customColor))
         }
+        CardBackground.Dark, CardBackground.Transparent, CardBackground.ForYou -> {
+            val palette = (when (mode) {
+                CardBackground.Dark -> com.psyberition.arcessa.data.SurfaceStyle.Dark
+                CardBackground.Transparent -> com.psyberition.arcessa.data.SurfaceStyle.Transparent
+                else -> com.psyberition.arcessa.data.SurfaceStyle.ForYou
+            }).palette
+            fill = palette.fill
+            label = palette.content
+        }
     }
     Box(
         Modifier
@@ -130,7 +139,7 @@ private fun CardBackgroundPreview(mode: CardBackground, customColor: Int) {
 }
 
 @Composable
-private fun CustomColorPicker(color: Int, enabled: Boolean, onColor: (Int) -> Unit) {
+internal fun CustomColorPicker(color: Int, enabled: Boolean, onColor: (Int) -> Unit) {
     val surface = LocalSurface.current
     val hsv = remember(color) { CardColorMath.toHsv(color) }
     // Hue is kept while the colour is grey or black, so the hue slider doesn't jump back to red.

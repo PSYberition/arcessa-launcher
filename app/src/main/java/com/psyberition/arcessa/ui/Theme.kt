@@ -89,10 +89,10 @@ val CompactSearchBarHeight = 52.dp
 /** Height of the bottom search pill and its round button on the current page. */
 val LocalSearchBarHeight = staticCompositionLocalOf { CompactSearchBarHeight }
 
-/** The search pill height: the grid card height (normal or large icons), or [CompactSearchBarHeight]. */
+/** The search pill height: the grid card height (normal or large icons), never below [CompactSearchBarHeight]. */
 @Composable
-fun searchBarHeight(iconLarge: Boolean, compact: Boolean): Dp =
-    if (compact) CompactSearchBarHeight else maxOf(CompactSearchBarHeight, cardHeight(if (iconLarge) CardIconSizeLarge else CardIconSize))
+fun searchBarHeight(iconLarge: Boolean): Dp =
+    maxOf(CompactSearchBarHeight, cardHeight(if (iconLarge) CardIconSizeLarge else CardIconSize))
 
 /** Gap between the favorites dock and the search pill below it. */
 val DockGap = 14.dp

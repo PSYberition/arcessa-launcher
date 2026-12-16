@@ -1,6 +1,8 @@
 package com.psyberition.arcessa.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -112,16 +114,34 @@ fun SearchAppsDialog(
     vm: AppListViewModel,
     onToggle: (SearchApp, Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /** The starred app's key: the default search. */
+    starredKey: String? = null,
+    onStar: (SearchApp) -> Unit = {},
 ) {
     SettingsDialogFrame(title = "Search apps", onDismiss = onDismiss) {
         if (apps.isEmpty()) {
             DialogOptionRow("No search apps found", false, onDismiss) {}
         } else {
-            DialogNote("Choose which apps the search apps bar and the default search offer.")
+            DialogNote("Choose which apps the search apps bar offers. The starred app is your default search.")
         }
         for (app in apps) {
             val on = app.packageName in enabled
-            DialogOptionRow(app.label, false, { onToggle(app, !on) }, trailing = { MiniSwitch(on) }) {
+            val starred = app.key == starredKey
+            DialogOptionRow(app.label, false, { onToggle(app, !on) }, trailing = {
+                // The star sits between the name and the toggle; only one app is starred.
+                Box(
+                    Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { onStar(app) },
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(if (starred) R.drawable.ic_star else R.drawable.ic_star_border),
+                        contentDescription = if (starred) "Default search" else "Make default search",
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(LocalSurface.current.content),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                MiniSwitch(on)
+            }) {
                 Box(Modifier.size(28.dp)) {
                     KeyIcon(app.iconKey(), vm, 28.dp, fallbackRes = R.drawable.ic_search)
                 }

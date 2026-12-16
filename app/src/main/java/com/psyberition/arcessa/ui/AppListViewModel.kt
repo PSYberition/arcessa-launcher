@@ -797,7 +797,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Replaces the user's tags on [entry]. */
     fun setAppTags(entry: AppEntry, tags: List<String>) = repository.setAppTags(entry, tags)
 
-    fun setLargeIcons(large: Boolean) = repository.setLargeIcons(large)
     fun setIconShape(shape: IconShape) = repository.setIconShape(shape)
     fun setForceShape(force: Boolean) = repository.setForceShape(force)
     fun setCardBackground(mode: com.psyberition.arcessa.data.CardBackground) = repository.setCardBackground(mode)
@@ -807,8 +806,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCustomCardColor(color: Int) = repository.setCustomCardColor(color)
 
-    val compactSearchBar: StateFlow<Boolean> = repository.compactSearchBar
-    fun setCompactSearchBar(on: Boolean) = repository.setCompactSearchBar(on)
 
     val forcePortrait: StateFlow<Boolean> = repository.forcePortrait
     fun setForcePortrait(on: Boolean) = repository.setForcePortrait(on)
@@ -832,7 +829,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The most columns any surface may have on this screen. */
     fun maxGridColumns(): Int = GridSize.maxColumns(getApplication<Application>().resources.configuration.smallestScreenWidthDp)
     fun refreshSingleColumnDefault() = repository.refreshSingleColumnDefault()
-    fun refreshLargeIconsDefault() = repository.refreshLargeIconsDefault()
 
     val leftHanded: StateFlow<Boolean> = repository.leftHanded
     fun setLeftHanded(on: Boolean) = repository.setLeftHanded(on)
@@ -886,6 +882,16 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     val surfaceBorder: StateFlow<Boolean> = repository.surfaceBorder
     fun setSurfaceBorder(on: Boolean) = repository.setSurfaceBorder(on)
+    val surfaceCustomColor: StateFlow<Int> = repository.surfaceCustomColor
+    fun setSurfaceCustomColor(color: Int) = repository.setSurfaceCustomColor(color)
+    val areaSurfaces: StateFlow<Map<com.psyberition.arcessa.data.SurfaceArea, com.psyberition.arcessa.data.AreaSurface>> = repository.areaSurfaces
+    fun setAreaStyle(area: com.psyberition.arcessa.data.SurfaceArea, style: com.psyberition.arcessa.data.AreaStyle) = repository.setAreaStyle(area, style)
+    fun setAreaCustomColor(area: com.psyberition.arcessa.data.SurfaceArea, color: Int) = repository.setAreaCustomColor(area, color)
+    fun setAreaBorder(area: com.psyberition.arcessa.data.SurfaceArea, on: Boolean) = repository.setAreaBorder(area, on)
+    val drawerExcludeFavorites: StateFlow<Boolean> = repository.drawerExcludeFavorites
+    fun setDrawerExcludeFavorites(on: Boolean) = repository.setDrawerExcludeFavorites(on)
+    fun setNameTags(surface: GridSurface, choice: Boolean?) = repository.setNameTags(surface, choice)
+    fun setCardsNameTags(on: Boolean) = repository.setCardsNameTags(on)
 
     val defaultSearch: StateFlow<String?> = repository.defaultSearch
     fun setDefaultSearch(key: String) = repository.setDefaultSearch(key)

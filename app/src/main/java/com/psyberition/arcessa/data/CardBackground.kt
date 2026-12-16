@@ -19,6 +19,11 @@ enum class CardBackground(val label: String, val summary: String) {
 
     /** One colour picked by the user for every card. */
     Custom("Custom color", "One color for every card"),
+
+    /** 1.6: every card in a fixed surface style, whatever the screen's own Surface style. */
+    Dark("Dark", "Translucent black cards"),
+    Transparent("Transparent", "Cards with no fill"),
+    ForYou("For you", "Material You colored cards"),
     ;
 
     /** True when app icons with the System shape are drawn as the glyph alone (the card colour sits behind it). */
@@ -59,6 +64,9 @@ sealed interface CardFillSpec {
 
     /** Adaptive, and the app icon isn't rendered yet: transparent, white label. */
     data object Pending : CardFillSpec
+
+    /** A fixed [style]'s fill and text colour (Cards set to Dark, Transparent or For you). */
+    data class Style(val style: SurfaceStyle) : CardFillSpec
 }
 
 /**
@@ -74,6 +82,9 @@ fun cardFillSpec(
     appDarkLabel: Boolean,
 ): CardFillSpec = when (mode) {
     CardBackground.Surface -> CardFillSpec.Surface
+    CardBackground.Dark -> CardFillSpec.Style(SurfaceStyle.Dark)
+    CardBackground.Transparent -> CardFillSpec.Style(SurfaceStyle.Transparent)
+    CardBackground.ForYou -> CardFillSpec.Style(SurfaceStyle.ForYou)
     CardBackground.Custom -> CardFillSpec.Solid(customColor or OPAQUE, darkLabelOn(customColor))
     CardBackground.Adaptive -> when {
         isContact -> when (contactFill) {
