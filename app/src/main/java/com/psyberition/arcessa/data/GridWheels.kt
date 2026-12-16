@@ -5,15 +5,16 @@ enum class WheelAxis { Columns, Rows }
 
 /**
  * One stop of a grid size wheel: a fixed [number] of columns or rows, or the Auto stop ([readsAuto]),
- * which is its own plain stop placed just before the default number (#98, #100).
+ * which is a plain stop that replaces the default number (#98).
  */
 data class WheelStop(val number: Int, val readsAuto: Boolean = false)
 
 /**
  * The rules of the scroll-wheel grid size pickers, kept free of Compose so they can be tested.
- * A wheel's stops are the numbers 1 up to the screen's maximum for that axis, plus a separate Auto stop
- * just before the default number, for example "3  4  Auto  5  6". Picking Auto saves no value, and
- * every number, the default one included, sets that number.
+ * A wheel's stops are the numbers 1 up to the screen's maximum for that axis, with the default number
+ * replaced by a plain Auto stop, for example "3  4  Auto  6". Picking Auto saves no value; picking a
+ * number sets that number. The default number itself can still be saved as a fixed value by typing it;
+ * the wheel then sits on the Auto stop and shows that number there instead of "Auto" ([displayStops]).
  */
 object GridWheels {
     /**
@@ -38,31 +39,29 @@ object GridWheels {
         }
         if (max < 1) return emptyList()
         val auto = autoNumber(state, axis)
-        return (1..max).flatMap { if (it == auto) listOf(WheelStop(it, readsAuto = true), WheelStop(it)) else listOf(WheelStop(it)) }
+        return (1..max).map { WheelStop(it, readsAuto = it == auto) }
     }
 
-    /** How many stops a wheel up to [max] has: the numbers plus the Auto stop. */
-    fun stopCount(max: Int): Int = max.coerceAtLeast(1) + 1
+    /**
+     * [stops] as drawn for a saved [value]: when the fixed default number is saved (typed), the Auto stop
+     * shows that number instead of "Auto", so the wheel shows the saved value. Picking it then means Auto.
+     */
+    fun displayStops(stops: List<WheelStop>, value: Int?): List<WheelStop> =
+        if (value != null && stops.any { it.readsAuto && it.number == value }) stops.map { if (it.readsAuto) it.copy(readsAuto = false) else it } else stops
 
-    /** The stop index of the Auto stop on a wheel whose Auto sits before [autoNumber]. */
+    /** How many stops a wheel up to [max] has: one per number, the default one reading Auto. */
+    fun stopCount(max: Int): Int = max.coerceAtLeast(1)
+
+    /** The stop index of the Auto stop, which replaces [autoNumber]. */
     fun autoIndex(autoNumber: Int): Int = autoNumber.coerceAtLeast(1) - 1
 
-    /** The stop index of [value] (null = Auto) on a wheel that goes up to [max] with Auto just before [autoNumber]. */
-    fun indexOf(value: Int?, autoNumber: Int, max: Int): Int {
-        if (value == null) return autoIndex(autoNumber)
-        val n = value.coerceIn(1, max.coerceAtLeast(1))
-        return if (n < autoNumber) n - 1 else n
-    }
+    /** The stop index of [value] (null = Auto) on a wheel that goes up to [max] with Auto replacing [autoNumber]. */
+    fun indexOf(value: Int?, autoNumber: Int, max: Int): Int = (value ?: autoNumber).coerceIn(1, max.coerceAtLeast(1)) - 1
 
     /** The value picked by stop [index]: null (Auto) for the Auto stop, otherwise the stop's number. */
     fun valueAt(index: Int, autoNumber: Int, max: Int): Int? {
-        val i = index.coerceIn(0, stopCount(max) - 1)
-        val auto = autoIndex(autoNumber)
-        return when {
-            i == auto -> null
-            i < auto -> i + 1
-            else -> i
-        }
+        val n = (index + 1).coerceIn(1, max.coerceAtLeast(1))
+        return if (n == autoNumber) null else n
     }
 
     /** The saved value of [axis] on [state]: null = Auto. */

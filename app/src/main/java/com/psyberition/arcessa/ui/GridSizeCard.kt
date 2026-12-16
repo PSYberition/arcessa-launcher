@@ -159,10 +159,10 @@ private fun AxisCaption(text: String) {
 /** The wheel for one axis of [state], wired to [GridWheels]. The default stop reads "Auto": picking it picks Auto. */
 @Composable
 private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, onChange: (GridSpec) -> Unit) {
-    val stops = GridWheels.stops(state, axis)
+    val value = GridWheels.value(state, axis)
+    val stops = GridWheels.displayStops(GridWheels.stops(state, axis), value)
     if (stops.isEmpty()) return
     val max = GridWheels.max(state, axis)
-    val value = GridWheels.value(state, axis)
     val autoNumber = GridWheels.autoNumber(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {
@@ -175,7 +175,8 @@ private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, 
         selected = GridWheels.indexOf(value, autoNumber, max),
         vertical = vertical,
         label = name + ", " + state.surface.label,
-        onSettle = { _, landed -> pick(landed) },
+        // A saved fixed default number sits on the Auto stop; a scroll that ends where it began keeps it.
+        onSettle = { from, landed -> if (!(from == landed && value == autoNumber)) pick(landed) },
         onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
         stepFrom = { from, up -> GridWheels.step(from, up, max) },
     )
