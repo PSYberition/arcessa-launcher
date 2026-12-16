@@ -6,7 +6,6 @@ enum class ItemMenuSource { Grid, History, Dock, Home }
 /** The actions the long-press menu of a card can offer, without the Move entries (drag and drop replaces them). */
 enum class ItemMenuAction {
     RemoveFromHome,
-    AddToHome,
     RemoveFromFavorites,
     AddToFavorites,
     RemoveFromHistory,
@@ -23,7 +22,7 @@ enum class ItemMenuAction {
 /** What the long-pressed card is and where it is, as far as the menu's actions depend on it. */
 data class ItemMenuFacts(
     val source: ItemMenuSource,
-    /** Grid home, or the card was pressed on the home page: the Add/Remove from Home actions apply. */
+    /** Grid home, or the card was pressed on the home page: Remove from Home applies (things are added by dragging them onto Home, #92). */
     val homeActions: Boolean,
     val onHome: Boolean,
     /** A settings page or custom link can't be favorited. */
@@ -39,8 +38,8 @@ data class ItemMenuFacts(
 /**
  * The long-press menu's actions, laid out on two sides of a two-column grid ([slots]):
  * - The thumb side (nearest the thumb) holds the ordinary actions, bottom-up. Its bottom cell, the
- *   thumb corner, gets the most useful one: Add to Home when it applies, otherwise App info, otherwise
- *   the first other ordinary action.
+ *   thumb corner, gets the most useful one: App info, otherwise the first other ordinary action. There is no
+ *   Add to Home: an item goes on Home by holding it and dragging it there (#92).
  * - The far side (away from the thumb, #46: destructive or secondary actions take a little extra
  *   reach) holds the Remove actions and the other destructive ones. The first Remove is on the bottom
  *   row, so it's still easy to find; a second Remove goes on the far side of the next row up. Hide app
@@ -76,7 +75,6 @@ object ItemMenu {
     /** The thumb-side actions, bottom-up. */
     private fun nearSide(f: ItemMenuFacts): List<ItemMenuAction> {
         val out = ArrayList<ItemMenuAction>()
-        if (f.homeActions && !f.onHome) out += ItemMenuAction.AddToHome
         if (f.isApp) out += ItemMenuAction.AppInfo
         if (f.canFavorite && !f.isFavorite) out += ItemMenuAction.AddToFavorites
         // No Rename: the menu's title is tapped to rename the item instead (#65).

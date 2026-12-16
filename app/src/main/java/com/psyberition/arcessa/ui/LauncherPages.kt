@@ -87,6 +87,8 @@ fun HistoryScreen(
     iconLarge: Boolean,
     searchBarHeight: Dp,
     onOpenDrawer: () -> Unit,
+    /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
+    sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
@@ -214,7 +216,7 @@ fun HistoryScreen(
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     // A drag in the dock is on (set by the dock), for Home to hold its size meanwhile (#91).
     val dockDragging = remember { mutableStateOf(false) }
-    val homeDrag = remember(viewModel) {
+    val homeDrag = sharedHomeDrag ?: remember(viewModel) {
         HomeDragSource(
             keyOf = { HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
             canStart = viewModel::canAddToHome,
@@ -526,6 +528,8 @@ fun AppDrawerScreen(
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** Grid home: holding an app and moving it carries it onto Home, the way to add it there (#92). */
+    homeDrag: HomeDragSource? = null,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -569,7 +573,21 @@ fun AppDrawerScreen(
     BackHandler(enabled = editing, onBack = doneEditing)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
-    val menuActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val baseActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val drawerHomeMode by viewModel.homeMode.collectAsState()
+    val menuActions = if (homeDrag == null || drawerHomeMode != HomeMode.Grid) baseActions else remember(baseActions, homeDrag) {
+        ResultActions(
+            cachedIcon = baseActions.cachedIcon,
+            loadIcon = baseActions.loadIcon,
+            cachedBadge = baseActions.cachedBadge,
+            loadBadge = baseActions.loadBadge,
+            onClick = baseActions.onClick,
+            onLongClick = baseActions.onLongClick,
+            homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
+            carryToHome = true,
+        )
+    }
     val actions = if (!editing) menuActions else remember(menuActions, viewModel) {
         ResultActions(
             cachedIcon = menuActions.cachedIcon,

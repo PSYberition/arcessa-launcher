@@ -82,7 +82,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /*
  * The home page modes (Settings > Home mode). [HomePageHost] decides what the area above the dock
  * shows while nothing is typed; typing always shows the search results instead. Free arrange is a
- * snapping grid the user fills by dragging things in from search (or with Add to Home in a menu).
+ * snapping grid the user fills by dragging things in from search, the drawer or the dock.
  * Slot 0 is in the bottom corner on the thumb's side and the grid fills away from the thumb, then
  * upwards (see [HomeGrid]). Dragging reuses the reorder system in Reorder.kt. Minimal shows nothing
  * above the dock until the history is asked for (see [MinimalHomePage]).
@@ -105,7 +105,7 @@ private val PageEdgeZone = 28.dp
 private const val PAGE_EDGE_DWELL_MILLIS = 550L
 
 private const val EMPTY_HOME_HINT =
-    "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here. Or hold it and choose Add to Home."
+    "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here."
 private const val EMPTY_PAGE_HINT =
     "An empty page.\nDrag something here: rest it on the screen edge to bring it over. An empty last page goes away when you leave it."
 
@@ -190,6 +190,31 @@ class HomeDragSource(
         fromHome = false
         fromDock = false
         return landed
+    }
+
+    /**
+     * True while a drag that began on a page that has gone away (the drawer, #92) is carried onto Home: the
+     * finger's moves and its release come from [move] and [endCarried], called by the screen around the pages.
+     */
+    var carried by mutableStateOf(false)
+        private set
+
+    /** A carried drag began: show Home. */
+    var onCarryStart: () -> Unit = {}
+
+    /** Starts a carried drag of [item] (see [carried]). False when it can't go on Home. */
+    fun startCarried(item: HomeItem, windowPoint: Offset): Boolean {
+        if (!start(item, windowPoint)) return false
+        carried = true
+        onCarryStart()
+        return true
+    }
+
+    /** The finger of a carried drag lifted ([cancel] when the gesture was cut short). */
+    fun endCarried(cancel: Boolean) {
+        if (!carried) return
+        carried = false
+        end(cancel)
     }
 
     /** The non-drag way in (the screen reader's Add to Home action on a result). */
@@ -283,6 +308,8 @@ internal fun Modifier.dragToHomeSource(
     interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** The card's page goes away once the drag starts (the drawer): hand the drag over to be carried to Home. */
+    carry: Boolean = false,
 ): Modifier = composed {
     val haptics = LocalHapticFeedback.current
     val holder = remember { CoordsHolder() }
@@ -300,6 +327,7 @@ internal fun Modifier.dragToHomeSource(
                 interactionSource.tryEmit(press)
                 var pressOpen = true
                 var dragging = false
+                var carried = false
                 fun endPress(cancel: Boolean) {
                     if (!pressOpen) return
                     pressOpen = false
@@ -349,7 +377,13 @@ internal fun Modifier.dragToHomeSource(
                                 HoldGesture.Action.START_DRAG -> {
                                     source.onMenuInterrupted?.invoke()
                                     val w = window()
-                                    if (w != null && source.start(currentItem, w)) {
+                                    if (carry) {
+                                        // The page switches to Home, which takes the finger's moves from here on.
+                                        if (w != null && source.startCarried(currentItem, w)) {
+                                            carried = true
+                                            endPress(cancel = true)
+                                        }
+                                    } else if (w != null && source.start(currentItem, w)) {
                                         dragging = true
                                         endPress(cancel = true)
                                     }
@@ -357,7 +391,7 @@ internal fun Modifier.dragToHomeSource(
                                 HoldGesture.Action.DRAG_TO -> if (dragging) window()?.let { source.move(it) }
                                 else -> Unit
                             }
-                            if (dragging) change.consume()
+                            if (dragging || carried) change.consume()
                         }
                     } finally {
                         MenuHold.fingerDown = false
