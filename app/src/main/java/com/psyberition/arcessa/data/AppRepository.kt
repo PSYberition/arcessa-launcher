@@ -52,6 +52,8 @@ class AppRepository(
     /** Installed apps as the system names them (Arcessa itself left out). */
     private val rawApps = MutableStateFlow<List<AppEntry>>(emptyList())
 
+    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
+
     /** Custom app names by [AppEntry.key]; one preference per app, in their own file. */
     private val namePrefs = appContext.getSharedPreferences("arcessa_app_names", Context.MODE_PRIVATE)
     private val customNames = MutableStateFlow(
@@ -87,8 +89,6 @@ class AppRepository(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
 
     /** Whether this is a new install's first launch: read before anything is written (see [HomeModeMigration]). */
     private val newInstall: Boolean = run {
