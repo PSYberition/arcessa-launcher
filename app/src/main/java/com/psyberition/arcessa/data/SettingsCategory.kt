@@ -3,8 +3,7 @@ package com.psyberition.arcessa.data
 import kotlin.math.floor
 
 /**
- * The Settings categories (1.6), in dock order. [letter] is the button's glyph until a category has
- * its own icon (General, Cards, History and System do; see the settings UI).
+ * The Settings categories (1.6), in dock order. Each has its own colourful icon (#119; see the settings UI).
  */
 enum class SettingsCategory(val id: String, val label: String) {
     General("general", "General"),
