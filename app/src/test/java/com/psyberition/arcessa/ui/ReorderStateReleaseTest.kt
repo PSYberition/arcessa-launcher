@@ -15,9 +15,14 @@ class ReorderStateReleaseTest {
         override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
     }
 
-    /** Runs frame callbacks straight away, so the settle and drop animations can run on the JVM. */
+    /**
+     * Holds every frame, so a settle animation started by [ReorderState.drop] stays in progress while the test
+     * looks at it. Running frames straight away let the settle (which starts at no offset here, with no layout)
+     * finish on another thread before the assertion, which made the settling checks a race.
+     */
     private object TestFrameClock : MonotonicFrameClock {
-        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R = onFrame(System.nanoTime())
+        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R =
+            kotlinx.coroutines.suspendCancellableCoroutine { }
     }
 
     private fun state(): ReorderState<String> =
