@@ -307,6 +307,14 @@ fun buildSettingEntries(
             checked = forcePortrait,
             unavailableReason = forcePortraitUnavailableReason,
         ),
+        SettingEntry(
+            SettingId.HiddenApps, "Hidden apps", SettingKind.Choice, category = SettingsCategory.General,
+            subtitle = hiddenAppsSummary,
+            description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN. It uses the drawer's grid size",
+            keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
+            aliases = "hidden lock pin",
+            iconRes = R.drawable.ic_visibility_off,
+        ),
     ))
 
     val cards = category(SettingsCategory.Cards, surfaceRows(SettingsCategory.Cards, SurfaceArea.Cards) + listOf(
@@ -436,14 +444,6 @@ fun buildSettingEntries(
             checked = drawerExcludeFavorites,
         ),
         nameTags(SettingsCategory.Drawer, GridSurface.Drawer),
-        SettingEntry(
-            SettingId.HiddenApps, "Hidden apps", SettingKind.Choice, category = SettingsCategory.Drawer,
-            subtitle = hiddenAppsSummary,
-            description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN. It uses the drawer's grid size",
-            keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
-            aliases = "hidden lock pin",
-            iconRes = R.drawable.ic_visibility_off,
-        ),
     ))
 
     val defaults = category(SettingsCategory.Defaults, listOf(
