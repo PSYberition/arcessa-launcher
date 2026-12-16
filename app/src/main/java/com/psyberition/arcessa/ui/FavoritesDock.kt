@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,6 +91,8 @@ fun FavoritesDock(
      * fits a row), there are no empty slots, and a drag saves only the packed order.
      */
     dynamic: Boolean = false,
+    /** Told whether a drag is on (from pickup until the drop has settled), so Home holds its size meanwhile (#91). */
+    onDragActive: (Boolean) -> Unit = {},
 ) {
     val content = remember(slotItems) { DockSlots.content(slotItems) }
     if (content.isEmpty()) return
@@ -131,6 +134,8 @@ fun FavoritesDock(
         val key = reorder.liftedKey
         out != null && key != null && out.released(cancel, overDock = !reorder.isDraggingOutside)
     }
+    val busyNow = reorder.isBusy
+    SideEffect { onDragActive(busyNow) }
     val shownKeys = reorder.shownKeys
     val columns = grid.columns
     val sizing = dockSizing(columns)

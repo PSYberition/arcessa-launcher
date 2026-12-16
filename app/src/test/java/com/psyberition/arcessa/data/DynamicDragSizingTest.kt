@@ -26,4 +26,12 @@ class DynamicDragSizingTest {
         assertEquals(1, DockGrid.dynamic(held, fit = 5).usedRows)
         assertEquals(2, DockGrid.dynamic(6, fit = 5).usedRows)
     }
+
+    @Test fun homeHoldsTheDocksRoomForTheWholeDrag() {
+        // #91: a Dynamic dock that gains a row mid-drag (or any change of the live height) doesn't move Home.
+        assertEquals(132, DockGrid.heldWhileDragging(live = 198, held = 132, dragging = true))
+        assertEquals(198, DockGrid.heldWhileDragging(live = 198, held = 132, dragging = false))
+        // Nothing held yet (the very first frame): the live value.
+        assertEquals(198, DockGrid.heldWhileDragging(live = 198, held = null, dragging = true))
+    }
 }

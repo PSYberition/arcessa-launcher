@@ -212,6 +212,8 @@ fun HistoryScreen(
         if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
+    // A drag in the dock is on (set by the dock), for Home to hold its size meanwhile (#91).
+    val dockDragging = remember { mutableStateOf(false) }
     val homeDrag = remember(viewModel) {
         HomeDragSource(
             keyOf = { HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
@@ -325,9 +327,20 @@ fun HistoryScreen(
         // The history scrolls only when it may hold more than fits; search results always scroll.
         val scrollEnabled = searching || History.scrolls(limit, fit)
 
+        // While a drag is on (in the dock, out of it onto Home, or from search onto Home), Home keeps the room for
+        // the dock it had before pickup, so its cells never move or resize mid-drag (#91).
+        val dragOn = dockDragging.value || homeDrag.item != null
+        val heldDock = remember { arrayOfNulls<Dp>(2) }
+        if (!dragOn) {
+            heldDock[0] = dockHeight
+            heldDock[1] = dockFullHeight
+        }
+        val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
+        val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
+
         ListPageFrame(
             searchBarHeight = searchBarHeight,
-            dockHeight = dockHeight,
+            dockHeight = homeDockHeight,
             dock = {
                 if (searching) {
                     SearchAppsBar(
@@ -347,6 +360,7 @@ fun HistoryScreen(
                     rows = if (dockDynamic) dockGrid.rows else dockRows,
                     perRow = if (dockDynamic) capacity else dockPerRow,
                     dynamic = dockDynamic,
+                    onDragActive = { dockDragging.value = it },
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -400,10 +414,10 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                         leftHanded = leftHanded,
                         // Home keeps clear of the dock's full area, the empty rows it shows while a drag is on
                         // included, so the dock never covers a Home cell (#91).
-                        contentPadding = if (dockFullHeight > dockHeight) {
+                        contentPadding = if (homeDockFullHeight > homeDockHeight) {
                             PaddingValues(
                                 top = padding.calculateTopPadding(),
-                                bottom = padding.calculateBottomPadding() + (dockFullHeight - dockHeight),
+                                bottom = padding.calculateBottomPadding() + (homeDockFullHeight - homeDockHeight),
                             )
                         } else {
                             padding
