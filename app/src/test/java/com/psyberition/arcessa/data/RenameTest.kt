@@ -51,4 +51,21 @@ class RenameTest {
         // After a restore it shows the default again and hides restore.
         assertEquals(Rename.TitleState("Calculator", false), Rename.titleState("Calculator", "Calculator"))
     }
+
+    @Test
+    fun linkedAppChipRenamesAndRestores() {
+        // Calculator as an app: its plain key, and the link key its chip on a contact card uses.
+        val appKey = "com.google.android.calculator/com.android.calculator2.Calculator#0"
+        val linkKey = ItemKeys.APP + appKey
+        // The chip's link key finds the app, just like the menu's plain key.
+        assertTrue(Rename.matchesApp(linkKey, appKey, linkKey))
+        assertTrue(Rename.matchesApp(appKey, appKey, linkKey))
+        assertFalse(Rename.matchesApp(ItemKeys.APP + "other/.Main#0", appKey, linkKey))
+        assertTrue(Rename.canRename(linkKey))
+        // Rename the chip to "Chip66": shown with restore. Restore (blank) brings "Calculator" back.
+        val renamed = Rename.committedName("Chip66", "Calculator")
+        assertEquals(Rename.TitleState("Chip66", true), Rename.titleState(renamed, "Calculator"))
+        val restored = Rename.committedName("", "Calculator")
+        assertEquals(Rename.TitleState("Calculator", false), Rename.titleState(restored, "Calculator"))
+    }
 }

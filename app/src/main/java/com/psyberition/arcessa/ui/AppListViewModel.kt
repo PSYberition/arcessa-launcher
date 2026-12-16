@@ -752,7 +752,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      */
     fun renameItem(key: String, typed: String) {
         val dir = directory.value
-        val app = dir.apps.firstOrNull { it.key == key }
+        val app = dir.renameAppOf(key)
         if (app != null) {
             repository.setAppName(app, typed)
             return

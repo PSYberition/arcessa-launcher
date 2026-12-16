@@ -8,7 +8,7 @@ package com.psyberition.arcessa.data
 object Rename {
     /** Whether [key] can be renamed: apps, contacts, shortcuts and custom links (not settings pages). */
     fun canRename(key: String): Boolean =
-        ItemKeys.isContact(key) || ItemKeys.isShortcut(key) || ItemKeys.isCustom(key) || !key.contains(':')
+        ItemKeys.isContact(key) || ItemKeys.isShortcut(key) || ItemKeys.isCustom(key) || key.startsWith(ItemKeys.APP) || !key.contains(':')
 
     /** Whether the restore button shows: only while a custom name is in use. */
     fun showsRestore(shown: String, original: String): Boolean = shown != original
@@ -30,4 +30,10 @@ object Rename {
 
     /** The title state for a live [label] whose default is [original]. */
     fun titleState(label: String, original: String) = TitleState(label, showsRestore(label, original))
+
+    /**
+     * Whether an app with [appKey] ([AppEntry.key]) and [appLinkKey] ([AppEntry.linkKey], "app:" + key)
+     * is the one [key] names: menu items pass the plain key, linked app chips the link key.
+     */
+    fun matchesApp(key: String, appKey: String, appLinkKey: String): Boolean = key == appKey || key == appLinkKey
 }
