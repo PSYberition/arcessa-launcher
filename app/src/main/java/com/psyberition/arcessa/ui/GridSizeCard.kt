@@ -164,11 +164,10 @@ private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, 
     val max = GridWheels.max(state, axis)
     val value = GridWheels.value(state, axis)
     val autoNumber = GridWheels.autoNumber(state, axis)
-    val default = GridWheels.defaultStop(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {
         val v = GridWheels.valueAt(index, autoNumber, max)
-        // Only a change is saved; resting on the stop of a saved number equal to the default keeps that number.
+        // Only a change is saved.
         if (v != value) onChange(GridWheels.spec(state, axis, v))
     }
     WheelPicker(
@@ -179,7 +178,6 @@ private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, 
         onSettle = { _, landed -> pick(landed) },
         onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
         stepFrom = { from, up -> GridWheels.step(from, up, max) },
-        isDefault = { it == default },
     )
 }
 

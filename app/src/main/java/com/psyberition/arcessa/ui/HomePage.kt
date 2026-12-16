@@ -455,9 +455,12 @@ fun FreeArrangeHome(
         // height, so the grid always fills its area and no space is left below (or above) it.
         val naturalCellHeight = tileIcon + if (labels) 18.dp else 12.dp
         val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
-        // A chosen number of rows never takes more than fits; Auto is what fits.
-        val rows = fixedRows?.coerceIn(1, fitRows.coerceAtLeast(1)) ?: fitRows
+        // A chosen number of rows is used as chosen (#100), even when more rows than fit at the natural
+        // size are picked; the rows share the grid height, and the icons shrink to fit a shorter row.
+        // Auto is what fits.
+        val rows = fixedRows?.coerceAtLeast(1) ?: fitRows.coerceAtLeast(1)
         val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
+        val rowIcon = minOf(tileIcon, (cellHeight - if (labels) 18.dp else 12.dp).coerceAtLeast(24.dp))
         val capacity = rows * columns
         LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
         // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
@@ -576,7 +579,7 @@ fun FreeArrangeHome(
                             .selectedAccent(item.key == selectedKey, tileShape),
                         reorder = SlotReorder(state, key, index, moves),
                     ) {
-                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels, NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns, leftHanded).column, leftHanded))
+                        HomeTile(item, actions, rowIcon, iconEpoch, leftHanded, labels, NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns, leftHanded).column, leftHanded))
                     }
                 }
             }
