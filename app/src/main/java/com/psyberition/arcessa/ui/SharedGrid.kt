@@ -9,15 +9,16 @@ import com.psyberition.arcessa.data.DockScroll
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +39,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -504,19 +504,12 @@ internal fun GridSlot(
         )
         return
     }
-    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = look
             .semantics { contentDescription = label }
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick?.let { long ->
-                    {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        long()
-                    }
-                },
-            ),
+            .indication(interaction, LocalIndication.current)
+            .holdThenMenuOnRelease(interactionSource = interaction, onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
         content = content,
     )

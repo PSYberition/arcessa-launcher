@@ -26,6 +26,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +103,9 @@ private const val UNDO_MILLIS = 5_000L
 /** How close to a side a dragged item has to be, and for how long, to be carried to the page next door. */
 private val PageEdgeZone = 28.dp
 private const val PAGE_EDGE_DWELL_MILLIS = 550L
+
+/** How much a card grows once its hold registered and before the finger lifts or drags (#118). */
+private const val HOLD_CUE_SCALE = 0.04f
 
 private const val EMPTY_HOME_HINT =
     "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here."
@@ -403,7 +407,15 @@ internal fun Modifier.dragToHomeSource(
     val currentItem by rememberUpdatedState(item)
     val click by rememberUpdatedState(onClick)
     val longClick by rememberUpdatedState(onLongClick)
+    // True from when the hold registers until the finger lifts or the drag starts: the card grows a little (#118).
+    val holdCue = remember { mutableStateOf(false) }
+    val cue by animateFloatAsState(if (holdCue.value) 1f else 0f, label = "holdCue")
     this
+        .graphicsLayer {
+            val s = 1f + HOLD_CUE_SCALE * cue
+            scaleX = s
+            scaleY = s
+        }
         .onGloballyPositioned { holder.coords = it }
         .pointerInput(source) {
             awaitEachGesture {
@@ -441,12 +453,11 @@ internal fun Modifier.dragToHomeSource(
                         null -> Unit
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    // Held long enough: the menu opens now; moving past the slop closes it and starts the
-                    // drag onto Home; letting go without moving keeps it open (#92).
+                    // Held long enough: the hold registers (haptic and a slightly bigger card); moving past the
+                    // slop starts the drag onto Home; letting go without moving opens the menu (#92, #118).
                     val hold = HoldGesture()
                     hold.holdReached()
-                    longClick()
-                    MenuHold.fingerDown = true
+                    holdCue.value = true
                     try {
                         while (true) {
                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -454,7 +465,9 @@ internal fun Modifier.dragToHomeSource(
                             if (!change.pressed) {
                                 change.consume()
                                 endPress(cancel = false)
-                                if (hold.released() == HoldGesture.Action.DROP && dragging) {
+                                val released = hold.released()
+                                if (released == HoldGesture.Action.SHOW_MENU) longClick()
+                                if (released == HoldGesture.Action.DROP && dragging) {
                                     dragging = false
                                     source.end(cancel = false)
                                 }
@@ -462,6 +475,7 @@ internal fun Modifier.dragToHomeSource(
                             }
                             when (hold.moved((change.position - start).getDistance() > slop)) {
                                 HoldGesture.Action.START_DRAG -> {
+                                    holdCue.value = false
                                     source.onMenuInterrupted?.invoke()
                                     val w = window()
                                     if (carry) {
@@ -481,7 +495,7 @@ internal fun Modifier.dragToHomeSource(
                             if (dragging || carried) change.consume()
                         }
                     } finally {
-                        MenuHold.fingerDown = false
+                        holdCue.value = false
                     }
                 } finally {
                     endPress(cancel = true)

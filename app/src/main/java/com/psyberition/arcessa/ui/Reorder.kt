@@ -75,6 +75,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** How much a picked-up slot grows, and how high its shadow is. */
 private const val LIFT_SCALE = 1.08f
+
+/** How much a slot grows once its hold registered and before the finger lifts or drags (#118). */
+private const val HELD_SCALE = 0.04f
 private val LiftShadow = 14.dp
 
 /** The empty slots of a free grid: which keys are empty, and a fresh empty key (each one unique). */
@@ -180,6 +183,9 @@ class ReorderState<K : Any> internal constructor(
     private var outside by mutableStateOf(false)
     var pressedKey by mutableStateOf<K?>(null)
         private set
+
+    /** The slot whose hold registered and whose finger is still down without dragging (#118). */
+    private var heldKey by mutableStateOf<K?>(null)
 
     // A finished drag: shown until the caller's list catches up with it, and the slot easing home.
     private var pending: List<K>? = null
@@ -399,7 +405,15 @@ class ReorderState<K : Any> internal constructor(
 
     internal fun press(key: K?) {
         pressedKey = key
+        if (key == null) heldKey = null
     }
+
+    /** The hold registered on [key]: the cue until the finger lifts or the drag starts (#118). */
+    internal fun holdRegistered(key: K) {
+        heldKey = key
+    }
+
+    internal fun isHeld(key: K): Boolean = heldKey == key
 
     internal fun tap(key: K) = onClick(key)
 
@@ -742,18 +756,20 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
         null -> Unit
     }
 
-    // Held long enough: the slot lifts and its menu opens (#92).
+    // Held long enough: the hold registers and the slot lifts as the cue; the menu waits for the release (#118).
     val hold = HoldGesture()
     hold.holdReached()
     state.pickUp(key, start)
-    state.longPress(key)
-    MenuHold.fingerDown = true
+    state.holdRegistered(key)
     fun apply(action: HoldGesture.Action, position: Offset) {
         when (action) {
-            HoldGesture.Action.KEEP_MENU -> state.drop(cancel = true)
+            HoldGesture.Action.SHOW_MENU -> {
+                // Let go without moving past the slop: the lift ends and the menu opens.
+                state.drop(cancel = true)
+                state.longPress(key)
+            }
             HoldGesture.Action.START_DRAG -> {
-                // Moved past the slop: the menu closes and the drag goes on from here.
-                state.onMenuInterrupted?.invoke()
+                // Moved past the slop: the drag goes on from here, with no menu shown.
                 if (!state.canReorder && !state.dragOutWhenDisabled && state.blockedByCaller) state.blocked()
                 if (state.canLift) state.dragTo(position)
             }
@@ -807,6 +823,8 @@ fun <K : Any> ReorderSlot(
     val busy = lifted || state.isSettling(key)
     val lift by animateFloatAsState(if (lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "lift")
     val pressed = state.pressedKey == key && !lifted
+    // The hold registered: the slot grows a little, so the user knows they can drag or release for the menu (#118).
+    val held by animateFloatAsState(if (state.isHeld(key) && !lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "held")
     val press by animateFloatAsState(if (pressed) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "press")
     val placement = rememberPlacementAnimation()
     Box(
@@ -826,7 +844,7 @@ fun <K : Any> ReorderSlot(
                 val move = state.liftOffset(key, index)
                 translationX = move.x
                 translationY = move.y
-                val scale = 1f + (LIFT_SCALE - 1f) * lift - 0.05f * press
+                val scale = 1f + (LIFT_SCALE - 1f) * lift - 0.05f * press * (1f - held) + HELD_SCALE * held
                 scaleX = scale
                 scaleY = scale
                 alpha = when {

@@ -4,7 +4,7 @@ import com.psyberition.arcessa.data.HoldGesture.Action
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** #92: long-press opens the menu; release keeps it; moving past the slop starts the drag. */
+/** #92, #118: the hold registers with a cue; release without moving opens the menu; moving past the slop drags. */
 class HoldGestureTest {
     @Test fun releaseBeforeTheHoldIsATap() {
         val g = HoldGesture()
@@ -18,14 +18,15 @@ class HoldGestureTest {
         assertEquals(Action.NONE, g.holdReached())
     }
 
-    @Test fun theHoldShowsTheMenuAndReleaseKeepsIt() {
+    @Test fun theHoldOnlyRegistersAndReleaseOpensTheMenu() {
         val g = HoldGesture()
-        assertEquals(Action.SHOW_MENU, g.holdReached())
+        assertEquals(Action.HOLD_REGISTERED, g.holdReached())
         assertEquals(Action.NONE, g.moved(pastSlop = false))
-        assertEquals(Action.KEEP_MENU, g.released())
+        assertEquals(Action.SHOW_MENU, g.released())
+        assertEquals(Action.NONE, g.released())
     }
 
-    @Test fun movingPastTheSlopAfterTheHoldStartsTheDragThenDrops() {
+    @Test fun movingPastTheSlopAfterTheHoldStartsTheDragWithoutAMenuThenDrops() {
         val g = HoldGesture()
         g.holdReached()
         assertEquals(Action.START_DRAG, g.moved(pastSlop = true))
@@ -34,10 +35,10 @@ class HoldGestureTest {
         assertEquals(Action.DROP, g.released())
     }
 
-    @Test fun cutShortDuringTheMenuKeepsItButDuringTheDragCancelsTheDrop() {
-        val menu = HoldGesture()
-        menu.holdReached()
-        assertEquals(Action.KEEP_MENU, menu.cancelled())
+    @Test fun cutShortAfterTheHoldOpensNoMenuButDuringTheDragCancelsTheDrop() {
+        val held = HoldGesture()
+        held.holdReached()
+        assertEquals(Action.NONE, held.cancelled())
         val drag = HoldGesture()
         drag.holdReached()
         drag.moved(pastSlop = true)
