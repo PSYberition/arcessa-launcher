@@ -96,6 +96,15 @@ class ReorderState<K : Any> internal constructor(
     var allowSingle = false
 
     /**
+     * A slot can be picked up and dragged out of the list ([onDragReleased] takes it elsewhere, the dock onto
+     * Home) even when the caller turned reordering off, as in a sorted dock (#90). A drop back in the list
+     * then changes nothing.
+     */
+    var dragOutWhenDisabled = false
+    internal val canLift: Boolean get() = enabled ||
+        (dragOutWhenDisabled && !reorderable && (upstream.size > 1 || (allowSingle && upstream.isNotEmpty())))
+
+    /**
      * Free placement (the Grid home): the keys are every slot of a fixed grid, and [FreeSlots.isEmpty] tells
      * the empty ones. A drag moves nothing else while it lasts: it only marks [targetSlot], and the drop
      * moves the item there, or swaps it with what is there. Null (the default) is a packed list that
@@ -365,7 +374,7 @@ class ReorderState<K : Any> internal constructor(
 
     internal fun pickUp(key: K, point: Offset) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (!enabled) return
+        if (!canLift) return
         val index = shownKeys.indexOf(key)
         val rect = slotRect(index) ?: return
         settleJob?.cancel()
@@ -506,7 +515,7 @@ class ReorderState<K : Any> internal constructor(
         targetSlot = null
         val slots = free
         val final = when {
-            cancel || outside -> original
+            cancel || outside || !enabled -> original
             slots != null -> if (target == null) original else Reorder.place(original, key, target)
             else -> order ?: original
         }
@@ -680,9 +689,9 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
         }
         if (!moved && change.far()) {
             moved = true
-            if (!state.canReorder && state.blockedByCaller) state.blocked()
+            if (!state.canReorder && !state.dragOutWhenDisabled && state.blockedByCaller) state.blocked()
         }
-        if (moved && (state.canReorder || state.isHandedOff)) {
+        if (moved && (state.canLift || state.isHandedOff)) {
             state.dragTo(change.position)
             change.consume()
         }

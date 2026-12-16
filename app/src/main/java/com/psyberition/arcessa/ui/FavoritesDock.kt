@@ -109,6 +109,8 @@ fun FavoritesDock(
         onBlocked = onReorderBlocked,
     )
     reorder.free = FreeDockSlots
+    // A sorted dock can't be rearranged, but in Grid home mode its favorites can still be dragged out to Home (#90).
+    reorder.dragOutWhenDisabled = dockToHome != null
     reorder.allowSingle = true
     val toHome by rememberUpdatedState(dockToHome)
     val draggedItem = remember { arrayOfNulls<HomeItem>(1) }
