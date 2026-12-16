@@ -1,0 +1,102 @@
+package com.psyberition.arcessa.data
+
+import com.psyberition.arcessa.data.SettingsBackup.Value
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsBackupTest {
+    private val hidden = setOf("com.secret/.Main")
+
+    private val main = mapOf(
+        "surface_style" to Value.S("Dark"),
+        "surface_border" to Value.B(true),
+        "grid_columns_drawer" to Value.I(3),
+        "card_custom_color" to Value.I(0xFF112233.toInt()),
+        "last_check" to Value.L(1234567890123L),
+        "scale" to Value.F(1.5f),
+        "set_key" to Value.Strings(setOf("a", "b \"quoted\"")),
+        AppVisibilityStore.PREF_HIDDEN to Value.S("com.secret/.Main"),
+        HiddenAppsLock.LEGACY_PREF_DEVICE_LOCK to Value.B(true),
+        HistoryStore.PREF_HISTORY to Value.S("app:one\napp:two"),
+        "hidden_pin_hash" to Value.S("deadbeef"),
+        AppVisibilityStore.PREF_EXCLUDED to Value.S("com.other/.A\ncom.secret/.Main"),
+    )
+
+    @Test
+    fun hiddenAppsTheirPinAndHistoryNeverLeaveTheDevice() {
+        val out = SettingsBackup.exportable(SettingsBackup.MAIN, main, hidden)
+        assertFalse(AppVisibilityStore.PREF_HIDDEN in out)
+        assertFalse(HiddenAppsLock.LEGACY_PREF_DEVICE_LOCK in out)
+        assertFalse(HistoryStore.PREF_HISTORY in out)
+        assertFalse("hidden_pin_hash" in out)
+        assertEquals(Value.S("com.other/.A"), out[AppVisibilityStore.PREF_EXCLUDED])
+        assertEquals(Value.S("Dark"), out["surface_style"])
+        val text = SettingsBackup.encode(SettingsBackup.Backup("1.6.0", mapOf(SettingsBackup.MAIN to out)))
+        assertFalse(text.contains("com.secret"))
+        assertFalse(text.contains("deadbeef"))
+    }
+
+    @Test
+    fun aHiddenAppsNameAndTagsStayOut() {
+        val names = mapOf("com.secret/.Main" to Value.S("Diary"), "com.other/.A" to Value.S("Mail"))
+        val out = SettingsBackup.exportable("arcessa_app_names", names, hidden)
+        assertEquals(setOf("com.other/.A"), out.keys)
+    }
+
+    @Test
+    fun encodeAndDecodeRoundTripEveryType() {
+        val out = SettingsBackup.exportable(SettingsBackup.MAIN, main, hidden)
+        val backup = SettingsBackup.Backup("1.6.0", mapOf(SettingsBackup.MAIN to out, "arcessa_tag_names" to emptyMap()))
+        val decoded = SettingsBackup.decode(SettingsBackup.encode(backup))
+        assertEquals(backup, decoded)
+    }
+
+    @Test
+    fun badOrForeignFilesAreRefused() {
+        assertNull(SettingsBackup.decode("not json"))
+        assertNull(SettingsBackup.decode("{\"format\": \"other\", \"version\": 1, \"files\": {}}"))
+        assertNull(SettingsBackup.decode("{\"format\": \"arcessa-settings\", \"version\": 99, \"files\": {}}"))
+        // A file that isn't one of ours inside a valid backup is ignored, so the lock file can never be written.
+        val sneaky = SettingsBackup.decode("{\"format\": \"arcessa-settings\", \"version\": 1, \"files\": {\"arcessa_hidden_lock\": {\"pin\": {\"t\": \"s\", \"v\": \"x\"}}}}")
+        assertEquals(emptyMap<String, Map<String, Value>>(), sneaky!!.files)
+    }
+
+    @Test
+    fun importReplacesSettingsButNeverHiddenAppsOrThePin() {
+        val incoming = mapOf(
+            "surface_style" to Value.S("Transparent"),
+            AppVisibilityStore.PREF_HIDDEN to Value.S("com.evil/.X"),
+            "hidden_pin_hash" to Value.S("0000"),
+            AppVisibilityStore.PREF_EXCLUDED to Value.S("com.new/.B"),
+        )
+        val plan = SettingsBackup.plan(SettingsBackup.MAIN, main, incoming, hidden)
+        assertEquals(Value.S("Transparent"), plan["surface_style"])
+        assertFalse(AppVisibilityStore.PREF_HIDDEN in plan)
+        assertFalse("hidden_pin_hash" in plan)
+        assertFalse(HistoryStore.PREF_HISTORY in plan)
+        // Settings missing from the file go back to their defaults.
+        assertTrue("grid_columns_drawer" in plan && plan["grid_columns_drawer"] == null)
+        // The hidden app's history exclusion is kept.
+        assertEquals(Value.S(AppVisibility.encode(setOf("com.new/.B", "com.secret/.Main"))), plan[AppVisibilityStore.PREF_EXCLUDED])
+    }
+
+    @Test
+    fun importKeepsAHiddenAppsNameAndTags() {
+        val current = mapOf("com.secret/.Main" to Value.S("Diary"), "com.other/.A" to Value.S("Mail"))
+        val plan = SettingsBackup.plan("arcessa_app_names", current, mapOf("com.secret/.Main" to Value.S("Changed")), hidden)
+        assertFalse("com.secret/.Main" in plan)
+        assertEquals(mapOf<String, Value?>("com.other/.A" to null), plan)
+    }
+
+    @Test
+    fun protectedKeys() {
+        assertTrue(SettingsBackup.isProtected("hidden_apps"))
+        assertTrue(SettingsBackup.isProtected("some_pin"))
+        assertTrue(SettingsBackup.isProtected(SettingsBackup.PREF_NOTICE_HIDDEN))
+        assertFalse(SettingsBackup.isProtected("grid_columns_hidden_apps"))
+        assertFalse(SettingsBackup.isProtected("surface_style"))
+    }
+}
