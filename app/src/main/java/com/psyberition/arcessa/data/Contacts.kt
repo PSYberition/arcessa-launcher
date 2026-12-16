@@ -192,12 +192,13 @@ open class ContactsSource(private val context: Context) {
     }
 
     /**
-     * The contact's picture as a square bitmap of [sizePx] (circle cropping is left to the UI),
-     * or an initial on a colour when the contact has none.
+     * The contact's picture as a square bitmap of [sizePx], left unshaped: the icon shape is applied
+     * later by [IconShaper.renderContact], the same way app icons get it. An initial on a colour
+     * when the contact has none.
      */
     open fun avatar(contact: ContactEntry, sizePx: Int, highRes: Boolean = false): Bitmap {
         val photo = photo(contact, highRes)
-        if (photo != null) return circleCrop(photo, sizePx)
+        if (photo != null) return squareCrop(photo, sizePx)
         return initialAvatar(contact.name, sizePx)
     }
 
@@ -288,10 +289,10 @@ open class ContactsSource(private val context: Context) {
         }.getOrNull()
     }
 
-    /** [photoOf] as a round avatar of [sizePx], or the contact's default avatar when that photo is gone. */
+    /** [photoOf] as a square avatar of [sizePx] (unshaped), or the contact's default avatar when that photo is gone. */
     fun avatarOf(contact: ContactEntry, source: PhotoSource, sizePx: Int, highRes: Boolean = false): Bitmap {
         val photo = photoOf(contact, source, highRes) ?: return avatar(contact, sizePx, highRes)
-        return circleCrop(photo, sizePx)
+        return squareCrop(photo, sizePx)
     }
 
     private fun fingerprint(bitmap: Bitmap): Long {
@@ -307,28 +308,23 @@ open class ContactsSource(private val context: Context) {
         )
     }
 
-    private fun circleCrop(src: Bitmap, sizePx: Int): Bitmap {
+    /** [src] centre-cropped to a square and scaled to [sizePx]. */
+    private fun squareCrop(src: Bitmap, sizePx: Int): Bitmap {
         val side = minOf(src.width, src.height)
         val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
         val scaled = Bitmap.createScaledBitmap(square, sizePx, sizePx, true)
-        val out = createBitmap(sizePx, sizePx)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.BitmapShader(scaled, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
-        }
-        Canvas(out).drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
-        if (square !== src) square.recycle()
-        if (scaled !== square) scaled.recycle()
-        return out
+        if (square !== src && square !== scaled) square.recycle()
+        return scaled
     }
 
     companion object {
-        /** A round avatar with the name's initial on a colour picked from the name. */
+        /** A square avatar with the name's initial on a colour picked from the name (shaped later like an icon). */
         fun initialAvatar(name: String, sizePx: Int): Bitmap {
             val out = createBitmap(sizePx, sizePx)
             val canvas = Canvas(out)
             val hue = Math.floorMod(name.lowercase().hashCode(), 360).toFloat()
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(floatArrayOf(hue, 0.42f, 0.62f)) }
-            canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
+            canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), paint)
             val initial = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
