@@ -112,6 +112,12 @@ class ReorderState<K : Any> internal constructor(
      */
     var free: FreeSlots<K>? = null
 
+    /**
+     * With [free] placement: while a slot from this list hovers over another item, that item moves aside into the
+     * dragged one's slot to preview the swap a drop makes (#95, the dock). Nothing is saved until the drop.
+     */
+    var previewSwap = false
+
     /** While dragging with [free] placement: the slot the item would land in, or null (outside, or no room). */
     var targetSlot by mutableStateOf<Int?>(null)
         private set
@@ -418,6 +424,9 @@ class ReorderState<K : Any> internal constructor(
             val over = if (away) null else Reorder.slotAt(point.x, point.y, rects)
             val target = over?.let { freeTarget(slots, key, it) }
             if (order == null) order = if (key in original) original else original + key
+            if (previewSwap && !external && enabled) {
+                order = Reorder.freePreview(original, original.indexOf(key), target, slots.isEmpty)
+            }
             outside = away || (external && target == null)
             if (target != targetSlot) {
                 targetSlot = target

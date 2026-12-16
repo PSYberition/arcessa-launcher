@@ -42,6 +42,17 @@ object Reorder {
     }
 
     /**
+     * The live preview of a free-grid drag (#95): while the item from slot [from] hovers over slot [target] that
+     * holds another item, that item moves aside into [from] (the swap a drop there makes); over an empty slot, its
+     * own slot or nowhere ([target] null), nothing moves. Only the drop commits it.
+     */
+    fun <T> freePreview(slots: List<T>, from: Int, target: Int?, isEmpty: (T) -> Boolean): List<T> {
+        if (target == null || target == from || from !in slots.indices || target !in slots.indices) return slots
+        if (isEmpty(slots[target])) return slots
+        return swap(slots, from, target)
+    }
+
+    /**
      * [place] for a free grid that never loses an item (#90). Home holds one copy of each item, so a key already
      * in [slots] moves there and the item it lands on takes its old slot (a swap). A key new to the grid takes
      * [target] when it is empty; when [target] holds an item, that item moves to the empty slot nearest to it

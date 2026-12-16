@@ -133,4 +133,16 @@ class ReorderTest {
             assertEquals(home.size, out.size)
         }
     }
+
+    @Test fun freePreviewMovesTheHoveredItemAsideOnly() {
+        val dock = listOf("a", "b", "_2", "c")
+        // Over another favorite: it moves into the dragged one's slot; nothing else moves.
+        assertEquals(listOf("c", "b", "_2", "a"), Reorder.freePreview(dock, 0, 3, gap))
+        // Over an empty slot, its own slot, or away from the dock: nothing moves until the drop.
+        assertEquals(dock, Reorder.freePreview(dock, 0, 2, gap))
+        assertEquals(dock, Reorder.freePreview(dock, 0, 0, gap))
+        assertEquals(dock, Reorder.freePreview(dock, 0, null, gap))
+        // The preview is what the drop commits, so nothing moves again on release (#87).
+        assertEquals(Reorder.placeFree(dock, "a", 3, gap), Reorder.freePreview(dock, 0, 3, gap))
+    }
 }

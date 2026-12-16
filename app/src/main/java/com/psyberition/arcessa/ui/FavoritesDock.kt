@@ -112,6 +112,8 @@ fun FavoritesDock(
         onBlocked = onReorderBlocked,
     )
     reorder.free = FreeDockSlots
+    // Hovering over a favorite moves it aside into the dragged one's slot, the swap a drop makes (#95).
+    reorder.previewSwap = true
     reorder.onMenuInterrupted = actions.onMenuInterrupted
     // A sorted dock can't be rearranged, but in Grid home mode its favorites can still be dragged out to Home (#90).
     reorder.dragOutWhenDisabled = dockToHome != null
