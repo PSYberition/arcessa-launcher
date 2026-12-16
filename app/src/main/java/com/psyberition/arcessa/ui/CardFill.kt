@@ -16,7 +16,7 @@ import com.psyberition.arcessa.data.RenderedIcon
 data class CardBackgroundChoice(
     val mode: CardBackground = CardBackground.Surface,
     val customColor: Int = DEFAULT_CUSTOM_COLOR,
-    /** Cards > Border: true or false, or null to follow the screen's Border. */
+    /** Cards > Border: true or false, or null to follow the Border of the screen the card is on. */
     val border: Boolean? = null,
 )
 
@@ -69,7 +69,22 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
             labelShadow = styled.contentShadow != null || styled.fill.alpha < 0.9f,
         )
     }
-    // Cards > Border, once set, decides the outline of every card; until then it follows the screen.
-    val border = choice.border ?: return fill
-    return fill.copy(border = if (border) fill.label.copy(alpha = com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA) else null)
+    // Cards > Border, once set, decides the outline of every card; until then it follows the screen's
+    // Border. Only Surface-style cards carry that outline already, so the others take it from here.
+    val borderOn = choice.border ?: (surface.border != null)
+    if (!borderOn) return if (fill.border == null) fill else fill.copy(border = null)
+    if (fill.border != null) return fill
+    val solid = spec is CardFillSpec.Solid
+    return fill.copy(border = fill.label.copy(alpha = cardBorderAlpha(solid)))
 }
+
+/**
+ * The outline alpha of a card with Border on: surfaces use [com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA],
+ * which reads fine on their dark or see-through fill. Adaptive and Custom cards are a solid, often
+ * mid-tone icon colour, where 35% of the label colour barely shows, so their outline is stronger (#82).
+ */
+internal fun cardBorderAlpha(solid: Boolean): Float =
+    if (solid) SOLID_CARD_BORDER_ALPHA else com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA
+
+/** Outline alpha of Adaptive and Custom cards: the label colour at 80%, at least 3:1 against any fill. */
+internal const val SOLID_CARD_BORDER_ALPHA = 0.8f

@@ -5,6 +5,7 @@ import com.psyberition.arcessa.data.SettingsCategory.Defaults
 import com.psyberition.arcessa.data.SettingsCategory.Dock
 import com.psyberition.arcessa.data.SettingsCategory.Drawer
 import com.psyberition.arcessa.data.SettingsCategory.General
+import com.psyberition.arcessa.data.SettingsCategory.History
 import com.psyberition.arcessa.data.SettingsCategory.Home
 import com.psyberition.arcessa.data.SettingsCategory.Search
 import com.psyberition.arcessa.data.SettingsCategory.System
@@ -27,18 +28,20 @@ class CategoryDockTest {
 
     @Test
     fun dockOrderIsFixed() {
-        assertEquals(listOf(General, Cards, Home, Dock, Search, Drawer, Defaults, System), SettingsCategory.entries)
+        assertEquals(listOf(General, Cards, Home, History, Dock, Search, Drawer, Defaults, System), SettingsCategory.entries)
     }
 
     @Test
     fun defaultsAndSystemShareTheLastPage() {
-        assertEquals(listOf(listOf(General, Cards, Home, Dock, Search), listOf(Drawer, Defaults, System)), CategoryDock.pages(5))
-        assertEquals(listOf(listOf(General, Cards, Home, Dock, Search, Drawer, Defaults, System)), CategoryDock.pages(8))
-        // Six fit: the first six fill page 1, Defaults and System get page 2.
-        assertEquals(listOf(listOf(General, Cards, Home, Dock, Search, Drawer), listOf(Defaults, System)), CategoryDock.pages(6))
-        assertEquals(listOf(listOf(General, Cards, Home), listOf(Dock, Search, Drawer), listOf(Defaults, System)), CategoryDock.pages(3))
-        assertEquals(8, CategoryDock.pages(1).size)
-        assertEquals(listOf(Search, Drawer, Defaults, System), CategoryDock.pages(4).last())
+        assertEquals(listOf(listOf(General, Cards, Home, History, Dock), listOf(Search, Drawer, Defaults, System)), CategoryDock.pages(5))
+        assertEquals(listOf(listOf(General, Cards, Home, History, Dock, Search, Drawer, Defaults, System)), CategoryDock.pages(9))
+        // Seven fit: the seven others fill page 1, Defaults and System get page 2.
+        assertEquals(listOf(listOf(General, Cards, Home, History, Dock, Search, Drawer), listOf(Defaults, System)), CategoryDock.pages(7))
+        // Six fit: six on page 1, the last other plus Defaults and System on page 2.
+        assertEquals(listOf(listOf(General, Cards, Home, History, Dock, Search), listOf(Drawer, Defaults, System)), CategoryDock.pages(6))
+        assertEquals(listOf(listOf(General, Cards, Home), listOf(History, Dock, Search), listOf(Drawer, Defaults, System)), CategoryDock.pages(3))
+        assertEquals(9, CategoryDock.pages(1).size)
+        assertEquals(listOf(Defaults, System), CategoryDock.pages(4).last())
     }
 
     @Test

@@ -205,6 +205,31 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun aRemovedMaxHistoryIsDroppedAndAFileWithOnlyItStillImports() {
+        // #84: history_max is no longer a setting, so it is dropped like an unknown key...
+        assertNull(SettingsBackup.expectedKind(SettingsBackup.MAIN, "history_max"))
+        val only = file(""""history_max": {"t": "i", "v": 30}""")
+        // ...but a file whose only setting is history_max is not refused as empty: it imports as a no-op.
+        assertEquals(SettingsBackup.ReadResult.Ok, SettingsBackup.check(only))
+        val plan = SettingsBackup.plan(SettingsBackup.MAIN, main, SettingsBackup.decode(only)!!.files.getValue(SettingsBackup.MAIN), hidden)
+        assertTrue(plan.toString(), plan.isEmpty())
+        // A wrong type is dropped too, not refused.
+        assertEquals(SettingsBackup.ReadResult.Ok, SettingsBackup.check(file(""""history_max": {"t": "s", "v": "lots"}""")))
+        // Other files' history_max keys don't count.
+        assertEquals(
+            SettingsBackup.ReadResult.Empty,
+            SettingsBackup.check("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa_tag_names": {"history_max": {"t": "i", "v": 3}}}}"""),
+        )
+        // An older file with real settings beside it still imports those.
+        val mixed = SettingsBackup.decode(file(""""history_max": {"t": "i", "v": 30}, "left_handed": {"t": "b", "v": true}"""))!!
+        val mixedPlan = SettingsBackup.plan(SettingsBackup.MAIN, emptyMap(), mixed.files.getValue(SettingsBackup.MAIN), hidden)
+        assertEquals(Value.B(true), mixedPlan["left_handed"])
+        assertFalse("history_max" in mixedPlan)
+        // Exports never write it again.
+        assertFalse("history_max" in SettingsBackup.exportable(SettingsBackup.MAIN, mapOf("history_max" to Value.I(30)), hidden))
+    }
+
+    @Test
     fun aFileWithNoSettingsIsRejected() {
         assertEquals(SettingsBackup.ReadResult.Empty, SettingsBackup.check("""{"format": "arcessa-settings", "version": 1, "files": {}}"""))
         assertEquals(SettingsBackup.ReadResult.Empty, SettingsBackup.check(file("")))

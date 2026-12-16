@@ -65,7 +65,6 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.text.input.ImeAction
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.AppEntry
-import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.IconPackInfo
 import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.IconShape
@@ -78,7 +77,7 @@ import com.psyberition.arcessa.data.SettingAvailability
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
+enum class SettingsDialog { IconPack, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 internal val DialogOptionIconSize = 32.dp
@@ -203,55 +202,6 @@ private fun PickerAppIcon(iconKey: String, vm: AppListViewModel, iconEpoch: Int)
     val shown = icon
     if (shown != null) Image(shown.image, contentDescription = null, modifier = Modifier.size(DialogOptionIconSize))
     else Spacer(Modifier.size(DialogOptionIconSize))
-}
-
-/**
- * Sets how many entries History shows: a number from 1 to 100 typed in a field, or Default, which goes
- * back to what fits the screen ([fit], when known). History scrolls only when the number is more than fits.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun HistoryMaxDialog(
-    current: Int?,
-    fit: Int?,
-    onSave: (Int?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var text by rememberSaveable { mutableStateOf((current ?: fit)?.toString().orEmpty()) }
-    val parsed = History.parseLimit(text)
-    val invalid = text.isNotEmpty() && parsed == null
-    LauncherDialog(onDismiss) {
-        DialogTitle("Max history")
-        Column(Modifier.padding(horizontal = 24.dp)) {
-            DialogTextField(
-                value = text,
-                onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) text = it },
-                hint = "Number of entries",
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                onDone = { parsed?.let(onSave) },
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = when {
-                    invalid -> "Enter a number from 1 to ${History.MAX_ENTRIES}."
-                    fit != null -> "Default: $fit, which is what fits on your screen. History scrolls only if the number is higher."
-                    else -> "Default: as many as fit on your screen. History scrolls only if the number is higher."
-                },
-                color = if (invalid) androidx.compose.ui.graphics.Color(0xFFE57373) else LocalSurface.current.contentMuted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillButton("Default", { onSave(null) })
-            PillButton("Cancel", onDismiss)
-            PillButton("Save", { parsed?.let(onSave) }, primary = true, enabled = parsed != null)
-        }
-    }
 }
 
 /**
