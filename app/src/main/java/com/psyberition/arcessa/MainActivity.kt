@@ -107,6 +107,9 @@ import com.psyberition.arcessa.ui.IconPackDialog
 import com.psyberition.arcessa.ui.IconShapeDialog
 import com.psyberition.arcessa.ui.ArcessaTheme
 import com.psyberition.arcessa.ui.LocalSurface
+import com.psyberition.arcessa.ui.LocalCardBackground
+import com.psyberition.arcessa.ui.CardBackgroundChoice
+import com.psyberition.arcessa.ui.CardBackgroundDialog
 import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
@@ -400,10 +403,13 @@ class MainActivity : FragmentActivity() {
             ArcessaTheme {
               ProvideMotion {
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
+                val cardIconStyle by viewModel.iconStyle.collectAsState()
+                val customCardColor by viewModel.customCardColor.collectAsState()
                 val leftHanded by viewModel.leftHanded.collectAsState()
                 CompositionLocalProvider(
                     LocalSurface provides rememberSurfacePalette(surfaceStyle),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
+                    LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor),
                 ) {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
@@ -572,7 +578,6 @@ class MainActivity : FragmentActivity() {
                         stopResets = stopResets,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onOpenDrawer = {
                             focusManager.clearFocus(force = true)
@@ -589,7 +594,6 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onBack = { page = Page.Home },
                         onOpenSettings = {
@@ -807,6 +811,7 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val updateRows = updater.settingRows()
     val style by viewModel.iconStyle.collectAsState()
+    val customCardColor by viewModel.customCardColor.collectAsState()
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val shortcutsAccess by viewModel.shortcutsAccess.collectAsState()
@@ -990,6 +995,13 @@ private fun SettingsScreen(
             },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.CardBackground -> CardBackgroundDialog(
+            selected = style.cardBackground,
+            customColor = customCardColor,
+            onSelect = { viewModel.setCardBackground(it) },
+            onCustomColor = { viewModel.setCustomCardColor(it) },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.DockOrder -> DockOrderDialog(
             selected = dockSort,
             onSelect = {
@@ -1137,7 +1149,7 @@ private fun SettingsScreen(
                 SettingId.Tags -> dialog = SettingsDialog.Tags
                 SettingId.LargeIcons -> viewModel.setLargeIcons(!style.large)
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
-                SettingId.ColoredCards -> viewModel.setColoredCards(!style.coloredCards)
+                SettingId.CardBackground -> dialog = SettingsDialog.CardBackground
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
