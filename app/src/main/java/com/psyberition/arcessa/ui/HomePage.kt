@@ -712,7 +712,10 @@ fun FreeArrangeHome(
                     undo = undo,
                     onUndo = homeActions.onUndo,
                     onTimeout = { homeActions.onDismissRemoval(undo.id) },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    // Above the bottom row, on the thumb's side, so it never covers a Home card.
+                    modifier = Modifier
+                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                        .padding(bottom = cellHeight + 8.dp),
                 )
             }
         }
