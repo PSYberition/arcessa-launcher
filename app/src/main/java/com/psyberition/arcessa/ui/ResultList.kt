@@ -170,9 +170,10 @@ private fun ResultCard(
 ) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
     val press = rememberPressMotion()
-    // "Colored cards": the card is filled with the icon's background colour (contacts: photo pastel
-    // or the surface style); otherwise transparent.
-    val (cardColor, labelColor) = cardFill(icon)
+    // The card is filled by the card background choice (Surface style, Adaptive or Custom color).
+    val card = cardFill(icon)
+    val cardColor = card.fill
+    val labelColor = card.label
     val haptics = LocalHapticFeedback.current
     // Large corners only on the outer corners of the block of cards (see [cardCorners]); the card fill
     // and the press highlight both follow this shape.
@@ -184,6 +185,7 @@ private fun ResultCard(
         .then(press.modifier)
         .clip(shape)
         .then(if (cardColor != null) Modifier.background(cardColor) else Modifier)
+        .then(card.border?.let { Modifier.border(1.dp, it, shape) } ?: Modifier)
         .then(
             // With the free-arranged home page on, holding a card can also drag it there, so the
             // menu opens when the finger lifts without moving (like the dock), not at the hold time.
@@ -232,7 +234,7 @@ private fun ResultCard(
                 text = item.label,
                 modifier = Modifier.fillMaxWidth(),
                 color = labelColor,
-                style = MaterialTheme.typography.labelMedium.let { if (cardColor != null) it else it.copy(shadow = LabelShadow) },
+                style = MaterialTheme.typography.labelMedium.let { if (cardColor != null && !card.labelShadow) it else it.copy(shadow = LabelShadow) },
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -240,7 +242,7 @@ private fun ResultCard(
         }
         else -> Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
             val label: @Composable (TextAlign) -> Unit = { align ->
-                CardLabel(item.label, align, labelColor, onCard = cardColor != null, Modifier.weight(1f))
+                CardLabel(item.label, align, labelColor, onCard = cardColor != null && !card.labelShadow, Modifier.weight(1f))
             }
             if (iconOnRight) {
                 label(TextAlign.End)
