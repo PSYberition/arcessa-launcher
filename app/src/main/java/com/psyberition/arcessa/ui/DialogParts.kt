@@ -259,7 +259,7 @@ private val DestructiveRed = Color(0xFFB3261E)
 
 /** A pill-shaped text button. [primary] fills it white; [destructive] fills it error red. */
 @Composable
-internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false) {
+internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onDisabledClick: (() -> Unit)? = null) {
     val surface = LocalSurface.current
     val fg = if (destructive) Color.White else if (primary) surface.primaryContent else surface.content
     val bg = when {
@@ -272,7 +272,14 @@ internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = 
             .height(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            // A disabled button with [onDisabledClick] still answers a tap, so it can say why it is disabled.
+            .then(
+                when {
+                    enabled -> Modifier.clickable(onClick = onClick)
+                    onDisabledClick != null -> Modifier.clickable(onClick = onDisabledClick)
+                    else -> Modifier.clickable(enabled = false, onClick = onClick)
+                },
+            )
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,

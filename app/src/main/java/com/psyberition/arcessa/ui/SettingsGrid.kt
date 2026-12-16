@@ -375,7 +375,7 @@ fun buildSettingEntries(
     ))
 
     val dock = category(SettingsCategory.Dock, surfaceRows(SettingsCategory.Dock, SurfaceArea.Dock) + listOf(
-        grid(SettingsCategory.Dock, GridSurface.Dock, "Grid"),
+        grid(SettingsCategory.Dock, GridSurface.Dock, "Grid size"),
         nameTags(SettingsCategory.Dock, GridSurface.Dock),
         SettingEntry(
             SettingId.DockOrder, "Order", SettingKind.Choice, category = SettingsCategory.Dock,
