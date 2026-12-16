@@ -6,6 +6,12 @@ import com.psyberition.arcessa.ui.SettingKind
 import com.psyberition.arcessa.ui.buildSettingEntries
 import com.psyberition.arcessa.ui.palette
 import com.psyberition.arcessa.ui.withBorder
+import com.psyberition.arcessa.ui.customSurfacePalette
+import com.psyberition.arcessa.ui.solidCardBorder
+import com.psyberition.arcessa.ui.SOLID_BORDER_CONTRAST
+import com.psyberition.arcessa.data.contrastRatio
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.psyberition.arcessa.ui.AppInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,8 +39,8 @@ class SurfaceBorderTest {
         for (style in styles) assertNull("$style", style.palette.withBorder(false).border)
     }
 
-    @Test fun borderOnOutlinesEveryStyleInItsTextColourAt35Percent() {
-        for (style in styles) {
+    @Test fun borderOnOutlinesSeeThroughStylesInTheirTextColourAt35Percent() {
+        for (style in listOf(SurfaceStyle.Dark, SurfaceStyle.Transparent)) {
             val base = style.palette
             val bordered = base.withBorder(true)
             val border = bordered.border
@@ -46,6 +52,18 @@ class SurfaceBorderTest {
         }
         // Transparent with Border on: still no fill, but outlined.
         assertEquals(0f, SurfaceStyle.Transparent.palette.withBorder(true).fill.alpha, 0f)
+    }
+
+    @Test fun borderOnOutlinesAnOpaqueCustomSurfaceWithAShadeOfItsFill() {
+        for (color in listOf(0xFF37474F.toInt(), 0xFFFFFFFF.toInt(), 0xFF808080.toInt(), 0xFFE53935.toInt())) {
+            val base = customSurfacePalette(color)
+            val border = base.withBorder(true).border
+            assertNotNull(border)
+            assertEquals(1f, border!!.alpha, 0f)
+            assertEquals(Color(solidCardBorder(color)), border)
+            assertTrue(contrastRatio(border.toArgb(), color) >= SOLID_BORDER_CONTRAST)
+            assertNull(base.withBorder(false).border)
+        }
     }
 
     @Test fun theBorderToggleSitsRightAfterSurfaceStyleAndIsOffByDefault() {

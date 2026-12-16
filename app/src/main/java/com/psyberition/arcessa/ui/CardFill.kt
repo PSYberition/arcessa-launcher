@@ -76,17 +76,20 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
     val borderOn = choice.border ?: (surface.border != null)
     if (!borderOn) return if (fill.border == null) fill else fill.copy(border = null)
     if (fill.border != null) return fill
-    if (spec is CardFillSpec.Solid && fill.fill != null) {
-        // Adaptive and Custom cards: the outline is a shade of the card's own fill (#108).
-        return fill.copy(border = Color(solidCardBorder(fill.fill.toArgb())))
+    val opaqueFill = fill.fill?.takeIf { it.alpha >= OPAQUE_FILL_ALPHA }
+    if (opaqueFill != null) {
+        // Adaptive and Custom cards, and opaque Surface-style cards (Custom, For you) (#108, #122):
+        // the outline is a shade of the card's own fill.
+        return fill.copy(border = Color(solidCardBorder(opaqueFill.toArgb())))
     }
     return fill.copy(border = fill.label.copy(alpha = com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA))
 }
 
 /**
- * The outline of an Adaptive or Custom card whose opaque fill is [fill] (ARGB) (#108): a tint of the
- * fill's own hue. It moves toward white while the fill is dark enough for white to reach 3:1, and
- * otherwise toward black, stopping at the smallest step that gives at least 3:1 against the fill, so the
+ * The outline of a card or surface whose opaque fill is [fill] (ARGB) (#108, #122): a tint of the
+ * fill's own hue. It moves toward white while the fill is dark enough for white to reach the minimum, and
+ * otherwise toward black, stopping at the smallest step that gives at least [SOLID_BORDER_CONTRAST]
+ * against the fill, so the
  * outline stays close to the card and keeps its hue (grey fills get a grey outline).
  */
 fun solidCardBorder(fill: Int): Int {
@@ -109,5 +112,12 @@ private fun mixChannel(color: Int, target: Int, step: Int): Int {
     return out
 }
 
-/** Minimum contrast of an Adaptive or Custom card outline against its fill (#108). */
-const val SOLID_BORDER_CONTRAST = 3.0
+/**
+ * Minimum contrast of a card or surface outline against its fill. 3:1 for #108; raised to 3.75:1 by #122
+ * so Adaptive outlines stand out as clearly as the others. Higher targets push mid-tone outlines to
+ * near-black and lose the hue to rounding; 3.75 keeps it.
+ */
+const val SOLID_BORDER_CONTRAST = 3.75
+
+/** Fills at least this opaque get an outline derived from their own colour; see-through ones keep the text-colour outline. */
+internal const val OPAQUE_FILL_ALPHA = 0.9f
