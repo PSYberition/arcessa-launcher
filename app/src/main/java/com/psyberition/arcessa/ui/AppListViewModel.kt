@@ -47,6 +47,7 @@ import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
 import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DockFullPrompt
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HomeLayout
@@ -236,19 +237,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val dockRows: StateFlow<Int> = repository.dockRows
     fun setDockRows(rows: Int) {
         val spec = repository.gridSettings.value[GridSurface.Dock]
-        val oldRows = DockRows.clamp(repository.dockRows.value, _dockRowsMax.value)
-        val prevRows = repository.dockRows.value
+        val oldRows = dockRowsNow()
+        val prev = dockSaved()
         repository.setDockRows(rows)
-        val newRows = DockRows.clamp(rows, _dockRowsMax.value)
-        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), newRows, spec, prevRows)
+        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), dockRowsNow(), spec, prev)
     }
+
+    /** The dock's rows right now: the screen's most on Auto ([DockRows.effective]), otherwise the chosen rows within it. */
+    private fun dockRowsNow(): Int = DockRows.effective(repository.dockRows.value, repository.dockRowsAuto.value, _dockRowsMax.value)
+
+    /** The dock's saved rows choice and Auto flag, for undoing a size change. */
+    private class DockSaved(val rows: Int, val auto: Boolean)
+    private fun dockSaved() = DockSaved(repository.dockRows.value, repository.dockRowsAuto.value)
 
     /** The columns a dock row has with [spec]: the chosen grid size, or for Auto what fits one row. */
     private fun dockColumns(spec: GridSpec): Int =
         GridSize.clamp(spec.columns, getApplication<Application>().resources.configuration.smallestScreenWidthDp) ?: favoriteRowCapacity()
 
     /** What the dock was before a size change, kept for a moment so two changes made together undo as one. */
-    private class DockSizeBase(val stored: List<String>, val spec: GridSpec, val rows: Int, val at: Long)
+    private class DockSizeBase(val stored: List<String>, val spec: GridSpec, val saved: DockSaved, val at: Long)
 
     private var dockSizeBase: DockSizeBase? = null
 
@@ -257,10 +264,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * saved): favorites that no longer fit move at once to the next free slot (see [DockSlots.resize]), and a
      * notice with Undo puts back the size and the positions. [prevSpec] and [prevRows] are what was saved before.
      */
-    private fun resizeDock(oldColumns: Int, oldRows: Int, newColumns: Int, newRows: Int, prevSpec: GridSpec, prevRows: Int) {
+    private fun resizeDock(oldColumns: Int, oldRows: Int, newColumns: Int, newRows: Int, prevSpec: GridSpec, prevSaved: DockSaved) {
         val now = System.nanoTime()
-        val base = dockSizeBase?.takeIf { now - it.at < SIZE_BASE_WINDOW_NS }?.let { DockSizeBase(it.stored, it.spec, it.rows, now) }
-            ?: DockSizeBase(favoriteStore.entries.value, prevSpec, prevRows, now)
+        val base = dockSizeBase?.takeIf { now - it.at < SIZE_BASE_WINDOW_NS }?.let { DockSizeBase(it.stored, it.spec, it.saved, now) }
+            ?: DockSizeBase(favoriteStore.entries.value, prevSpec, prevSaved, now)
         dockSizeBase = base
         if (!favoriteStore.slotsMigrated || (oldColumns == newColumns && oldRows == newRows)) return
         val links = directory.value.links
@@ -271,7 +278,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             // The raw setters: putting the size back must not move anything again.
             favoriteStore.change { base.stored }
             repository.setGridSpec(GridSurface.Dock, base.spec)
-            repository.setDockRows(base.rows)
+            repository.setDockRows(base.saved.rows)
+            repository.setDockRowsAuto(base.saved.auto)
         }
     }
 
@@ -296,6 +304,17 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (_sizeNotice.value?.id == id) _sizeNotice.value = null
     }
 
+    /** Whether the dock's rows are on Auto (as many as the screen allows). */
+    val dockRowsAuto: StateFlow<Boolean> = repository.dockRowsAuto
+    fun setDockRowsAuto(auto: Boolean) {
+        val spec = repository.gridSettings.value[GridSurface.Dock]
+        val oldRows = dockRowsNow()
+        val prev = dockSaved()
+        repository.setDockRowsAuto(auto)
+        // Auto rows uses as many rows as fit; what no longer fits follows the resize rule.
+        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), dockRowsNow(), spec, prev)
+    }
+
     private val _dockRowsMax = MutableStateFlow(
         DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
     )
@@ -305,6 +324,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private val _dockRowsShown = MutableStateFlow(1)
 
     private val _dockColumnsShown = MutableStateFlow(1)
+
+    /** How many dock positions a row has right now, which is what Auto columns means for the dock. */
+    val dockPerRow: StateFlow<Int> = _dockColumnsShown.asStateFlow()
 
     /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
     fun reportDockRows(max: Int, rows: Int, perRow: Int) {
@@ -320,11 +342,24 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     val favoriteKeys: StateFlow<List<String>> = favoriteStore.entries
 
+    private val _dockFullPrompt = MutableStateFlow<DockFullPrompt?>(null)
+
+    /** Set when a favorite could not be added because the dock is full; the screen shows a snackbar that leads to the dock's grid size. */
+    val dockFullPrompt: StateFlow<DockFullPrompt?> = _dockFullPrompt.asStateFlow()
+    fun dismissDockFullPrompt() { _dockFullPrompt.value = null }
+
+    private val _settingsFocus = MutableStateFlow<String?>(null)
+
+    /** The settings row Settings should scroll to when it opens (see [openSettingsAt]); cleared once it has. */
+    val settingsFocus: StateFlow<String?> = _settingsFocus.asStateFlow()
+    fun openSettingsAt(id: String) { _settingsFocus.value = id }
+    fun consumeSettingsFocus() { _settingsFocus.value = null }
+
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
-        // Only truly empty slots are room: a hidden or unloaded favorite holds its slot.
+        // Only truly empty slots are room: a hidden or unloaded favorite holds its slot, and a #empty gap is room.
         if (!DockSlots.hasRoom(favoriteStore.entries.value, directory.value.links, capacity)) {
-            toast("Favorites are full ($capacity). Remove one first.")
+            _dockFullPrompt.value = DockFullPrompt(capacity, System.nanoTime())
             return
         }
         favoriteStore.change { Favorites.add(it, item.historyKey, directory.value.links) }
@@ -714,11 +749,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             pendingHomeResize = HomeResize(_homeColumns.value, _homeCapacity.value, System.nanoTime(), repository.gridSettings.value[surface])
         }
         val prevSpec = repository.gridSettings.value[surface]
-        val prevRows = repository.dockRows.value
+        val prevSaved = dockSaved()
         repository.setGridSpec(surface, spec)
         if (surface == GridSurface.Dock && spec.columns != prevSpec.columns) {
-            val rows = DockRows.clamp(prevRows, _dockRowsMax.value)
-            resizeDock(dockColumns(prevSpec), rows, dockColumns(spec), rows, prevSpec, prevRows)
+            val rows = dockRowsNow()
+            resizeDock(dockColumns(prevSpec), rows, dockColumns(spec), rows, prevSpec, prevSaved)
         }
     }
 

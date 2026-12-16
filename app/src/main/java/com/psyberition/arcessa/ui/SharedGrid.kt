@@ -89,7 +89,7 @@ import com.psyberition.arcessa.data.ScreenSpec
  * Items for which [fullSpan] is true take a whole row (headers). They end the row being filled, so
  * a lone item before one sits in the thumb's column.
  *
- * [columns] is the grid size (Settings > Grid size). One column puts every card on its own
+ * [columns] is the grid size (Settings, on its own grid size card). One column puts every card on its own
  * full-width row; two is the classic grid above; three or more tile the single-column look: each
  * row holds [columns] equal cells filled by the same [HandOrder] rule, with every card's icon on the
  * thumb's side, as in one column. See [gridRows].

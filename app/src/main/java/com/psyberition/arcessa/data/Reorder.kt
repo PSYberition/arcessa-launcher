@@ -63,4 +63,36 @@ object Reorder {
      */
     fun isOutside(x: Float, y: Float, left: Float, top: Float, right: Float, bottom: Float, margin: Float): Boolean =
         x < left - margin || x > right + margin || y < top - margin || y > bottom + margin
+
+    /**
+     * Whether [key] moves to a new slot without easing there (issue #47: no animation for an action the
+     * user already made). True for the slot in the user's hand, and for [dropped], the slot the user just
+     * put down, which lands exactly where it was released. Every other slot eases: the ones a drag pushes
+     * aside, the one a swap displaces, and moves made by the screen reader's Move actions.
+     */
+    fun <T> snapsIntoPlace(key: T, lifted: T?, dropped: T?): Boolean = key == lifted || (dropped != null && key == dropped)
+
+    /**
+     * Whether the slot put down eases from the finger to its slot afterwards. Only when the drag was
+     * cancelled or ended outside, so it goes back: a drop the user finished inside the list stays put.
+     */
+    fun settlesAfterDrop(cancel: Boolean, outside: Boolean): Boolean = cancel || outside
+
+    /**
+     * How a lifted slot ends up once it is put down. Decided from the release as it happened, before the
+     * drag state is cleared, so the release path can't read a flag that was already reset.
+     */
+    enum class Release { SNAP, SETTLE_BACK, REMOVE }
+
+    /**
+     * The release of a lifted slot: [REMOVE] when it was let go outside a list that removes on drop (not
+     * an external drag, not [cancel]); otherwise [SETTLE_BACK] when the drag was cancelled or ended
+     * outside, so the slot eases home; otherwise [SNAP], a drop the user finished inside the list, which
+     * lands where it was released.
+     */
+    fun release(cancel: Boolean, outside: Boolean, external: Boolean, removesOutside: Boolean): Release = when {
+        !external && !cancel && outside && removesOutside -> Release.REMOVE
+        settlesAfterDrop(cancel, outside) -> Release.SETTLE_BACK
+        else -> Release.SNAP
+    }
 }

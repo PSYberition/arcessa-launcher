@@ -108,7 +108,7 @@ class AppRepository(
     }
 
     /**
-     * The screen-size default of the card lists' columns (Auto under Settings > Grid size): one
+     * The screen-size default of the card lists' columns (Auto under Settings, on its own grid size card): one
      * column when smallest width / font scale is below 400, two otherwise (see [SingleColumn]).
      */
     private val _autoSingleColumn = MutableStateFlow(resolveAutoSingleColumn())
@@ -128,7 +128,7 @@ class AppRepository(
     }
 
     /**
-     * Grid size and name tags for each surface (Settings > Grid size). The first launch after the
+     * Grid size and name tags for each surface (Settings, on its own grid size card). The first launch after the
      * update turns the old "Single column" choice (only written when the user flipped it, so a
      * missing key means never set) into the matching grid sizes, so no layout changes.
      */
@@ -146,12 +146,21 @@ class AppRepository(
     }
 
     /**
-     * "Rows" of the dock (Settings > Grid size > Dock): how many rows the user chose, [DockRows.DEFAULT]
+     * "Rows" of the dock (Settings > Dock): how many rows the user chose, [DockRows.DEFAULT]
      * (one, the dock as it always was) until changed. The screen may allow fewer right now (see
      * [DockRows.maxRows]); the choice is kept as made, so it comes back on a taller screen.
      */
     private val _dockRows = MutableStateFlow(prefs.getInt(DockRows.PREF, DockRows.DEFAULT).coerceIn(1, DockRows.MAX))
     val dockRows: StateFlow<Int> = _dockRows.asStateFlow()
+
+    /** Whether the dock's rows are on Auto (Settings > Dock > Grid size); the chosen rows above are kept as they were. */
+    private val _dockRowsAuto = MutableStateFlow(prefs.getBoolean(DockRows.PREF_AUTO, false))
+    val dockRowsAuto: StateFlow<Boolean> = _dockRowsAuto.asStateFlow()
+
+    fun setDockRowsAuto(auto: Boolean) {
+        _dockRowsAuto.value = auto
+        prefs.edit().putBoolean(DockRows.PREF_AUTO, auto).apply()
+    }
 
     fun setDockRows(rows: Int) {
         val value = rows.coerceIn(1, DockRows.MAX)
@@ -787,7 +796,7 @@ class AppRepository(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val PREF_ICON_PACK = "icon_pack"
         const val PREF_HISTORY_MAX = "history_max"
         const val ICON_CACHE_SIZE = 384

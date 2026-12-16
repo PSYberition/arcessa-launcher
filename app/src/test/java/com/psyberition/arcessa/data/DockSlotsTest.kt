@@ -256,4 +256,33 @@ class DockSlotsTest {
         // A corner of a 2-row dock: nothing past the thumb-side edge or below the bottom row.
         assertEquals(setOf("Move left", "Move up"), ScreenMoves.forSlot(0, 3, 6, false).map { it.label }.toSet())
     }
+
+    // ---- Add to dock on a dock with gaps (#56 snackbar, slot room check) ----
+
+    @Test fun aDockWithAGapThatLooksFullStillTakesAFavorite() {
+        // 4 slots, 3 favorites and a gap left by a removal: 3 shown is not "full", the gap is room.
+        val stored = listOf("app:a", E, "app:c", "app:d")
+        assertEquals(3, DockSlots.usedCount(stored, none, 4))
+        assertTrue(DockSlots.hasRoom(stored, none, 4))
+        assertEquals(listOf("app:a", "app:new", "app:c", "app:d"), Favorites.add(stored, "app:new", none))
+        // Without the gap it is full, and adding is what the "Favorites are full" snackbar answers.
+        val full = listOf("app:a", "app:b", "app:c", "app:d")
+        assertFalse(DockSlots.hasRoom(full, none, 4))
+        // A hidden favorite holds its slot, so it is not room either.
+        assertFalse(DockSlots.hasRoom(listOf("app:a", "app:h", "app:c", "app:d"), none, 4))
+    }
+
+    // ---- Auto rows (#56 dock_rows_auto) with the slot model ----
+
+    @Test fun autoRowsUsesAsManyRowsAsFitAndOverflowFollowsTheResizeRule() {
+        assertEquals(3, DockRows.effective(chosen = 1, auto = true, max = 3))
+        assertEquals(1, DockRows.effective(chosen = 1, auto = false, max = 3))
+        // 3 rows of 3 with items up high; Auto off and back to 1 row: what no longer fits moves to free slots.
+        val stored = listOf("a", E, "c", "d", E, E, "g")
+        val after = DockSlots.resize(stored, 3, 3, 1, none)
+        assertEquals(listOf("a", "d", "c", "g"), after)
+        assertEquals(setOf("a", "c", "d", "g"), after.toSet())
+        // Turning Auto on (1 row to 3) grows the grid and moves nothing.
+        assertEquals(stored, DockSlots.resize(stored, 3, 3, 3, none))
+    }
 }
