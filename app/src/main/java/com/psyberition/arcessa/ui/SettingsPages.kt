@@ -221,6 +221,27 @@ fun CreditsPage(app: AppInfo, onBack: () -> Unit) {
     }
 }
 
+/**
+ * System > Arcessa Launcher (1.6): a context card with the version, credits, links and the open-source
+ * libraries. It replaces the old navy Credits page and follows the Surface style like every window.
+ */
+@Composable
+fun AboutWindow(app: AppInfo, onDismiss: () -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    fun open(url: String) = try { uri.openUri(url) } catch (_: Exception) { }
+    SettingsDialogFrame(title = app.name, onDismiss = onDismiss) {
+        DialogNote("Version " + app.versionName + " (build " + app.versionCode + ")\n" + app.packageName + "\nMade by PSYberition  ·  © 2026 PSYberition")
+        if (Distribution.SHOW_DONATE_LINK) {
+            DialogOptionRow("Support / Donate", false, { open(SPONSORS_URL) }, subtitle = "github.com/sponsors/PSYberition") {}
+        }
+        DialogOptionRow("Privacy policy", false, { open(PRIVACY_POLICY_URL) }, subtitle = "Everything stays on your device") {}
+        DialogOptionRow("Source code", false, { open(SOURCE_URL) }, subtitle = "github.com/PSYberition/arcessa-launcher") {}
+        DialogOptionRow("License", false, { open(LICENSE_URL) }, subtitle = "GNU General Public License v3.0") {}
+        DialogNote("Open-source libraries")
+        for ((name, license) in Libraries) DialogOptionRow(name, false, {}, subtitle = license) {}
+    }
+}
+
 /** Loads the installed icon packs off the main thread. */
 @Composable
 fun rememberIconPacks(

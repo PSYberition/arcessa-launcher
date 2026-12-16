@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Arcessa isn't working as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! Nothing here is sent until you press Submit, so check the details below first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open Settings\n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Arcessa version
+  - type: dropdown
+    id: flavor
+    attributes:
+      label: Build
+      options:
+        - GitHub
+        - Play
+        - F-Droid
+        - Demo
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+  - type: input
+    id: device
+    attributes:
+      label: Device model

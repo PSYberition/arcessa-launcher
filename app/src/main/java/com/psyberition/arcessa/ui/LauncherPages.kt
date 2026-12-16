@@ -1,5 +1,6 @@
 package com.psyberition.arcessa.ui
 
+import com.psyberition.arcessa.data.SurfaceArea
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -321,7 +322,7 @@ fun HistoryScreen(
                         onPick = ::runInSearchApp,
                         onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
                     )
-                } else FavoritesDock(
+                } else ProvideAreaSurface(SurfaceArea.Dock) { FavoritesDock(
                     slotItems = dockItems,
                     iconSize = dockIconSize,
                     slots = dockSlots,
@@ -337,10 +338,10 @@ fun HistoryScreen(
                     onReorderBlocked = {
                         viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
                     },
-                )
+                ) }
             },
             bottomBar = {
-                BottomBar(
+ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                     query = query,
                     onQueryChange = onQueryChange,
                     hint = when {
@@ -362,7 +363,7 @@ fun HistoryScreen(
                     },
                     searchDescription = "Open top result or search in the default search app",
                     onFocusChange = { searchFocused = it },
-                )
+                ) }
             },
         ) { frost, padding ->
             Box(Modifier.fillMaxSize()) {
@@ -389,7 +390,7 @@ fun HistoryScreen(
                     )
                 }
                 val resultList: @Composable () -> Unit = {
-                    ResultList(
+ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                         items = items,
                         actions = actions,
                         iconEpoch = iconEpoch,
@@ -403,7 +404,7 @@ fun HistoryScreen(
                         labels = listSpec.labels,
                         userScrollEnabled = scrollEnabled,
                         selectedKey = selectedKey,
-                    )
+                    ) }
                 }
                 if (searching || historyOverHome) {
                     // Search results, or (Free arrange) the history while the search bar is focused.
@@ -499,7 +500,13 @@ fun AppDrawerScreen(
     val pickedKeys = remember(tagBook, editingTag) { editingTag?.let { tagBook.appsWith(it) }.orEmpty() }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    val items = remember(directory, query) { directory.appResults(query) }
+    // Drawer > Exclude favorites: dock favorites are left out (but never while picking apps for a tag).
+    val drawerExcludeFavorites by viewModel.drawerExcludeFavorites.collectAsState()
+    val favoriteKeys by viewModel.favoriteKeys.collectAsState()
+    val items = remember(directory, query, drawerExcludeFavorites, favoriteKeys, editing) {
+        val all = directory.appResults(query)
+        if (drawerExcludeFavorites && !editing) all.filter { it.key !in favoriteKeys.toSet() } else all
+    }
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp

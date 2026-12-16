@@ -16,6 +16,8 @@ import com.psyberition.arcessa.data.RenderedIcon
 data class CardBackgroundChoice(
     val mode: CardBackground = CardBackground.Surface,
     val customColor: Int = DEFAULT_CUSTOM_COLOR,
+    /** Cards > Border: true or false, or null to follow the screen's Border. */
+    val border: Boolean? = null,
 )
 
 /** Provided once at the top (see MainActivity), so every card on every screen follows it. */
@@ -48,7 +50,8 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
         appColor = icon?.cardColor,
         appDarkLabel = icon?.darkLabel == true,
     )
-    return when (spec) {
+    val styled = (spec as? CardFillSpec.Style)?.let { rememberSurfacePalette(it.style) }
+    val fill = when (spec) {
         CardFillSpec.Surface -> CardFill(
             fill = surface.fill,
             label = surface.content,
@@ -60,5 +63,13 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
             fill = Color(spec.color),
             label = if (spec.darkLabel) Color(DARK_CARD_LABEL) else Color.White,
         )
+        is CardFillSpec.Style -> CardFill(
+            fill = styled!!.fill,
+            label = styled.content,
+            labelShadow = styled.contentShadow != null || styled.fill.alpha < 0.9f,
+        )
     }
+    // Cards > Border, once set, decides the outline of every card; until then it follows the screen.
+    val border = choice.border ?: return fill
+    return fill.copy(border = if (border) fill.label.copy(alpha = com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA) else null)
 }

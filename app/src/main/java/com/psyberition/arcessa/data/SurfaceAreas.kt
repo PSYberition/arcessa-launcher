@@ -1,0 +1,157 @@
+package com.psyberition.arcessa.data
+
+/**
+ * The parts of the launcher with their own Surface style and Border rows in Settings (1.6). General
+ * (the app-wide style) is not one of them: it keeps the original keys ([SurfaceStyle], [SurfaceStyle.PREF_BORDER]).
+ * [Cards] is the former Card background and keeps its keys ([CardBackground.PREF], [CardBackground.PREF_CUSTOM_COLOR]).
+ */
+enum class SurfaceArea(val id: String, val label: String) {
+    Cards("cards", "Cards"),
+    Home("home", "Home"),
+    Dock("dock", "Dock"),
+    Search("search", "Search"),
+    Drawer("drawer", "Drawer"),
+    ;
+
+    /** The saved choice: an [AreaStyle] name. Missing = [AreaStyle.Auto]. Cards uses [CardBackground.PREF]. */
+    val styleKey: String get() = "surface_style_" + id
+
+    /** The saved Custom colour of this area (ARGB int). Cards uses [CardBackground.PREF_CUSTOM_COLOR]. */
+    val customColorKey: String get() = "surface_custom_color_" + id
+
+    /** The saved Border toggle. Missing = follow General's Border. */
+    val borderKey: String get() = "surface_border_" + id
+}
+
+/** A choice on an area's Surface style row. [Adaptive] is offered only by Cards. */
+enum class AreaStyle(val label: String, val description: String) {
+    Dark("Dark", "Translucent black"),
+    Transparent("Transparent", "No fill"),
+    Auto("Auto", "Follow General"),
+    ForYou("For you", "Material You colors from your wallpaper"),
+    Custom("Custom", "A color you pick, just for this"),
+    Adaptive("Adaptive", "Each card takes its icon's color"),
+    ;
+
+    /** The fixed [SurfaceStyle] this choice is, or null for Auto and Adaptive. */
+    val style: SurfaceStyle?
+        get() = when (this) {
+            Dark -> SurfaceStyle.Dark
+            Transparent -> SurfaceStyle.Transparent
+            ForYou -> SurfaceStyle.ForYou
+            Custom -> SurfaceStyle.Custom
+            Auto, Adaptive -> null
+        }
+}
+
+/** One area's saved choice: style, its own custom colour and its Border (null = follow General). */
+data class AreaSurface(
+    val style: AreaStyle = AreaStyle.Auto,
+    val customColor: Int = SurfaceStyle.DEFAULT_CUSTOM_COLOR,
+    val border: Boolean? = null,
+)
+
+/** A surface as drawn: the style, the colour Custom uses, and whether it has an outline. */
+data class ResolvedSurface(val style: SurfaceStyle, val customColor: Int, val border: Boolean)
+
+/** Every area's saved choice plus General's; resolves what each area draws. */
+data class SurfaceChoices(
+    val general: SurfaceStyle = SurfaceStyle.Default,
+    val generalCustomColor: Int = SurfaceStyle.DEFAULT_CUSTOM_COLOR,
+    val generalBorder: Boolean = false,
+    val areas: Map<SurfaceArea, AreaSurface> = emptyMap(),
+) {
+    operator fun get(area: SurfaceArea): AreaSurface = areas[area] ?: AreaSurface()
+
+    fun with(area: SurfaceArea, surface: AreaSurface): SurfaceChoices = copy(areas = areas + (area to surface))
+
+    val resolvedGeneral: ResolvedSurface get() = ResolvedSurface(general, generalCustomColor, generalBorder)
+
+    /** What [area] draws: its own style, or General's when Auto (Adaptive, Cards only, draws General's surface under each card's colour). */
+    fun resolve(area: SurfaceArea): ResolvedSurface {
+        val choice = get(area)
+        val style = choice.style.style
+        return ResolvedSurface(
+            style = style ?: general,
+            customColor = if (style == null) generalCustomColor else choice.customColor,
+            border = choice.border ?: generalBorder,
+        )
+    }
+}
+
+object SurfaceAreas {
+    /** The choices a Surface style row offers, in the order the window lists them. */
+    fun options(area: SurfaceArea?): List<AreaStyle> = when (area) {
+        null -> listOf(AreaStyle.Dark, AreaStyle.Transparent, AreaStyle.ForYou, AreaStyle.Custom)
+        SurfaceArea.Cards -> listOf(AreaStyle.Dark, AreaStyle.Transparent, AreaStyle.Auto, AreaStyle.ForYou, AreaStyle.Custom, AreaStyle.Adaptive)
+        else -> listOf(AreaStyle.Dark, AreaStyle.Transparent, AreaStyle.Auto, AreaStyle.ForYou, AreaStyle.Custom)
+    }
+
+    /** A saved area choice; anything unknown (or never saved) is Auto. Adaptive only stands for Cards. */
+    fun parse(stored: String?, area: SurfaceArea): AreaStyle {
+        val style = AreaStyle.entries.firstOrNull { it.name == stored } ?: return AreaStyle.Auto
+        return if (style == AreaStyle.Adaptive && area != SurfaceArea.Cards) AreaStyle.Auto else style
+    }
+
+    /** Cards' choice from the saved [CardBackground]: Surface style (the old default) is Auto. */
+    fun cardsStyle(background: CardBackground): AreaStyle = when (background) {
+        CardBackground.Surface -> AreaStyle.Auto
+        CardBackground.Adaptive -> AreaStyle.Adaptive
+        CardBackground.Custom -> AreaStyle.Custom
+        CardBackground.Dark -> AreaStyle.Dark
+        CardBackground.Transparent -> AreaStyle.Transparent
+        CardBackground.ForYou -> AreaStyle.ForYou
+    }
+
+    /** The [CardBackground] saved for Cards' [style]; the inverse of [cardsStyle]. */
+    fun cardBackground(style: AreaStyle): CardBackground = when (style) {
+        AreaStyle.Auto -> CardBackground.Surface
+        AreaStyle.Adaptive -> CardBackground.Adaptive
+        AreaStyle.Custom -> CardBackground.Custom
+        AreaStyle.Dark -> CardBackground.Dark
+        AreaStyle.Transparent -> CardBackground.Transparent
+        AreaStyle.ForYou -> CardBackground.ForYou
+    }
+
+    /** The summary line of an area's Surface style row, such as "Auto (Dark)". */
+    fun summary(area: SurfaceArea, choices: SurfaceChoices): String {
+        val choice = choices[area].style
+        return if (choice == AreaStyle.Auto) "Auto (" + choices.general.label + ")" else choice.label
+    }
+}
+
+/**
+ * Name tags (1.6): the Cards row is the app-wide default; each screen's row is On, Off or Auto
+ * (follow Cards). A screen's saved [GridSize.labelsKey] is its explicit choice; no key is Auto.
+ */
+object NameTags {
+    /** The Cards row: the app-wide default. On for a fresh install. */
+    const val PREF_DEFAULT = "name_tags_default"
+    const val DEFAULT_ON = true
+
+    /** Set once installs from before 1.6 have had their old per-screen defaults written as explicit choices. */
+    const val PREF_AUTO_MIGRATED = "name_tags_auto_migrated"
+
+    /** What a screen shows: its own choice, or the Cards default when Auto. */
+    fun effective(choice: Boolean?, cardsDefault: Boolean): Boolean = choice ?: cardsDefault
+
+    /**
+     * Before 1.6 a screen with no saved choice used its own default ([GridSurface.labelsByDefault]).
+     * For an existing install (one that ran the grid size migration), the screens whose old default
+     * differs from Auto's (the dock, which had no names) get that default saved, so nothing changes on
+     * screen. Returns the keys and values to write.
+     */
+    fun legacyDefaults(existingInstall: Boolean, saved: (GridSurface) -> Boolean, cardsDefault: Boolean): Map<GridSurface, Boolean> {
+        if (!existingInstall) return emptyMap()
+        return GridSurface.entries
+            .filter { it.configurable && it != GridSurface.HiddenApps && !saved(it) && it.labelsByDefault != cardsDefault }
+            .associateWith { it.labelsByDefault }
+    }
+
+    /** The summary of a screen's Name tags row. */
+    fun summary(choice: Boolean?, cardsDefault: Boolean): String = when (choice) {
+        null -> "Auto (" + (if (cardsDefault) "On" else "Off") + ")"
+        true -> "On"
+        false -> "Off"
+    }
+}

@@ -141,8 +141,20 @@ class AppRepository(
     val gridSettings: StateFlow<GridSettings> = _gridSettings.asStateFlow()
 
     fun setGridSpec(surface: GridSurface, spec: GridSpec) {
-        _gridSettings.update { it.with(surface, spec) }
+        _gridSettings.update { it.with(surface, spec.copy(labels = it[surface].labels)) }
         gridStore.save(surface, spec)
+    }
+
+    /** A screen's Name tags: true or false, or null for Auto (follow Cards). */
+    fun setNameTags(surface: GridSurface, choice: Boolean?) {
+        _gridSettings.update { it.withLabelChoice(surface, choice) }
+        gridStore.saveLabels(surface, choice)
+    }
+
+    /** The Cards Name tags row: the app-wide default. */
+    fun setCardsNameTags(on: Boolean) {
+        _gridSettings.update { it.withCardsLabels(on) }
+        gridStore.saveCardsLabels(on)
     }
 
     /**
@@ -173,7 +185,12 @@ class AppRepository(
      * unfolding a foldable). Does nothing once the user has chosen.
      */
     fun refreshLargeIconsDefault() {
-        if (largeIconsChosen) return
+        // 1.6: Large icons is dropped; the 56dp size is the only icon size, so there is no default to re-apply.
+        return
+    }
+
+    @Suppress("unused")
+    private fun legacyRefreshLargeIcons() {
         val current = _iconStyle.value
         val large = LargeIconsDefault.resolve(null, appContext.resources.configuration.smallestScreenWidthDp)
         if (large == current.large) return
@@ -292,6 +309,56 @@ class AppRepository(
     fun setSurfaceBorder(on: Boolean) {
         _surfaceBorder.value = on
         prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, on).apply()
+    }
+
+    /** General's Custom colour (ARGB). */
+    private val _surfaceCustomColor = MutableStateFlow(prefs.getInt(SurfaceStyle.PREF_CUSTOM_COLOR, SurfaceStyle.DEFAULT_CUSTOM_COLOR))
+    val surfaceCustomColor: StateFlow<Int> = _surfaceCustomColor.asStateFlow()
+
+    fun setSurfaceCustomColor(color: Int) {
+        val opaque = color or (0xFF shl 24)
+        _surfaceCustomColor.value = opaque
+        prefs.edit().putInt(SurfaceStyle.PREF_CUSTOM_COLOR, opaque).apply()
+    }
+
+    /** Each area's own Surface style, Custom colour and Border (1.6); Cards' style lives in the icon style (Card background). */
+    private val _areaSurfaces = MutableStateFlow(
+        SurfaceArea.entries.associateWith { area ->
+            AreaSurface(
+                style = if (area == SurfaceArea.Cards) AreaStyle.Auto else SurfaceAreas.parse(prefs.getString(area.styleKey, null), area),
+                customColor = if (area == SurfaceArea.Cards) CardBackground.DEFAULT_CUSTOM_COLOR else prefs.getInt(area.customColorKey, SurfaceStyle.DEFAULT_CUSTOM_COLOR),
+                border = if (prefs.contains(area.borderKey)) prefs.getBoolean(area.borderKey, false) else null,
+            )
+        },
+    )
+    val areaSurfaces: StateFlow<Map<SurfaceArea, AreaSurface>> = _areaSurfaces.asStateFlow()
+
+    /** Saves [area]'s Surface style (not Cards, which is [setCardBackground]). */
+    fun setAreaStyle(area: SurfaceArea, style: AreaStyle) {
+        if (area == SurfaceArea.Cards) return
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(style = style)) }
+        prefs.edit().apply { if (style == AreaStyle.Auto) remove(area.styleKey) else putString(area.styleKey, style.name) }.apply()
+    }
+
+    fun setAreaCustomColor(area: SurfaceArea, color: Int) {
+        if (area == SurfaceArea.Cards) return setCustomCardColor(color)
+        val opaque = color or (0xFF shl 24)
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(customColor = opaque)) }
+        prefs.edit().putInt(area.customColorKey, opaque).apply()
+    }
+
+    fun setAreaBorder(area: SurfaceArea, on: Boolean) {
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(border = on)) }
+        prefs.edit().putBoolean(area.borderKey, on).apply()
+    }
+
+    /** Drawer > Exclude favorites (1.6): leaves dock favorites out of the app drawer. Off by default. */
+    private val _drawerExcludeFavorites = MutableStateFlow(prefs.getBoolean(PREF_DRAWER_EXCLUDE_FAVORITES, false))
+    val drawerExcludeFavorites: StateFlow<Boolean> = _drawerExcludeFavorites.asStateFlow()
+
+    fun setDrawerExcludeFavorites(on: Boolean) {
+        _drawerExcludeFavorites.value = on
+        prefs.edit().putBoolean(PREF_DRAWER_EXCLUDE_FAVORITES, on).apply()
     }
 
     /** "Default search": key of the search app used when the magnifier finds no result (null = auto). */
@@ -486,10 +553,8 @@ class AppRepository(
         val savedShape = prefs.getString(PREF_ICON_SHAPE, null)
         val legacyFullCard = savedShape == LEGACY_FULL_CARD_SHAPE
         val style = IconStyle(
-            large = LargeIconsDefault.resolve(
-                if (prefs.contains(PREF_ICON_LARGE)) prefs.getBoolean(PREF_ICON_LARGE, false) else null,
-                appContext.resources.configuration.smallestScreenWidthDp,
-            ),
+            // 1.6: Large icons is dropped; the 56dp size is the only icon size.
+            large = true,
             shape = savedShape?.let { name -> IconShape.entries.firstOrNull { it.name == name } } ?: IconShape.System,
             force = prefs.getBoolean(PREF_ICON_FORCE, false),
             cardBackground = CardBackground.resolve(
@@ -853,6 +918,7 @@ class AppRepository(
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"
+        const val PREF_DRAWER_EXCLUDE_FAVORITES = "drawer_exclude_favorites"
         const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
         const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
 
