@@ -54,6 +54,25 @@ object DockSlots {
         return HomeLayout.trimSlots(out.first()) + out.drop(1).flatten().filter { it != EMPTY }
     }
 
+    /**
+     * The dock's stored slots after a drag or a Move action (#113). [slots] is every slot on screen (slot 0 first,
+     * null = empty). A packed screen list (Dynamic, which draws no empty slots) is written back only into the
+     * stored slots that hold a favorite on screen, in order, so gaps and hidden or unloaded favorites keep their
+     * slots; otherwise [apply] puts the slots as on screen.
+     */
+    fun applyReorder(stored: List<String>, slots: List<String?>, links: LinkState, capacity: Int = slots.size): List<String> {
+        val normalized = Favorites.normalize(stored, links)
+        if (slots.any { it == null }) return apply(normalized, slots, links, capacity)
+        val wanted = slots.filterNotNull().map { HomeLayout.canonicalKey(it, links) }.distinct()
+        val onScreen = wanted.toSet()
+        val places = normalized.indices.filter { normalized[it] != EMPTY && normalized[it] in onScreen }
+        // Something on screen isn't stored (not a reorder of this dock): fall back to the plain rule.
+        if (places.size != wanted.size) return apply(normalized, slots, links, capacity)
+        val next = normalized.toMutableList()
+        places.forEachIndexed { i, place -> next[place] = wanted[i] }
+        return HomeLayout.trimSlots(next)
+    }
+
     /** How many of the first [capacity] slots hold something (a hidden or unloaded favorite counts: it is there). */
     fun usedCount(stored: List<String>, links: LinkState, capacity: Int): Int =
         HomeLayout.usedCounts(listOf(stored), links, capacity).first()

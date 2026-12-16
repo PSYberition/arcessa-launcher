@@ -442,7 +442,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
         val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
-        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
+        favoriteStore.change { DockSlots.applyReorder(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
     }
 
     // ---- Home page (Settings > Home mode) ----
