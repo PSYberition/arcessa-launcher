@@ -41,6 +41,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -1477,15 +1481,39 @@ private fun SettingsScreen(
             )
         },
     ) { frost, padding ->
-        SettingsList(
-            entries = visible,
-            handlers = handlers,
-            state = gridState,
-            modifier = frost,
-            contentPadding = padding,
-            columns = settingsColumns,
-            showCategories = searching,
-        )
+        if (searching) {
+            SettingsList(
+                entries = visible,
+                handlers = handlers,
+                state = gridState,
+                modifier = frost,
+                contentPadding = padding,
+                columns = settingsColumns,
+                showCategories = true,
+            )
+        } else {
+            // #104: swiping left or right moves between categories, in category order, stopping at the ends.
+            // Reuses the Grid home pager; rows with their own horizontal gesture (the three-way toggle) consume it first.
+            val categories = SettingsCategory.entries
+            val pager = rememberPagerState(initialPage = categories.indexOf(browse).coerceAtLeast(0), pageCount = { categories.size })
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.settledPage }.collect { page -> browseId = categories[page.coerceIn(0, categories.lastIndex)].id }
+            }
+            LaunchedEffect(browse) {
+                val target = categories.indexOf(browse)
+                if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(target)
+            }
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { categories[it].id }) { page ->
+                SettingsList(
+                    entries = remember(all, categories[page]) { settingsOf(all, categories[page]) },
+                    handlers = handlers,
+                    state = if (page == pager.currentPage) gridState else rememberLazyListState(),
+                    modifier = frost,
+                    contentPadding = padding,
+                    columns = settingsColumns,
+                )
+            }
+        }
     }
 }
 
