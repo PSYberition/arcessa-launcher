@@ -52,11 +52,27 @@ class AppRepository(
     /** Installed apps as the system names them (Arcessa itself left out). */
     private val rawApps = MutableStateFlow<List<AppEntry>>(emptyList())
 
+    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
+
     /** Custom app names by [AppEntry.key]; one preference per app, in their own file. */
     private val namePrefs = appContext.getSharedPreferences("arcessa_app_names", Context.MODE_PRIVATE)
     private val customNames = MutableStateFlow(
-        namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap(),
+        run {
+            migrateLinkLabelsCleared()
+            namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+        },
     )
+
+    /**
+     * One-time (#106): shortcuts and custom links can't be renamed any more, so their saved custom labels
+     * are removed and they show their original names. App and contact renames are untouched.
+     */
+    private fun migrateLinkLabelsCleared() {
+        if (prefs.getBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, false)) return
+        val stale = namePrefs.all.keys.filter { LinkLabels.isLinkLabel(it) }
+        if (stale.isNotEmpty()) namePrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+        prefs.edit().putBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, true).apply()
+    }
 
     /** The user's tags: each app's own, and the tags that exist on their own. */
     val tags = TagRepository(
@@ -73,8 +89,6 @@ class AppRepository(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
 
     /** Whether this is a new install's first launch: read before anything is written (see [HomeModeMigration]). */
     private val newInstall: Boolean = run {
@@ -298,7 +312,7 @@ class AppRepository(
             AreaSurface(
                 style = if (area == SurfaceArea.Cards) AreaStyle.Auto else SurfaceAreas.parse(prefs.getString(area.styleKey, null), area),
                 customColor = if (area == SurfaceArea.Cards) CardBackground.DEFAULT_CUSTOM_COLOR else prefs.getInt(area.customColorKey, SurfaceStyle.DEFAULT_CUSTOM_COLOR),
-                border = if (prefs.contains(area.borderKey)) prefs.getBoolean(area.borderKey, false) else null,
+                border = SurfaceArea.parseBorder(prefs.all[area.borderKey]),
             )
         },
     )
@@ -318,9 +332,10 @@ class AppRepository(
         prefs.edit().putInt(area.customColorKey, opaque).apply()
     }
 
-    fun setAreaBorder(area: SurfaceArea, on: Boolean) {
+    /** Saves [area]'s Border: On, Off, or Auto (null, follows General's Border) (#101). */
+    fun setAreaBorder(area: SurfaceArea, on: Boolean?) {
         _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(border = on)) }
-        prefs.edit().putBoolean(area.borderKey, on).apply()
+        prefs.edit().apply { if (on == null) putString(area.borderKey, SurfaceArea.BORDER_AUTO) else putBoolean(area.borderKey, on) }.apply()
     }
 
     /** Dock > Grid size > Dynamic (#74): the dock's cards adapt their width to the number of favorites. Off by default. */
@@ -889,6 +904,8 @@ class AppRepository(
     }
 
     internal companion object {
+        /** Set once the saved shortcut and custom link labels were cleared (#106). */
+        const val PREF_LINK_LABELS_CLEARED_MIGRATED = "link_labels_cleared_migrated"
         const val PREF_ICON_PACK = "icon_pack"
         const val ICON_CACHE_SIZE = 384
         const val PRERENDER_PARALLELISM = 4

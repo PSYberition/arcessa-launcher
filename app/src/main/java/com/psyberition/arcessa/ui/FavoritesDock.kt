@@ -2,7 +2,10 @@ package com.psyberition.arcessa.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +43,8 @@ import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.NameTags
 import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SlotMetrics
@@ -80,7 +85,7 @@ fun FavoritesDock(
     modifier: Modifier = Modifier,
     /** The dock's grid size (Settings > Grid size): null (Auto) spreads the items over the row as always. */
     slots: Int? = null,
-    /** Name tags under the icons. */
+    /** Name tags beside the icons (1 or 2 columns only, see [NameTags.visible]). */
     labels: Boolean = false,
     /** Rows (Settings > Grid size > Dock), already within what the screen allows. One is the classic dock. */
     rows: Int = 1,
@@ -166,6 +171,8 @@ fun FavoritesDock(
         if (dynamic) DockGrid.dynamic(shownKeys.size, perRow) else DockGrid.of(shownKeys.size, slots, perRow, rows)
     }
     val columns = layoutGrid.columns
+    // Name tags sit beside the icon, so only at 1 or 2 columns (#96).
+    val labels = NameTags.visible(labels, columns)
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
     val dragging = reorder.liftedKey != null
@@ -245,7 +252,10 @@ fun FavoritesDock(
                 },
             ),
         ) {
-            DockCell(item.label, labels, cardFill(icon)) {
+            DockCell(
+                item.label, labels, cardFill(icon),
+                iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns.coerceAtLeast(1), leftHanded).column, leftHanded),
+            ) {
                 ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
             }
         }
@@ -290,25 +300,40 @@ private fun dynamicDockCorners(count: Int, perRow: Int, leftHanded: Boolean): Li
 /** The empty slots of the dock, for [ReorderState.free]. */
 private val FreeDockSlots = FreeSlots<String>(isEmpty = ::isDockEmptyKey, newEmpty = { "\u0000dock-gap:" + dockGapCounter++ })
 
-/** What goes inside a dock slot: the icon, with its name under it when name tags are on (the slot already tells the screen reader the name). */
+/**
+ * What goes inside a dock slot: the icon, with its name beside it when name tags show (the slot already
+ * tells the screen reader the name). [iconOnRight]: the icon on the right, the name on the left.
+ */
 @Composable
-private fun DockCell(label: String, labels: Boolean, fill: CardFill, icon: @Composable () -> Unit) {
+private fun DockCell(label: String, labels: Boolean, fill: CardFill, iconOnRight: Boolean, icon: @Composable () -> Unit) {
     if (!labels) {
         icon()
         return
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        icon()
-        Spacer(Modifier.height(DockLabelSpacing))
-        Text(
-            text = label,
-            modifier = Modifier.clearAndSetSemantics {},
-            color = fill.label,
-            style = MaterialTheme.typography.labelSmall.let { if (fill.labelShadow) it.copy(shadow = LabelShadow) else it },
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val name: @Composable () -> Unit = {
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                color = fill.label,
+                style = MaterialTheme.typography.labelSmall.let { if (fill.labelShadow) it.copy(shadow = LabelShadow) else it },
+                textAlign = if (iconOnRight) TextAlign.End else TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (iconOnRight) {
+            name()
+            Spacer(Modifier.width(DockLabelSpacing))
+            icon()
+        } else {
+            icon()
+            Spacer(Modifier.width(DockLabelSpacing))
+            name()
+        }
     }
 }
 
@@ -354,15 +379,12 @@ fun dockHeight(iconSize: Dp, labels: Boolean, rows: Int): Dp {
     return dockRowHeight(iconSize, labels) * count + CardSpacing * (count - 1)
 }
 
-/** The height of a dock row with icons of [iconSize], with or without name tags under them. */
+/** The height of a dock row with icons of [iconSize]: name tags sit beside the icon, so they add no height. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
-fun dockRowHeight(iconSize: Dp, labels: Boolean): Dp {
-    if (!labels) return cardHeight(iconSize)
-    val line = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
-    return maxOf(cardHeight(iconSize), iconSize + DockLabelSpacing + line + CardInnerVerticalPadding * 2)
-}
+fun dockRowHeight(iconSize: Dp, labels: Boolean): Dp = cardHeight(iconSize)
 
-internal val DockLabelSpacing = 2.dp
+internal val DockLabelSpacing = 8.dp
 
 /**
  * The search apps bar: while the search pill has text it takes the favorites dock's place, same

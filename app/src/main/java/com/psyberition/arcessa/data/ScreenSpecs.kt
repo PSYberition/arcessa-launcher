@@ -14,10 +14,10 @@ enum class GridPlacement {
 
 /** How a screen draws one item. */
 enum class CardStyle {
-    /** A card with the icon beside the name; from [GridSize.TILE_MIN_COLUMNS] columns a tile with the name under the icon. */
+    /** A card with the icon beside the name; from [GridSize.TILE_MIN_COLUMNS] columns a tile with no name tag (#96). */
     Card,
 
-    /** An icon with its name tag under it, over the wallpaper, or on a filled card with Colored cards on. */
+    /** An icon on a filled card, with its name tag beside it at 1 or 2 columns and none from 3 columns (#96). */
     Icon,
 }
 

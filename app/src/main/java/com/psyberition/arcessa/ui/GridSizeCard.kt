@@ -159,16 +159,15 @@ private fun AxisCaption(text: String) {
 /** The wheel for one axis of [state], wired to [GridWheels]. The default stop reads "Auto": picking it picks Auto. */
 @Composable
 private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, onChange: (GridSpec) -> Unit) {
-    val stops = GridWheels.stops(state, axis)
+    val value = GridWheels.value(state, axis)
+    val stops = GridWheels.displayStops(GridWheels.stops(state, axis), value)
     if (stops.isEmpty()) return
     val max = GridWheels.max(state, axis)
-    val value = GridWheels.value(state, axis)
     val autoNumber = GridWheels.autoNumber(state, axis)
-    val default = GridWheels.defaultStop(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {
         val v = GridWheels.valueAt(index, autoNumber, max)
-        // Only a change is saved; resting on the stop of a saved number equal to the default keeps that number.
+        // Only a change is saved.
         if (v != value) onChange(GridWheels.spec(state, axis, v))
     }
     WheelPicker(
@@ -176,10 +175,10 @@ private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, 
         selected = GridWheels.indexOf(value, autoNumber, max),
         vertical = vertical,
         label = name + ", " + state.surface.label,
-        onSettle = { _, landed -> pick(landed) },
+        // A saved fixed default number sits on the Auto stop; a scroll that ends where it began keeps it.
+        onSettle = { from, landed -> if (!(from == landed && value == autoNumber)) pick(landed) },
         onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
         stepFrom = { from, up -> GridWheels.step(from, up, max) },
-        isDefault = { it == default },
     )
 }
 
@@ -237,7 +236,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                         val x = 12f + c * cellW
                         val y = top + r * cellH
                         card((x + 3f) * pxPerDp, (y + 3f) * pxPerDp, (cellW - 6f) * pxPerDp, (cellH - 6f) * pxPerDp)
-                        icon((x + cellW / 2) * pxPerDp, (y + cellH / 2 - if (state.labels) 6f else 0f) * pxPerDp, iconDp)
+                        icon((x + cellW / 2) * pxPerDp, (y + cellH / 2) * pxPerDp, iconDp)
                     }
                 }
                 state.surface == GridSurface.Dock -> {
@@ -262,7 +261,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                     val gap = 6f
                     val margin = 12f
                     val cardW = (wDp - margin * 2 - gap * (columns - 1)) / columns
-                    val cardH = if (state.labels && !tile) maxOf(iconDp, 24f) + 24f else if (!state.labels) iconDp + 24f else iconDp + 4f + 16f + 24f
+                    val cardH = if (state.labels && !tile) maxOf(iconDp, 24f) + 24f else iconDp + 24f
                     var y = 72f
                     while (y + cardH < hDp - 80f) {
                         for (c in 0 until columns) {

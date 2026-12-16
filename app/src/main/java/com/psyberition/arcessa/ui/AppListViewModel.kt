@@ -773,7 +773,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             repository.setAppName(app, typed)
             return
         }
-        val original = dir.contact(key)?.originalName ?: dir.shortcut(key)?.originalLabel ?: dir.custom(key)?.originalLabel ?: return
+        // Shortcuts and custom links can't be renamed (#106).
+        val original = dir.contact(key)?.originalName ?: return
         repository.setItemName(key, typed, original)
     }
 
@@ -894,7 +895,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val areaSurfaces: StateFlow<Map<com.psyberition.arcessa.data.SurfaceArea, com.psyberition.arcessa.data.AreaSurface>> = repository.areaSurfaces
     fun setAreaStyle(area: com.psyberition.arcessa.data.SurfaceArea, style: com.psyberition.arcessa.data.AreaStyle) = repository.setAreaStyle(area, style)
     fun setAreaCustomColor(area: com.psyberition.arcessa.data.SurfaceArea, color: Int) = repository.setAreaCustomColor(area, color)
-    fun setAreaBorder(area: com.psyberition.arcessa.data.SurfaceArea, on: Boolean) = repository.setAreaBorder(area, on)
+    fun setAreaBorder(area: com.psyberition.arcessa.data.SurfaceArea, on: Boolean?) = repository.setAreaBorder(area, on)
     val drawerExcludeFavorites: StateFlow<Boolean> = repository.drawerExcludeFavorites
     fun setDrawerExcludeFavorites(on: Boolean) = repository.setDrawerExcludeFavorites(on)
     val dockDynamic: StateFlow<Boolean> = repository.dockDynamic

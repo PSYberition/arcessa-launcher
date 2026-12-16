@@ -27,7 +27,7 @@ class SettingsRedesignTest {
 
     @Test
     fun everyCategoryListsItsRowsInTheIssueOrder() {
-        assertEquals(listOf("Surface style", "Border", "Wallpaper", "Lefty", "Force portrait"), titles(SettingsCategory.General))
+        assertEquals(listOf("Surface style", "Border", "Wallpaper", "Lefty Mode", "Force portrait", "Hidden apps"), titles(SettingsCategory.General))
         assertEquals(listOf("Surface style", "Border", "Name tags", "Icon pack", "Icon shape", "Force shape"), titles(SettingsCategory.Cards))
         assertEquals(
             listOf("Surface style", "Border", "Home mode", "Grid size", "Name tags"),
@@ -42,7 +42,7 @@ class SettingsRedesignTest {
             listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags", "Tags", "Search apps", "App shortcuts", "Contact info", "Device settings"),
             titles(SettingsCategory.Search),
         )
-        assertEquals(listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags", "Hidden apps"), titles(SettingsCategory.Drawer))
+        assertEquals(listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags"), titles(SettingsCategory.Drawer))
         assertEquals(listOf("Calls", "Messages", "Set default launcher", "Restore factory defaults"), titles(SettingsCategory.Defaults))
         assertEquals(listOf("Reload Arcessa", "Replay tutorial", "Updates", "Send feedback", "Arcessa Launcher"), titles(SettingsCategory.System))
     }
@@ -102,7 +102,8 @@ class SettingsRedesignTest {
         assertEquals("Auto (On)", rows.first { it.id == SettingId.nameTags(GridSurface.Dock) }.subtitle)
         val dockOff = all(grid = GridSettings().resolveLabels().withLabelChoice(GridSurface.Dock, false))
         assertEquals("Off", dockOff.first { it.id == SettingId.nameTags(GridSurface.Dock) }.subtitle)
-        assertEquals(SettingKind.Choice, rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.kind)
+        assertEquals(SettingKind.Toggle, rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.kind)
+        assertTrue(rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.tri)
     }
 
     @Test

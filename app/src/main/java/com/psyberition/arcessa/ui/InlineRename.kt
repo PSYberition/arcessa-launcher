@@ -68,10 +68,23 @@ internal fun InlineRenameName(
     textAlign: TextAlign = TextAlign.Center,
     maxLines: Int = 2,
     fillWidth: Boolean = true,
+    /**
+     * When set, a tap on the name calls this instead of editing in place (#106: a contact's name opens
+     * the name picker). [editRequests] going up starts editing, as Custom in that picker does.
+     */
+    onTap: (() -> Unit)? = null,
+    editRequests: Int = 0,
 ) {
     var editing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf(TextFieldValue(name)) }
     var hadFocus by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(TextFieldValue(name)) }
+    LaunchedEffect(editRequests) {
+        if (editRequests > 0) {
+            draft = TextFieldValue(name, TextRange(0, name.length))
+            hadFocus = false
+            editing = true
+        }
+    }
     val focus = remember { FocusRequester() }
     val leftHanded = LocalHandedness.current == Handedness.Left
     val restoreLeft = Rename.restoreOnLeft(leftHanded).let {
@@ -139,7 +152,8 @@ internal fun InlineRenameName(
                 fieldModifier
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                     // No Role.Button: with the editable text below, TalkBack announces an edit field.
-                    .clickable(onClickLabel = "Rename") {
+                    .clickable(onClickLabel = if (onTap != null) "Choose name" else "Rename") {
+                        if (onTap != null) return@clickable onTap()
                         draft = TextFieldValue(name, TextRange(0, name.length))
                         hadFocus = false
                         editing = true
@@ -148,7 +162,8 @@ internal fun InlineRenameName(
                         // Announced as an editable field holding the name ("edit box" in TalkBack).
                         editableText = AnnotatedString(name)
                         textSelectionRange = TextRange(name.length, name.length)
-                        onClick(label = "Rename") {
+                        onClick(label = if (onTap != null) "Choose name" else "Rename") {
+                            if (onTap != null) return@onClick onTap().let { true }
                             draft = TextFieldValue(name, TextRange(0, name.length))
                             hadFocus = false
                             editing = true

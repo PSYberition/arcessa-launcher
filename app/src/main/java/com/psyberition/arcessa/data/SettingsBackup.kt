@@ -84,7 +84,20 @@ object SettingsBackup {
         else -> null
     }
 
-    /** Settings that list apps and so can name hidden ones: favorites and the home layout by link key, seen packages by package id. */
+    /**
+     * Whether [value] may be imported for [key] in [file]: the schema's kind, except an area's Border
+     * (#101), which is a yes/no for On/Off or the text "auto" for Auto.
+     */
+    fun accepts(file: String, key: String, value: Value): Boolean {
+        val expected = expectedKind(file, key) ?: return false
+        if (kindOf(value) == expected) return true
+        return file == MAIN && isAreaBorder(key) && value is Value.S && value.v == SurfaceArea.BORDER_AUTO
+    }
+
+    private fun isAreaBorder(key: String): Boolean =
+        AREAS.any { key == "surface_border_" + it }
+
+        /** Settings that list apps and so can name hidden ones: favorites and the home layout by link key, seen packages by package id. */
     const val PREF_FAVORITES = "favorites"
     const val PREF_HOME_LAYOUT = "home_layout"
     const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
@@ -227,7 +240,9 @@ object SettingsBackup {
      * rows stay exactly as they are. null = remove. A hidden app's history exclusion is kept.
      */
     fun plan(file: String, current: Map<String, Value>, incoming: Map<String, Value>, hidden: Set<String>, concealedPackages: Set<String> = emptySet()): Map<String, Value?> {
+        // Shortcut and custom link label overrides are dropped on import (#106): those labels can't be renamed.
         val incoming = incoming.filterKeys { expectedKind(file, it) != null }
+            .filterKeys { !(file == "arcessa_app_names" && LinkLabels.isLinkLabel(it)) }
         fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden) || expectedKind(file, key) == null
         // Import only what the file contains: a key missing from the file keeps its current value.
         val out = LinkedHashMap<String, Value?>()

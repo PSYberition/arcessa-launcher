@@ -39,8 +39,8 @@ class RenameTest {
     fun renamableItems() {
         assertTrue(Rename.canRename("com.example/.Main#0"))
         assertTrue(Rename.canRename(ItemKeys.contact("abc")))
-        assertTrue(Rename.canRename("shortcut:pkg/id#0"))
-        assertTrue(Rename.canRename(ItemKeys.custom("x1")))
+        assertFalse(Rename.canRename("shortcut:pkg/id#0"))
+        assertFalse(Rename.canRename(ItemKeys.custom("x1")))
         assertFalse(Rename.canRename("devset:wifi"))
     }
 
@@ -67,5 +67,15 @@ class RenameTest {
         assertEquals(Rename.TitleState("Chip66", true), Rename.titleState(renamed, "Calculator"))
         val restored = Rename.committedName("", "Calculator")
         assertEquals(Rename.TitleState("Calculator", false), Rename.titleState(restored, "Calculator"))
+    }
+
+    @Test fun shortcutsAndLinksCannotBeRenamedButAppsAndContactsCan() {
+        // #106: link and shortcut labels can't be renamed by any route; only apps and contacts rename.
+        assertFalse(Rename.canRename("shortcut:com.discord/dm1#0"))
+        assertFalse(Rename.canRename("custom:abc"))
+        assertTrue(Rename.canRename("contact:lookup"))
+        assertTrue(Rename.canRename("app:com.example/.Main"))
+        assertTrue(Rename.canRename("com.example/.Main"))
+        assertFalse(Rename.canRename("devset:wifi"))
     }
 }

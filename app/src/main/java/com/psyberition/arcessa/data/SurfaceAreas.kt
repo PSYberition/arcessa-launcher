@@ -19,8 +19,16 @@ enum class SurfaceArea(val id: String, val label: String) {
     /** The saved Custom colour of this area (ARGB int). Cards uses [CardBackground.PREF_CUSTOM_COLOR]. */
     val customColorKey: String get() = "surface_custom_color_" + id
 
-    /** The saved Border toggle. Missing = follow General's Border. */
+    /** The saved Border: true/false for On/Off, "auto" for Auto, missing = Auto (follow General's Border) (#101). */
     val borderKey: String get() = "surface_border_" + id
+
+    companion object {
+        /** An area's stored Border: a boolean is On/Off, "auto" or missing is Auto (null), anything else is Auto. */
+        fun parseBorder(stored: Any?): Boolean? = stored as? Boolean
+
+        /** The stored value of an area's Border set to Auto (#101); On and Off stay saved as booleans. */
+        const val BORDER_AUTO = "auto"
+    }
 }
 
 /** A choice on an area's Surface style row. [Adaptive] is offered only by Cards. */
@@ -136,6 +144,17 @@ object NameTags {
     fun effective(choice: Boolean?, cardsDefault: Boolean): Boolean = choice ?: cardsDefault
 
     /**
+     * Beta.6 (#94): the dock and Grid home start with name tags Off. Runs once per install: a screen here
+     * with no saved choice (Auto) gets Off saved as its explicit choice, so it no longer follows Cards.
+     * A screen with a saved On or Off keeps it. Afterwards the user can still pick Auto.
+     */
+    const val PREF_OFF_DEFAULTS_MIGRATED = "name_tags_off_defaults_migrated"
+    val OFF_BY_DEFAULT = listOf(GridSurface.Dock, GridSurface.Home)
+
+    fun offDefaults(saved: (GridSurface) -> Boolean): Map<GridSurface, Boolean> =
+        OFF_BY_DEFAULT.filter { !saved(it) }.associateWith { false }
+
+    /**
      * Before 1.6 a screen with no saved choice used its own default ([GridSurface.labelsByDefault]).
      * For an existing install (one that ran the grid size migration), the screens whose old default
      * differs from Auto's (the dock, which had no names) get that default saved, so nothing changes on
@@ -147,6 +166,33 @@ object NameTags {
             .filter { it.configurable && it != GridSurface.HiddenApps && !saved(it) && it.labelsByDefault != cardsDefault }
             .associateWith { it.labelsByDefault }
     }
+
+    /**
+     * #96: name tags only ever sit beside the icon, so they show only while the screen's [labels] are on
+     * and it has at most [MAX_SIDE_COLUMNS] columns. From 3 columns there is no room beside the icon.
+     */
+    const val MAX_SIDE_COLUMNS = 2
+
+    /** The note a Name tags row disabled at 3+ columns starts with. */
+    const val UNAVAILABLE_PREFIX = "Not available at this grid size"
+
+    fun visible(labels: Boolean, columns: Int): Boolean = labels && columns <= MAX_SIDE_COLUMNS
+
+    /** Why a screen's Name tags row is disabled at [columns] columns, or null when tags can show there. */
+    fun unavailableReason(columns: Int?): String? =
+        if (columns != null && columns > MAX_SIDE_COLUMNS) {
+            "Name tags sit beside the icon, which needs 2 columns or fewer. This screen has " + columns + " columns, so no name tags show here. The name is still in the long-press menu."
+        } else {
+            null
+        }
+
+    /**
+     * Whether the icon of a side-tag card is on the right: a full-width card (1 column) follows the hand,
+     * and at 2 columns the two columns mirror each other, icons on the outer edges.
+     * [column] is the card's drawn column, 0 = leftmost.
+     */
+    fun sideIconOnRight(columns: Int, column: Int, leftHanded: Boolean): Boolean =
+        if (columns <= 1) !leftHanded else column >= columns - 1
 
     /** The summary of a screen's Name tags row. */
     fun summary(choice: Boolean?, cardsDefault: Boolean): String = when (choice) {

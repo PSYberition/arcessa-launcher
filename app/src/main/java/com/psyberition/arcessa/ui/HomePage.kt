@@ -72,6 +72,7 @@ import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.NameTags
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -348,6 +349,8 @@ class DragGhost(
     val leftHanded: Boolean,
     val iconEpoch: Int,
     val actions: ResultActions,
+    /** Name tag beside the icon on the right (2 columns, mirrored cell) (#96). */
+    val iconOnRight: Boolean = false,
 )
 
 /** The overlay of a dragged Home card ([DragGhost]): the same card, lifted, following the finger. */
@@ -370,10 +373,9 @@ fun DragGhostLayer(ghost: DragGhost?, rootWindowOffset: () -> Offset) {
             }
             .padding(CardSpacing / 2)
             .clip(g.shape)
-            .then(fill.fill?.let { Modifier.background(it) } ?: Modifier)
-            .then(fill.border?.let { Modifier.border(1.dp, it, g.shape) } ?: Modifier),
+            .cardSurface(fill.fill, g.shape, fill.border),
     ) {
-        HomeTile(g.item, g.actions, g.iconSize, g.iconEpoch, g.leftHanded, g.labels)
+        HomeTile(g.item, g.actions, g.iconSize, g.iconEpoch, g.leftHanded, g.labels, g.iconOnRight)
     }
 }
 
@@ -555,7 +557,7 @@ fun FreeArrangeHome(
     modifier: Modifier = Modifier,
     /** The page's grid size (Settings > Grid size); null (Auto) fits as many columns as the screen allows. */
     fixedColumns: Int? = null,
-    /** Name tags under the icons. */
+    /** Name tags beside the icons (1 or 2 columns only, see [NameTags.visible]). */
     labels: Boolean = true,
     /** Which home page this is, of [pageCount]; only the page on screen ([isCurrent]) takes drags from search. */
     page: Int = HomeLayout.FIRST_PAGE,
@@ -569,8 +571,6 @@ fun FreeArrangeHome(
     fixedRows: Int? = null,
 ) {
     val density = LocalDensity.current
-    val labelStyle = MaterialTheme.typography.labelMedium
-    val labelLines = if (labels) with(density) { (labelStyle.lineHeight * 2).toDp() } else 0.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
         val top = contentPadding.calculateTopPadding()
         val bottom = contentPadding.calculateBottomPadding()
@@ -581,17 +581,22 @@ fun FreeArrangeHome(
         val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
         val columns = fixedColumns?.coerceAtLeast(1)
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+        // Name tags sit beside the icon, so only at 1 or 2 columns (#96).
+        val labels = NameTags.visible(labels, columns)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
         // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
         val tileInset = HomeTileSidePadding + CardSpacing / 2
         val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
         // The natural row height decides how many rows fit; the rows drawn then share the whole grid
         // height, so the grid always fills its area and no space is left below (or above) it.
-        val naturalCellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
+        val naturalCellHeight = tileIcon + if (labels) 18.dp else 12.dp
         val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
-        // A chosen number of rows never takes more than fits; Auto is what fits.
-        val rows = fixedRows?.coerceIn(1, fitRows.coerceAtLeast(1)) ?: fitRows
+        // A chosen number of rows is used as chosen (#100), even when more rows than fit at the natural
+        // size are picked; the rows share the grid height, and the icons shrink to fit a shorter row.
+        // Auto is what fits.
+        val rows = fixedRows?.coerceAtLeast(1) ?: fitRows.coerceAtLeast(1)
         val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
+        val rowIcon = minOf(tileIcon, (cellHeight - if (labels) 18.dp else 12.dp).coerceAtLeast(24.dp))
         val capacity = rows * columns
         LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
         // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
@@ -727,6 +732,7 @@ fun FreeArrangeHome(
                     leftHanded = leftHanded,
                     iconEpoch = iconEpoch,
                     actions = actions,
+                    iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(liftedIndex, columns, leftHanded).column, leftHanded),
                 )
             }
         }
@@ -772,7 +778,7 @@ fun FreeArrangeHome(
                             .selectedAccent(item.key == selectedKey, tileShape),
                         reorder = SlotReorder(state, key, index, moves),
                     ) {
-                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
+                        HomeTile(item, actions, rowIcon, iconEpoch, leftHanded, labels, NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns, leftHanded).column, leftHanded))
                     }
                 }
             }
@@ -853,32 +859,52 @@ private fun Modifier.pageMenuOnEmptySpace(state: ReorderState<String>, onMenu: (
     }
 }
 
-/** One item on the home page: its icon with the label under it, over the wallpaper. */
+/**
+ * One item on the home page: its icon, with its name tag beside it at 1 or 2 columns ([iconOnRight]: the
+ * icon on the right, the name on the left). The tile is a filled card, like every other screen; the card
+ * background choice picks the fill.
+ */
 @Composable
-private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean) {
+private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean, iconOnRight: Boolean) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
-    // The tile is a filled card, like every other screen; the card background choice picks the fill.
     val fill = cardFill(icon)
     val card = fill.fill
-    Column(
+    if (!labels) {
+        // Without name tags the slot still gives the screen reader the name.
+        Box(
+            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
+        }
+        return
+    }
+    Row(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
-        // Without name tags the slot still gives the screen reader the name.
-        if (!labels) return@Column
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = item.label,
-            color = if (card != null) fill.label else Color.White,
-            style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val label: @Composable () -> Unit = {
+            Text(
+                text = item.label,
+                modifier = Modifier.weight(1f),
+                color = if (card != null) fill.label else Color.White,
+                style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
+                textAlign = if (iconOnRight) TextAlign.End else TextAlign.Start,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (iconOnRight) {
+            label()
+            Spacer(Modifier.width(8.dp))
+            ItemIcon(item, icon, iconSize, badgeAtStart = true, actions, iconEpoch)
+        } else {
+            ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
+            Spacer(Modifier.width(8.dp))
+            label()
+        }
     }
 }
 
@@ -907,8 +933,7 @@ private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, m
         modifier
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(palette.fill)
-            .then(palette.border?.let { Modifier.border(1.dp, it, RoundedCornerShape(20.dp)) } ?: Modifier)
+            .cardSurface(palette.fill, RoundedCornerShape(20.dp), palette.border)
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

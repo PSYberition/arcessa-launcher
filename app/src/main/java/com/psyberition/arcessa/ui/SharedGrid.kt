@@ -489,8 +489,7 @@ internal fun GridSlot(
 ) {
     val look = modifier
         .clip(shape)
-        .then(if (fill != null) Modifier.background(fill) else Modifier)
-        .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
+        .cardSurface(fill, shape, border)
         .then(overlay)
     if (reorder != null) {
         ReorderSlot(

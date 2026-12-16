@@ -103,6 +103,12 @@ data class SettingEntry(
     val grid: GridCardState? = null,
     /** The Settings category this row belongs to (1.6). */
     val category: SettingsCategory = SettingsCategory.General,
+    /** The note an unavailable row's info panel starts with ("Disabled for your device" unless the row says otherwise). */
+    val unavailablePrefix: String = SettingAvailability.DISABLED_PREFIX,
+    /** A three-position toggle (Off / Auto / On) instead of a switch (#102). */
+    val tri: Boolean = false,
+    /** The three-position toggle's value: null = Auto, false = Off, true = On. */
+    val triValue: Boolean? = null,
 ) {
     val unavailable: Boolean get() = unavailableReason != null
 }
@@ -178,6 +184,8 @@ class SettingsHandlers(
     val onClick: (id: String) -> Unit,
     /** A grid size card changed its surface's size (columns and rows, null = Auto). */
     val onGrid: (GridSurface, GridSpec) -> Unit = { _, _ -> },
+    /** A three-position toggle picked a value (null = Auto) for the row [id] (#102). */
+    val onTri: (id: String, value: Boolean?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -238,6 +246,8 @@ fun buildSettingEntries(
             else -> "The look of the " + where + ". Auto follows General, and Custom uses a color you pick just for this"
         }
         val border = if (area == null) surfaces.generalBorder else surfaces[area].border ?: surfaces.generalBorder
+        val borderChoice = if (area == null) null else surfaces[area].border
+        val generalWord = if (surfaces.generalBorder) "On" else "Off"
         return listOf(
             SettingEntry(
                 styleId, "Surface style", SettingKind.Choice, category = category,
@@ -249,8 +259,16 @@ fun buildSettingEntries(
             SettingEntry(
                 borderId, "Border", SettingKind.Toggle, category = category,
                 description = if (area == null) "An outline around surfaces and cards, whatever the Surface style" else "An outline around the " + where + ". Until you change it, it follows General's Border",
-                keywords = "appearance border outline stroke edge surface " + where,
+                keywords = "appearance border outline stroke edge surface auto " + where,
                 checked = border,
+                // An area's Border is Off / Auto / On, Auto following General (#101, #102).
+                tri = area != null,
+                triValue = borderChoice,
+                subtitle = if (area == null) null else when (borderChoice) {
+                    null -> "Auto (" + generalWord + ")"
+                    true -> "On"
+                    false -> "Off"
+                },
             ),
         )
     }
@@ -274,11 +292,24 @@ fun buildSettingEntries(
         )
     }
 
+    /** The columns [surface] is drawn with now; Hidden apps uses the app drawer's grid. */
+    fun drawnColumns(surface: GridSurface): Int? {
+        val grid = if (surface == GridSurface.HiddenApps) GridSurface.Drawer else surface
+        val state = GridCards.state(grid, gridSettings, gridEnv)
+        return state.shownColumns ?: state.columns ?: state.autoColumns ?: state.defaultColumns
+    }
+
     fun nameTags(category: SettingsCategory, surface: GridSurface, title: String = "Name tags"): SettingEntry = SettingEntry(
-        SettingId.nameTags(surface), title, SettingKind.Choice, category = category,
+        // Off / Auto / On on a three-position toggle (#102).
+        SettingId.nameTags(surface), title, SettingKind.Toggle, category = category,
+        tri = true,
+        triValue = gridSettings.labelChoice(surface),
         subtitle = NameTags.summary(gridSettings.labelChoice(surface), gridSettings.cardsLabels),
         description = "Show each name with its icon. Auto follows Name tags under Cards. Off shows icons only, and names stay in the long-press menu",
         keywords = "name tags labels names icons only auto " + surface.label.lowercase(),
+        // #96: from 3 columns no name tags show, so the row is disabled and says why.
+        unavailableReason = NameTags.unavailableReason(drawnColumns(surface)),
+        unavailablePrefix = NameTags.UNAVAILABLE_PREFIX,
     )
 
     fun header(category: SettingsCategory) = SettingEntry("header_" + category.id, category.label, SettingKind.Header, category = category)
@@ -295,9 +326,9 @@ fun buildSettingEntries(
             iconRes = R.drawable.ic_image,
         ),
         SettingEntry(
-            SettingId.LeftHanded, "Lefty", SettingKind.Toggle, category = SettingsCategory.General,
+            SettingId.LeftHanded, "Lefty Mode", SettingKind.Toggle, category = SettingsCategory.General,
             description = "Mirror the layout for your left thumb",
-            keywords = "left handed lefty right handed hand mirror alignment side layout thumb",
+            keywords = "left handed lefty lefty mode right handed hand mirror alignment side layout thumb",
             checked = leftHanded,
         ),
         SettingEntry(
@@ -306,6 +337,14 @@ fun buildSettingEntries(
             keywords = "orientation rotate rotation landscape lock screen",
             checked = forcePortrait,
             unavailableReason = forcePortraitUnavailableReason,
+        ),
+        SettingEntry(
+            SettingId.HiddenApps, "Hidden apps", SettingKind.Choice, category = SettingsCategory.General,
+            subtitle = hiddenAppsSummary,
+            description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN. It uses the drawer's grid size",
+            keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
+            aliases = "hidden lock pin",
+            iconRes = R.drawable.ic_visibility_off,
         ),
     ))
 
@@ -436,14 +475,6 @@ fun buildSettingEntries(
             checked = drawerExcludeFavorites,
         ),
         nameTags(SettingsCategory.Drawer, GridSurface.Drawer),
-        SettingEntry(
-            SettingId.HiddenApps, "Hidden apps", SettingKind.Choice, category = SettingsCategory.Drawer,
-            subtitle = hiddenAppsSummary,
-            description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN. It uses the drawer's grid size",
-            keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
-            aliases = "hidden lock pin",
-            iconRes = R.drawable.ic_visibility_off,
-        ),
     ))
 
     val defaults = category(SettingsCategory.Defaults, listOf(
@@ -566,7 +597,7 @@ fun SettingsList(
     ) { entry, iconOnRight, corners ->
         when {
             entry.kind == SettingKind.Header -> SectionHeader(entry.title)
-            else -> SettingCard(entry, iconOnRight, corners, showCategory = showCategories, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) })
+            else -> SettingCard(entry, iconOnRight, corners, showCategory = showCategories, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) }, handlers = handlers)
         }
     }
     val info = infoId?.let { id -> entries.firstOrNull { it.id == id && (it.description != null || it.unavailable) } }
@@ -600,6 +631,7 @@ private fun SettingCard(
     glyphOnRight: Boolean,
     corners: CardCorners,
     onClick: () -> Unit,
+    handlers: SettingsHandlers,
     onInfo: () -> Unit,
     showCategory: Boolean = false,
 ) {
@@ -619,24 +651,22 @@ private fun SettingCard(
             .padding(horizontal = CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val text: @Composable (Modifier, TextAlign) -> Unit = { m, align -> SettingText(entry, align, m) }
+        val text: @Composable (Modifier, TextAlign) -> Unit = { m, align -> SettingText(entry, align, m, overline = showCategory) }
         val infoOnLeftSide = infoButtonOnLeft(glyphOnRight)
         val info: @Composable () -> Unit = {
-            if (showCategory && !infoOnLeftSide) CategoryTag(entry.category.label)
             if (entry.description != null || unavailable) InfoButton(entry.title, onInfo)
-            if (showCategory && infoOnLeftSide) CategoryTag(entry.category.label)
         }
         // Opposite the glyph/switch, so mirrored two-column cards mirror their info buttons too.
         val infoOnLeft = infoButtonOnLeft(glyphOnRight)
         if (infoOnLeft) info()
         if (!glyphOnRight) {
-            Glyph(entry, corners, outerRight = false)
+            Glyph(entry, handlers, corners, outerRight = false)
             Spacer(Modifier.width(CardIconLabelSpacing))
         }
         text(Modifier.weight(1f), if (glyphOnRight) TextAlign.End else TextAlign.Start)
         if (glyphOnRight) {
             Spacer(Modifier.width(CardIconLabelSpacing))
-            Glyph(entry, corners, outerRight = true)
+            Glyph(entry, handlers, corners, outerRight = true)
         }
         if (!infoOnLeft) info()
     }
@@ -674,8 +704,8 @@ internal fun InfoButton(title: String, onClick: () -> Unit) {
 internal const val DisabledAlpha = 0.4f
 
 /** The text of a setting's info panel: the description, preceded by the "disabled" note when the device can't support it. */
-internal fun settingInfoText(description: String?, unavailableReason: String?): String {
-    val note = unavailableReason?.let { SettingAvailability.DISABLED_PREFIX + ".\n" + it }
+internal fun settingInfoText(description: String?, unavailableReason: String?, prefix: String = SettingAvailability.DISABLED_PREFIX): String {
+    val note = unavailableReason?.let { prefix + ".\n" + it }
     return listOfNotNull(note, description?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
 }
 
@@ -684,7 +714,7 @@ private fun SettingInfoDialog(entry: SettingEntry, onDismiss: () -> Unit) {
     LauncherDialog(onDismiss) {
         DialogTitle(entry.title)
         Text(
-            text = settingInfoText(entry.description, entry.unavailableReason),
+            text = settingInfoText(entry.description, entry.unavailableReason, entry.unavailablePrefix),
             modifier = Modifier.padding(horizontal = 24.dp),
             color = LocalSurface.current.contentMuted,
             style = MaterialTheme.typography.bodyMedium,
@@ -699,10 +729,22 @@ private fun SettingInfoDialog(entry: SettingEntry, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifier = Modifier) {
+private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifier = Modifier, overline: Boolean = false) {
     val surface = LocalSurface.current
     val value = entry.subtitle?.takeIf { it.isNotEmpty() }
     Column(modifier) {
+        // #105: a search result names its category in a small overline above the label.
+        if (overline) {
+            Text(
+                text = entry.category.label,
+                modifier = Modifier.fillMaxWidth(),
+                color = surface.contentMuted.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelSmall.copy(shadow = surface.contentShadow),
+                textAlign = align,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = entry.title,
             modifier = Modifier.fillMaxWidth(),
@@ -732,11 +774,22 @@ private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifie
 
 /** The outer-edge control of a card: its glyph or a switch. */
 @Composable
-private fun Glyph(entry: SettingEntry, corners: CardCorners? = null, outerRight: Boolean = true) {
+private fun Glyph(entry: SettingEntry, handlers: SettingsHandlers, corners: CardCorners? = null, outerRight: Boolean = true) {
     val align = if (entry.kind == SettingKind.Toggle) (if (outerRight) Alignment.CenterEnd else Alignment.CenterStart) else Alignment.Center
     Box(Modifier.size(GlyphSlot), contentAlignment = align) {
         when (entry.kind) {
-            SettingKind.Toggle -> MiniSwitch(entry.checked, corners, outerRight)
+            SettingKind.Toggle -> if (entry.tri) {
+                TriToggle(
+                    value = entry.triValue,
+                    onSelect = { handlers.onTri(entry.id, it) },
+                    corners = corners,
+                    outerRight = outerRight,
+                    enabled = !entry.unavailable,
+                    onDisabled = { handlers.onClick(entry.id) },
+                )
+            } else {
+                MiniSwitch(entry.checked, corners, outerRight)
+            }
             else -> entry.iconRes?.let { WhiteIcon(it) }
         }
     }
@@ -776,8 +829,8 @@ internal fun MiniSwitch(checked: Boolean, corners: CardCorners? = null, outerRig
     }
 }
 
-private val SwitchTrackHeight = 24.dp
-private val SwitchThumbSize = 18.dp
+internal val SwitchTrackHeight = 24.dp
+internal val SwitchThumbSize = 18.dp
 
 /**
  * A toggle's track (or thumb) shape: the corners on the card's outer edge copy that card's corner radii
@@ -796,14 +849,3 @@ internal fun switchShape(corners: CardCorners?, outerRight: Boolean, height: Dp)
     }
 }
 
-/** A search result's category: plain, semi-faint text beside the info button. */
-@Composable
-private fun CategoryTag(label: String) {
-    Text(
-        text = label,
-        modifier = Modifier.padding(horizontal = 4.dp),
-        color = LocalSurface.current.contentMuted.copy(alpha = 0.6f),
-        style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-    )
-}

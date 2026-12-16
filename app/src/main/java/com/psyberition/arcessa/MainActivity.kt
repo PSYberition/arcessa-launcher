@@ -41,6 +41,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -1245,6 +1249,14 @@ private fun SettingsScreen(
                 viewModel.setGridSpec(surface, spec)
             }
         },
+        onTri = { id, value ->
+            val borderArea = SettingId.surfaceBorderArea(id)
+            val tagsSurface = SettingId.nameTagsSurface(id)
+            when {
+                borderArea != null -> viewModel.setAreaBorder(borderArea, value)
+                tagsSurface != null -> viewModel.setNameTags(tagsSurface, value)
+            }
+        },
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
@@ -1315,8 +1327,12 @@ private fun SettingsScreen(
                 else -> {
                     val borderArea = SettingId.surfaceBorderArea(id)
                     when {
-                        SettingId.nameTagsSurface(id) != null || SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
-                        borderArea != null -> viewModel.setAreaBorder(borderArea, !(surfaces[borderArea].border ?: surfaceBorder))
+                        // #96: a Name tags row disabled at 3+ columns explains why instead of opening.
+                        SettingId.nameTagsSurface(id) != null && all.firstOrNull { it.id == id }?.unavailableReason != null ->
+                            toast(all.first { it.id == id }.unavailableReason!!)
+                        // Border and Name tags rows carry their own three-position toggle (#102); the row itself does nothing.
+                        borderArea != null || SettingId.nameTagsSurface(id) != null -> Unit
+                        SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
                         else -> updater.onSettingClick(id)
                     }
                 }
@@ -1506,15 +1522,39 @@ private fun SettingsScreen(
             )
         },
     ) { frost, padding ->
-        SettingsList(
-            entries = visible,
-            handlers = handlers,
-            state = gridState,
-            modifier = frost,
-            contentPadding = padding,
-            columns = settingsColumns,
-            showCategories = searching,
-        )
+        if (searching) {
+            SettingsList(
+                entries = visible,
+                handlers = handlers,
+                state = gridState,
+                modifier = frost,
+                contentPadding = padding,
+                columns = settingsColumns,
+                showCategories = true,
+            )
+        } else {
+            // #104: swiping left or right moves between categories, in category order, stopping at the ends.
+            // Reuses the Grid home pager; rows with their own horizontal gesture (the three-way toggle) consume it first.
+            val categories = SettingsCategory.entries
+            val pager = rememberPagerState(initialPage = categories.indexOf(browse).coerceAtLeast(0), pageCount = { categories.size })
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.settledPage }.collect { page -> browseId = categories[page.coerceIn(0, categories.lastIndex)].id }
+            }
+            LaunchedEffect(browse) {
+                val target = categories.indexOf(browse)
+                if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(target)
+            }
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { categories[it].id }) { page ->
+                SettingsList(
+                    entries = remember(all, categories[page]) { settingsOf(all, categories[page]) },
+                    handlers = handlers,
+                    state = if (page == pager.currentPage) gridState else rememberLazyListState(),
+                    modifier = frost,
+                    contentPadding = padding,
+                    columns = settingsColumns,
+                )
+            }
+        }
     }
 }
 
