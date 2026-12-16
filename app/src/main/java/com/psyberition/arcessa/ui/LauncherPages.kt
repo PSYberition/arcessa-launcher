@@ -230,8 +230,14 @@ fun HistoryScreen(
                 val grid = viewModel.homeMode.value == HomeMode.Grid
                 val place = DockToHome.drop(grid, homeDrag.dockDragOverHome(), overDock) == DockToHome.Drop.PLACE_ON_HOME
                 val item = homeDrag.item.takeIf { homeDrag.fromDock }
+                // Home holds one copy of each app (#90): an app already there moves to the drop cell, and the
+                // item there takes its old cell. Said out loud, so the dock copy never seems to vanish.
+                val wasOnHome = item != null && viewModel.isOnHome(item)
                 val landed = homeDrag.dockDragEnded(cancel || !place)
-                if (landed && item != null) viewModel.removeFavorite(item)
+                if (landed && item != null) {
+                    viewModel.removeFavorite(item)
+                    if (wasOnHome) viewModel.toast("${item.label} was already on Home, so it moved there")
+                }
                 return landed
             }
         }

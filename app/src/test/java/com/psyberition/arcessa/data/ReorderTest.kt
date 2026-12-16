@@ -97,4 +97,36 @@ class ReorderTest {
         // Released outside a list that removes on drop: the slot leaves.
         assertEquals(Reorder.Release.REMOVE, Reorder.release(cancel = false, outside = true, external = false, removesOutside = true))
     }
+    private val gap: (String) -> Boolean = { it.startsWith("_") }
+
+    @Test fun placeFreeMovesAnExistingCopyAndSwapsWhatWasThere() {
+        // Home: Clock, Calculator in the far-right cell. The dock's Calculator dropped on Clock moves Home's copy.
+        val home = listOf("clock", "_1", "_2", "calc")
+        assertEquals(listOf("calc", "_1", "_2", "clock"), Reorder.placeFree(home, "calc", 0, gap))
+    }
+
+    @Test fun placeFreeNewItemTakesAnEmptyCell() {
+        assertEquals(listOf("clock", "calc", "_2"), Reorder.placeFree(listOf("clock", "_1", "_2"), "calc", 1, gap))
+    }
+
+    @Test fun placeFreeNeverOverwritesAnItem() {
+        // A new item dropped on an occupied cell: the item there moves to the first empty cell.
+        assertEquals(listOf("calc", "clock", "_2"), Reorder.placeFree(listOf("clock", "_1", "_2"), "calc", 0, gap))
+        // No empty cell: the drop is refused rather than deleting something.
+        assertNull(Reorder.placeFree(listOf("clock", "maps"), "calc", 0, gap))
+    }
+
+    @Test fun placeFreeOntoItsOwnCellChangesNothing() {
+        val home = listOf("clock", "_1", "calc")
+        assertEquals(home, Reorder.placeFree(home, "calc", 2, gap))
+    }
+
+    @Test fun placeFreeKeepsEveryItem() {
+        val home = listOf("a", "_1", "b", "c")
+        for (target in home.indices) for (key in listOf("a", "c", "new")) {
+            val out = Reorder.placeFree(home, key, target, gap) ?: continue
+            assertTrue(out.containsAll(listOf("a", "b", "c")))
+            assertEquals(home.size, out.size)
+        }
+    }
 }

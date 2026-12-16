@@ -520,7 +520,8 @@ class ReorderState<K : Any> internal constructor(
         val slots = free
         val final = when {
             cancel || outside || !enabled -> original
-            slots != null -> if (target == null) original else Reorder.place(original, key, target)
+            // Never overwrites an item: one already on the grid moves, a displaced one is relocated (#90).
+            slots != null -> target?.let { Reorder.placeFree(original, key, it, slots.isEmpty) } ?: original
             else -> order ?: original
         }
         val index = final.indexOf(key)
