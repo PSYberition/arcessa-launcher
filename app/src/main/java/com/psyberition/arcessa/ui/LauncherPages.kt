@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -223,6 +224,7 @@ fun HistoryScreen(
         )
     }
     homeDrag.onAdd = viewModel::addToHome
+    homeDrag.onToast = viewModel::toast
     // A drag that starts from the menu a long-press opened closes that menu (#92).
     homeDrag.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
@@ -397,6 +399,9 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                     },
                     searchDescription = "Open top result or search in the default search app",
                     onFocusChange = { searchFocused = it },
+                    removeTarget = freeArrange && homeDrag.trash.active,
+                    removeOver = homeDrag.trash.over,
+                    onButtonPlaced = { homeDrag.trash.bounds = it.boundsInWindow() },
                 ) }
             },
         ) { frost, padding ->

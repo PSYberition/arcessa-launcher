@@ -1,9 +1,5 @@
 package com.psyberition.arcessa.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,29 +27,28 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -67,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HomeGrid
 import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.HomeLayout
@@ -89,7 +83,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 
 /** Height of the band at the top of the home page that appears while dragging: remove, or cancel a drop. */
-private val DropBandHeight = 56.dp
 
 /** Side margins of the home grid, the same as the search bar's. */
 private val HomeSideMargin = SearchBarSideMargin
@@ -217,6 +210,15 @@ class HomeDragSource(
         end(cancel)
     }
 
+    /** The bar's button as the remove target while an item is dragged (#99). */
+    val trash = RemoveTarget()
+
+    /** The page on screen is full and the item dragged in is new to it: letting go there can't add it. */
+    var fullForNew = false
+
+    /** Tells the user why a drop didn't happen. */
+    var onToast: (String) -> Unit = {}
+
     /** The non-drag way in (the screen reader's Add to Home action on a result). */
     var onAdd: (HomeItem) -> Unit = {}
 
@@ -284,12 +286,38 @@ class HomeDragSource(
         val dragged = item ?: return false
         val state = target
         val landed = state != null && !cancel && state.isExternalDrag && !state.isDraggingOutside
+        val onTrash = trash.over
+        val full = fullForNew
         state?.endExternal(cancel)
+        trash.over = false
+        if (!landed && !cancel) {
+            // A drop that couldn't happen says why (#99).
+            when {
+                onTrash -> onToast("${dragged.label} isn't on Home, so there's nothing to remove")
+                full -> onToast("This page is full. Rest on a screen edge to take it to another page")
+            }
+        }
         item = null
         fromHome = false
         if (landed) onDropped(dragged)
         return landed
     }
+}
+
+/** The bar's round button while it is the remove target (#99): where it is on the window, and whether it shows. */
+@Stable
+class RemoveTarget {
+    /** Its bounds in window coordinates, once it is laid out. */
+    var bounds: androidx.compose.ui.geometry.Rect? = null
+
+    /** A drag is on: the button is red with a trash can. */
+    var active by mutableStateOf(false)
+
+    /** The dragged item is over it. */
+    var over by mutableStateOf(false)
+
+    /** Whether [windowPoint] is on the button. */
+    fun contains(windowPoint: Offset): Boolean = bounds?.contains(windowPoint) == true
 }
 
 private class CoordsHolder {
@@ -492,7 +520,8 @@ fun FreeArrangeHome(
         // Sized without the keyboard, which only stays up for a moment once a drag from search begins:
         // the grid must not shrink (and push items off) while it closes.
         val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp) - DropBandHeight).coerceAtLeast(0.dp)
+        // No band at the top any more (#99): the bar's button is the remove target while dragging.
+        val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
         val columns = fixedColumns?.coerceAtLeast(1)
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
@@ -528,17 +557,18 @@ fun FreeArrangeHome(
         )
         state.free = FreeHomeSlots
         state.onMenuInterrupted = dragSource.onMenuInterrupted
-        val bandPx = with(density) { DropBandHeight.toPx() }
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
         state.hideLifted = { dragSource.fromDock }
         state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
-        // Over the band at the top, or clearly off the page (past the sides, down on the dock): outside.
-        // Something new can't land on a full page: anywhere is outside (the edge still carries it on).
+        // Over the bar's remove button (#99), or clearly off the page (past the sides, down on the dock): outside,
+        // which removes a Home item and cancels one dragged in. Something new can't land on a full page:
+        // anywhere is outside (the edge still carries it on).
         state.outsideTest = { p, size ->
             (full && state.isExternalDrag && state.liftedKey !in byKey) ||
-                p.y < bandPx || p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx
+                state.toWindow(p)?.let(dragSource.trash::contains) == true ||
+                p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx
         }
         // Only the page on screen takes a drag from search (or one carried over from another page).
         DisposableEffect(state, dragSource, isCurrent) {
@@ -553,7 +583,7 @@ fun FreeArrangeHome(
                     val point = state.dragPoint
                     val size = state.containerSize
                     when {
-                        point == null || size == null || point.y < bandPx -> 0
+                        point == null || size == null -> 0
                         point.x < edgePx -> -1
                         point.x > size.width - edgePx -> 1
                         else -> 0
@@ -570,6 +600,19 @@ fun FreeArrangeHome(
         val dragging = state.liftedKey != null
         val external = state.isExternalDrag
         LaunchedEffect(dragging, isCurrent) { if (isCurrent) pages?.onDragging(dragging) }
+        // The bar's button turns into the remove target while something is dragged on this page (#99).
+        val overTrash = dragging && state.dragPoint?.let(state::toWindow)?.let(dragSource.trash::contains) == true
+        val fullForNew = full && external && state.liftedKey !in byKey
+        SideEffect {
+            if (isCurrent) {
+                dragSource.trash.active = dragging
+                dragSource.trash.over = overTrash
+                dragSource.fullForNew = fullForNew
+            }
+        }
+        DisposableEffect(isCurrent) {
+            onDispose { if (isCurrent) dragSource.trash.active = false }
+        }
 
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
             // A quiet outline of the page while something is dragged in from search: drop it here.
@@ -577,7 +620,7 @@ fun FreeArrangeHome(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = HomeSideMargin / 2, end = HomeSideMargin / 2, top = DropBandHeight + 4.dp)
+                        .padding(start = HomeSideMargin / 2, end = HomeSideMargin / 2, top = 4.dp)
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp)),
                 )
             }
@@ -628,14 +671,6 @@ fun FreeArrangeHome(
                         HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = dragging,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                DropBand(over = state.isDraggingOutside, cancel = external, full = full && external && state.liftedKey !in byKey)
             }
             if (byKey.isEmpty() && !dragging) {
                 if (homeEmpty) {
@@ -735,46 +770,6 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
             style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
             textAlign = TextAlign.Center,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** The band at the top while dragging: drop here to remove (or, for an item from search, to cancel). */
-@Composable
-private fun DropBand(over: Boolean, cancel: Boolean, full: Boolean = false) {
-    val palette = LocalSurface.current
-    val fill = if (over) Color(0xFFB3261E) else palette.fill
-    val content = if (over) Color.White else palette.content
-    Row(
-        Modifier
-            .padding(horizontal = 24.dp, vertical = 6.dp)
-            .height(DropBandHeight - 12.dp)
-            .clip(RoundedCornerShape(50))
-            .background(fill)
-            .then(palette.border?.let { if (over) Modifier else Modifier.border(1.dp, it, RoundedCornerShape(50)) } ?: Modifier)
-            .padding(horizontal = 20.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(if (cancel) R.drawable.ic_close else R.drawable.ic_delete),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(content),
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = when {
-                full -> "This page is full. Rest on an edge for another"
-                cancel && over -> "Let go to cancel"
-                cancel -> "Drop on Home to add. Here to cancel"
-                over -> "Let go to remove"
-                else -> "Drop here to remove"
-            },
-            color = content,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
