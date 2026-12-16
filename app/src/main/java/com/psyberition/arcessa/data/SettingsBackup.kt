@@ -240,7 +240,9 @@ object SettingsBackup {
      * rows stay exactly as they are. null = remove. A hidden app's history exclusion is kept.
      */
     fun plan(file: String, current: Map<String, Value>, incoming: Map<String, Value>, hidden: Set<String>, concealedPackages: Set<String> = emptySet()): Map<String, Value?> {
+        // Shortcut and custom link label overrides are dropped on import (#106): those labels can't be renamed.
         val incoming = incoming.filterKeys { expectedKind(file, it) != null }
+            .filterKeys { !(file == "arcessa_app_names" && LinkLabels.isLinkLabel(it)) }
         fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden) || expectedKind(file, key) == null
         // Import only what the file contains: a key missing from the file keeps its current value.
         val out = LinkedHashMap<String, Value?>()

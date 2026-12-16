@@ -55,8 +55,22 @@ class AppRepository(
     /** Custom app names by [AppEntry.key]; one preference per app, in their own file. */
     private val namePrefs = appContext.getSharedPreferences("arcessa_app_names", Context.MODE_PRIVATE)
     private val customNames = MutableStateFlow(
-        namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap(),
+        run {
+            migrateLinkLabelsCleared()
+            namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+        },
     )
+
+    /**
+     * One-time (#106): shortcuts and custom links can't be renamed any more, so their saved custom labels
+     * are removed and they show their original names. App and contact renames are untouched.
+     */
+    private fun migrateLinkLabelsCleared() {
+        if (prefs.getBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, false)) return
+        val stale = namePrefs.all.keys.filter { LinkLabels.isLinkLabel(it) }
+        if (stale.isNotEmpty()) namePrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+        prefs.edit().putBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, true).apply()
+    }
 
     /** The user's tags: each app's own, and the tags that exist on their own. */
     val tags = TagRepository(
@@ -890,6 +904,8 @@ class AppRepository(
     }
 
     internal companion object {
+        /** Set once the saved shortcut and custom link labels were cleared (#106). */
+        const val PREF_LINK_LABELS_CLEARED_MIGRATED = "link_labels_cleared_migrated"
         const val PREF_ICON_PACK = "icon_pack"
         const val ICON_CACHE_SIZE = 384
         const val PRERENDER_PARALLELISM = 4
