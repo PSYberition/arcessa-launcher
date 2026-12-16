@@ -347,7 +347,7 @@ fun buildSettingEntries(
         SettingId.CardBackground, "Card background", SettingKind.Choice,
         subtitle = style.cardBackground.label,
         description = "What the cards of the grid, history and dock are filled with: the Surface style, Adaptive (each card's own color) or one Custom color",
-        keywords = "icons colored colour full card background pix adaptive custom surface style cards",
+        keywords = "icons colored colour coloured full card background pix adaptive custom surface style cards",
     ),
     SettingEntry(
         SettingId.ForceShape, "Force shape", SettingKind.Toggle,

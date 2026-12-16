@@ -489,10 +489,14 @@ class AppRepository(
                 legacyFullCard,
             ),
         )
-        if (legacyFullCard) {
+        // Card background: write the migrated choice once, so later changes to the old toggle can't alter it.
+        val migrateCardBackground = CardBackground.entries.none { it.name == prefs.getString(CardBackground.PREF, null) }
+        if (legacyFullCard || migrateCardBackground) {
             prefs.edit()
-                .putString(PREF_ICON_SHAPE, style.shape.name)
-                .putBoolean(PREF_COLORED_CARDS, true)
+                .apply {
+                    if (legacyFullCard) putString(PREF_ICON_SHAPE, style.shape.name).putBoolean(PREF_COLORED_CARDS, true)
+                    if (migrateCardBackground) putString(CardBackground.PREF, style.cardBackground.name)
+                }
                 .apply()
         }
         return style
