@@ -62,8 +62,11 @@ data class IconStyle(
     val large: Boolean = false,
     val shape: IconShape = IconShape.System,
     val force: Boolean = false,
-    val coloredCards: Boolean = false,
-)
+    val cardBackground: CardBackground = CardBackground.Surface,
+) {
+    /** Adaptive cards: the former "Colored cards" look, which draws System-shape icons as the glyph alone. */
+    val coloredCards: Boolean get() = cardBackground.glyphOnlyIcons
+}
 
 /** Builds the outline of [shape] in a [size] x [size] box. [seed] picks the random teardrop's corner. */
 fun iconShapePath(shape: IconShape, size: Float, seed: Int = 0): Path {
