@@ -77,6 +77,12 @@ object DockSlots {
      */
     fun <T : Any> drawn(slots: List<T?>): List<T?> = content(slots)
 
+    /**
+     * What a drag in Dynamic mode saves: the slots in their new order with the empty ones dropped, so only a
+     * packed order is stored and no gap shows up when Dynamic is turned off again.
+     */
+    fun <T : Any> packed(slots: List<T?>): List<T?> = slots.filterNotNull()
+
     /** The slots up to the last one that holds something: what the dock draws (empty slots after it are implied). */
     fun <T : Any> content(slots: List<T?>): List<T?> = slots.take(slots.indexOfLast { it != null } + 1)
 }
@@ -107,20 +113,30 @@ data class DockGrid(val columns: Int, val rows: Int, val slotCount: Int, val use
         }
 
         /**
-         * Dock > Grid size > Dynamic (#74): the fixed grid is ignored and the cards share the dock's width
-         * evenly. [content] favorites take as few rows as hold them at [fit] a row, and those rows split them
-         * evenly (7 with 5 fitting: two rows of 4), so the cards are as wide as they can be.
+         * Dock > Grid size > Dynamic (#74): the fixed grid is ignored and the cards share the dock's width.
+         * [content] favorites are packed (no empty slots: [slotCount] is [content]) into as few rows as hold
+         * them at [fit] a row. Each row is sized on its own and fills the full width (see [dynamicRowSizes]):
+         * every row but the top one holds [fit], and the top row holds the rest, stretched across the width
+         * (7 with 5 fitting: 5 below and 2 above, each half the width). [columns] is the widest row's count.
          */
         fun dynamic(content: Int, fit: Int): DockGrid {
             val n = content.coerceAtLeast(0)
             val perRow = fit.coerceAtLeast(1)
-            if (n <= perRow) {
-                val c = n.coerceAtLeast(1)
-                return DockGrid(c, 1, c, if (n > 0) 1 else 0)
-            }
-            val rows = (n + perRow - 1) / perRow
-            val columns = (n + rows - 1) / rows
-            return DockGrid(columns, rows, columns * rows, rows)
+            val rows = if (n == 0) 1 else (n + perRow - 1) / perRow
+            val columns = minOf(n, perRow).coerceAtLeast(1)
+            return DockGrid(columns, rows, n, if (n > 0) rows else 0)
+        }
+
+        /**
+         * How many cards each row of a Dynamic dock of [content] favorites holds, bottom row first. Rows fill
+         * from the bottom up ([HandOrder]), so the bottom rows are full ([fit] each) and only the top row,
+         * the last to fill, can be partial.
+         */
+        fun dynamicRowSizes(content: Int, fit: Int): List<Int> {
+            val n = content.coerceAtLeast(0)
+            val perRow = fit.coerceAtLeast(1)
+            if (n == 0) return emptyList()
+            return List((n + perRow - 1) / perRow) { row -> minOf(perRow, n - row * perRow) }
         }
     }
 }

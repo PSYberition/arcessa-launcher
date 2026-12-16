@@ -354,14 +354,20 @@ internal fun SharedSlotGrid(
     rowGap: Dp = 0.dp,
     wrapHeight: Boolean = false,
     scrollOverflow: SlotSizing.Fixed? = null,
+    /**
+     * Dynamic dock (#74): when set, each row is sized on its own ([SlotPlacement.placeDynamic]) at this many
+     * items a row, and every row fills the full width. Null (every other screen) keeps the shared columns.
+     */
+    dynamicRowCapacity: Int? = null,
     slotKey: (Int) -> Any = { it },
     slot: @Composable (index: Int) -> Unit,
 ) {
     val cols = columns.coerceAtLeast(1)
     val max = maxRows.coerceAtLeast(1)
-    val scrolls = scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
+    val dynamic = dynamicRowCapacity
+    val scrolls = dynamic == null && scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
     val below = if (scrolls) cols * (max - 1) else count
-    val used = if (wrapHeight) SlotPlacement.usedRows(count, cols, max) else 0
+    val used = if (!wrapHeight) 0 else if (dynamic != null) SlotPlacement.dynamicRows(count, dynamic) else SlotPlacement.usedRows(count, cols, max)
     Layout(
         content = {
             for (i in 0 until below) key(slotKey(i)) { slot(i) }
@@ -380,9 +386,13 @@ internal fun SharedSlotGrid(
         val rowOf = IntArray(measurables.size)
         val placeables = measurables.mapIndexed { i, measurable ->
             if (i < below) {
-                val pos = SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                val pos = if (dynamic != null) {
+                    SlotPlacement.placeDynamic(i, count, dynamic, leftHanded)
+                } else {
+                    SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                }
                 rowOf[i] = pos.row
-                val span = spanOf(sizing, pos.column, cols, width, leftHanded)
+                val span = spanOf(sizing, pos.column, if (dynamic != null) pos.rowColumns else cols, width, leftHanded)
                 val left = span.left.roundToInt()
                 val right = (span.left + span.width).roundToInt()
                 val placeable = measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH))

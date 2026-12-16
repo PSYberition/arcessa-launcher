@@ -134,7 +134,7 @@ fun HistoryScreen(
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
     // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
-    // Dynamic packs the favorites (no empty slots) and spreads them evenly over as few rows as hold them.
+    // Dynamic packs the favorites (no empty slots); each row is sized on its own and fills the width (5 + 2, not 4 + 3).
     val dockItems = remember(dockSlotItems, dockDynamic) { DockSlots.drawn(dockSlotItems).let { if (dockDynamic) it.filterNotNull() else it } }
     val dockGrid = if (dockDynamic) DockGrid.dynamic(dockItems.size, capacity) else DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
     val dockUsedRows = dockGrid.usedRows
@@ -331,7 +331,8 @@ fun HistoryScreen(
                     slots = dockSlots,
                     labels = dockSpec.labels,
                     rows = if (dockDynamic) dockGrid.rows else dockRows,
-                    perRow = if (dockDynamic) dockGrid.columns else dockPerRow,
+                    perRow = if (dockDynamic) capacity else dockPerRow,
+                    dynamic = dockDynamic,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
