@@ -116,8 +116,9 @@ class ReorderState<K : Any> internal constructor(
     var free: FreeSlots<K>? = null
 
     /**
-     * With [free] placement: while a slot from this list hovers over another item, that item moves aside into the
-     * dragged one's slot to preview the swap a drop makes (#95, the dock). Nothing is saved until the drop.
+     * With [free] placement: while a slot from this list hovers over another item, the items between insert-shift
+     * to preview the insert a drop makes (#126, the dock; #95 previewed a swap). Nothing is saved until the drop.
+     * A drop onto another item then inserts too, and so does a Move action.
      */
     var previewSwap = false
 
@@ -365,8 +366,16 @@ class ReorderState<K : Any> internal constructor(
         val from = list.indexOf(key)
         val to = from + delta
         if (from < 0 || to !in list.indices) return false
-        // Free placement: into the slot, swapping with what is there; nothing else moves.
-        commit(if (free != null) Reorder.swap(list, from, to) else Reorder.move(list, from, to))
+        // Free placement: into the slot; other free grids swap with what is there; nothing else moves.
+        // The dock inserts and shifts (#126); other free grids swap with what is there; nothing else moves.
+        val freeSlots = free
+        commit(
+            when {
+                freeSlots != null && previewSwap -> Reorder.insertShift(list, from, to, freeSlots.isEmpty)
+                freeSlots != null -> Reorder.swap(list, from, to)
+                else -> Reorder.move(list, from, to)
+            },
+        )
         return true
     }
 
@@ -470,7 +479,7 @@ class ReorderState<K : Any> internal constructor(
             val target = over?.let { freeTarget(slots, key, it) }
             if (order == null) order = if (key in original) original else original + key
             if (previewSwap && !external && enabled) {
-                order = Reorder.freePreview(original, original.indexOf(key), target, slots.isEmpty)
+                order = Reorder.insertPreview(original, original.indexOf(key), target, slots.isEmpty)
             }
             outside = away || (external && target == null)
             if (target != targetSlot) {
@@ -588,6 +597,9 @@ class ReorderState<K : Any> internal constructor(
         val final = when {
             cancel || outside || !enabled -> original
             // Never overwrites an item: one already on the grid moves, a displaced one is relocated (#90).
+            // The dock (#126): an item already in it inserts at the target and shifts the ones between.
+            slots != null && previewSwap && !wasExternal && target != null && key in original ->
+                Reorder.insertShift(original, original.indexOf(key), target, slots.isEmpty)
             slots != null -> target?.let { Reorder.placeFree(original, key, it, slots.isEmpty, slotDistance()) } ?: original
             else -> order ?: original
         }

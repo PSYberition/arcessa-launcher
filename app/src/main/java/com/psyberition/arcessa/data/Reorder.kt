@@ -53,6 +53,32 @@ object Reorder {
     }
 
     /**
+     * [slots] (a free grid, one key per slot) with the item in slot [from] inserted at slot [to] (#126): the
+     * items in the occupied slots between [from] and [to] each shift one occupied slot toward [from], so their
+     * relative order is kept (A B C D E with A moved to C's slot gives B C A D E, not C B A D E). Empty slots
+     * between them keep their places. Dropping onto an empty slot just moves the item there, as [swap] does.
+     * Bad indexes change nothing.
+     */
+    fun <T> insertShift(slots: List<T>, from: Int, to: Int, isEmpty: (T) -> Boolean): List<T> {
+        if (from !in slots.indices || to !in slots.indices || from == to) return slots
+        if (isEmpty(slots[from]) || isEmpty(slots[to])) return swap(slots, from, to)
+        val places = slots.indices.filter { !isEmpty(slots[it]) }
+        val moved = move(places.map { slots[it] }, places.indexOf(from), places.indexOf(to))
+        return slots.toMutableList().also { next -> places.forEachIndexed { i, place -> next[place] = moved[i] } }
+    }
+
+    /**
+     * The live preview of a dock drag (#126, replacing the #95 swap preview): while the item from slot [from]
+     * hovers over a slot that holds another item, the items insert-shift as the drop will ([insertShift]); over
+     * an empty slot, its own slot or nowhere ([target] null), nothing moves. Only the drop commits it.
+     */
+    fun <T> insertPreview(slots: List<T>, from: Int, target: Int?, isEmpty: (T) -> Boolean): List<T> {
+        if (target == null || target == from || from !in slots.indices || target !in slots.indices) return slots
+        if (isEmpty(slots[target])) return slots
+        return insertShift(slots, from, target, isEmpty)
+    }
+
+    /**
      * [place] for a free grid that never loses an item (#90). Home holds one copy of each item, so a key already
      * in [slots] moves there and the item it lands on takes its old slot (a swap). A key new to the grid takes
      * [target] when it is empty; when [target] holds an item, that item moves to the empty slot nearest to it
