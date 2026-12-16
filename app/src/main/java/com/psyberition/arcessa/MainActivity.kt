@@ -123,6 +123,8 @@ import com.psyberition.arcessa.ui.ProvideMotion
 import com.psyberition.arcessa.ui.ResetHistoryDialog
 import com.psyberition.arcessa.ui.FactoryResetDialog
 import com.psyberition.arcessa.data.AppLifecycle
+import com.psyberition.arcessa.data.SettingsBackup
+import com.psyberition.arcessa.data.SettingsBackupStore
 import com.psyberition.arcessa.data.FactoryReset
 import com.psyberition.arcessa.ui.IconPackDialog
 import com.psyberition.arcessa.ui.IconShapeDialog
@@ -157,6 +159,8 @@ import com.psyberition.arcessa.ui.ListPageFrame
 import com.psyberition.arcessa.ui.SettingId
 import com.psyberition.arcessa.ui.SettingKind
 import com.psyberition.arcessa.ui.SettingsDialog
+import com.psyberition.arcessa.ui.ImportExportStep
+import com.psyberition.arcessa.ui.ImportExportWindow
 import com.psyberition.arcessa.ui.TagManagerDialog
 import com.psyberition.arcessa.ui.SettingsHandlers
 import com.psyberition.arcessa.ui.SettingsList
@@ -960,6 +964,7 @@ private fun SettingsScreen(
             forcePortraitUnavailableReason = forcePortraitUnavailable, addNewAppsToHistory = addNewAppsToHistory,
             dockOrderLabel = dockSort.label, homeModeLabel = homeMode.label, gridEnv = gridEnv, surfaceBorder = surfaceBorder,
             surfaces = surfaces, drawerExcludeFavorites = drawerExcludeFavorites, dockDynamic = dockDynamic,
+            importExport = true,
         )
     }
     // Browsing shows one category; searching searches every category, filtered by the categories tapped.
@@ -1148,6 +1153,48 @@ private fun SettingsScreen(
         null -> Unit
     }
 
+    // System > Import / Export (#72): the system file picker saves and opens the settings file. No permission needed.
+    val backupStore = remember { SettingsBackupStore(context) }
+    // The text of a settings file that was read and checked, waiting for the import to be confirmed.
+    var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var importStep by rememberSaveable { mutableStateOf<ImportExportStep?>(null) }
+    fun backupFailed(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val exportSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SettingsBackup.MIME)) { uri ->
+        if (uri != null) {
+            try {
+                val json = backupStore.export(app.versionName)
+                val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("can't open")
+                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                Toast.makeText(context, "Settings exported", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                backupFailed("Couldn't save the settings file")
+            }
+        }
+    }
+    val importSettings = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    // A settings file is small; stop reading one byte past the limit instead of loading a huge file.
+                    readAtMost(stream, MAX_BACKUP_BYTES)?.let { String(it, Charsets.UTF_8) }
+                }
+            } catch (_: Exception) {
+                null
+            } catch (_: StackOverflowError) {
+                null
+            }
+            val checked = text?.let { SettingsBackup.check(it) }
+            if (text == null || checked == SettingsBackup.ReadResult.NotBackup) {
+                backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+            } else if (checked == SettingsBackup.ReadResult.Empty) {
+                backupFailed("This file has no settings in it. Nothing was changed.")
+            } else {
+                pendingImport = text
+                importStep = ImportExportStep.ConfirmImport
+                windowId = SettingId.ImportExport
+            }
+        }
+    }
     val handlers = SettingsHandlers(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
@@ -1229,6 +1276,10 @@ private fun SettingsScreen(
                 SettingId.Shortcuts -> onOpenShortcuts()
                 SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
                 SettingId.About, SettingId.Wallpaper, SettingId.Updates, SettingId.SendFeedback -> windowId = id
+                SettingId.ImportExport -> {
+                    importStep = if (backupStore.noticeHidden()) ImportExportStep.Menu else ImportExportStep.Notice
+                    windowId = id
+                }
                 SettingId.CardsNameTags -> viewModel.setCardsNameTags(!gridSettings.cardsLabels)
                 SettingId.DrawerExcludeFavorites -> viewModel.setDrawerExcludeFavorites(!drawerExcludeFavorites)
                 else -> {
@@ -1331,6 +1382,42 @@ private fun SettingsScreen(
             },
             onDismiss = closeWindow,
         )
+        openWindow == SettingId.ImportExport -> ImportExportWindow(
+            step = importStep ?: ImportExportStep.Menu,
+            onNoticeContinue = { dontShowAgain ->
+                if (dontShowAgain) backupStore.hideNotice()
+                importStep = ImportExportStep.Menu
+            },
+            onExport = {
+                windowId = null
+                onLeaveForSystemScreen()
+                try {
+                    exportSettings.launch(SettingsBackup.FILE_NAME)
+                } catch (_: ActivityNotFoundException) {
+                    toast("No file picker found")
+                }
+            },
+            onImport = {
+                windowId = null
+                onLeaveForSystemScreen()
+                try {
+                    importSettings.launch(arrayOf(SettingsBackup.MIME, "text/plain", "application/octet-stream"))
+                } catch (_: ActivityNotFoundException) {
+                    toast("No file picker found")
+                }
+            },
+            onConfirmImport = {
+                windowId = null
+                val text = pendingImport
+                pendingImport = null
+                when (text?.let { backupStore.import(it) }) {
+                    SettingsBackupStore.ImportResult.Ok -> AppLifecycle.restart(context)
+                    SettingsBackupStore.ImportResult.Empty -> backupFailed("This file has no settings in it. Nothing was changed.")
+                    else -> backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+                }
+            },
+            onDismiss = { pendingImport = null; closeWindow() },
+        )
         else -> windowId = null
     }
 
@@ -1391,3 +1478,18 @@ private fun feedbackDetails(app: AppInfo) = Feedback.Details(
     android = Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")",
     device = (Build.MANUFACTURER + " " + Build.MODEL).trim(),
 )
+
+/** The largest file Import / Export tries to read; a settings file is a few KB. */
+private const val MAX_BACKUP_BYTES = 1_000_000
+
+/** The bytes of [stream], or null as soon as it turns out to hold more than [max] bytes. */
+private fun readAtMost(stream: java.io.InputStream, max: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        val n = stream.read(buffer)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > max) return null
+        out.write(buffer, 0, n)
+    }
+}

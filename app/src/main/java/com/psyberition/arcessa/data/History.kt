@@ -229,7 +229,7 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
         return value
     }
 
-    private companion object {
+    internal companion object {
         const val PREF_HISTORY = "history"
     }
 }
