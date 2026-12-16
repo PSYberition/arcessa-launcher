@@ -58,4 +58,34 @@ class ReorderStateReleaseTest {
         assertEquals(Reorder.Release.REMOVE, s.lastRelease)
         assertEquals("a", removed)
     }
+
+    @Test fun releaseTakenByHomeLeavesTheDockSlotEmptyWithoutSettling() {
+        val s = state()
+        s.free = FreeSlots(isEmpty = { it.startsWith("#") }, newEmpty = { "#gap" })
+        s.update(listOf("a", "b", "c"), true, haptics, 48f, {}, {}, {}, {})
+        s.onDragReleased = { true }
+        s.liftForTest("b", outside = true)
+        s.drop()
+        assertEquals(listOf("a", "#gap", "c"), s.shownKeys)
+        assertEquals(null, s.settlingKeyForTest)
+    }
+
+    @Test fun releaseNotTakenOutsideSettlesBackAsBefore() {
+        val s = state()
+        s.onDragReleased = { false }
+        s.liftForTest("a", outside = true)
+        s.drop()
+        assertEquals(Reorder.Release.SETTLE_BACK, s.lastRelease)
+        assertEquals("a", s.settlingKeyForTest)
+    }
+
+    @Test fun cancelledDragIsOfferedToHomeAsCancelled() {
+        val s = state()
+        var asked: Boolean? = null
+        s.onDragReleased = { cancel -> asked = cancel; false }
+        s.liftForTest("a", outside = true)
+        s.drop(cancel = true)
+        assertEquals(true, asked)
+        assertEquals("a", s.settlingKeyForTest)
+    }
 }
