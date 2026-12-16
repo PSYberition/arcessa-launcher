@@ -147,6 +147,11 @@ class Directory(
     fun labelOf(key: String): String? =
         appsByKey[key]?.label ?: contactsByKey[key]?.name ?: shortcutsByKey[key]?.label ?: custom(key)?.label
 
+    /** The default name of [key] (before any rename, #65), or null when it can't be found or renamed. */
+    fun originalLabelOf(key: String): String? =
+        apps.firstOrNull { it.key == key }?.originalLabel ?: contactsByKey[key]?.originalName
+            ?: shortcutsByKey[key]?.originalLabel ?: custom(key)?.originalLabel
+
     /** The contact card item for [contact], with its link state resolved. */
     fun contactItem(contact: ContactEntry): ContactItem {
         val kids = links.childrenOf(contact.key).filterNot(::isConcealed)

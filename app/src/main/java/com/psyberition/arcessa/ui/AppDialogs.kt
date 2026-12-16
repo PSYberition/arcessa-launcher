@@ -35,46 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.AppEntry
 import com.psyberition.arcessa.data.cleanTag
-
-/**
- * Rename an app: shows the name in use, a field, Save, and Reset to original (only when the app is
- * currently renamed). A name equal to the original, or a blank one, clears the custom name.
- */
-@Composable
-fun RenameAppDialog(app: AppEntry, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by rememberSaveable(app.key) { mutableStateOf(app.label) }
-    val renamed = app.label != app.originalLabel
-    LauncherDialog(onDismiss) {
-        DialogTitle("Rename app")
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (renamed) {
-                Text(
-                    "Original name: ${app.originalLabel}",
-                    Modifier.padding(horizontal = 8.dp),
-                    color = LocalSurface.current.contentMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            DialogTextField(
-                value = name,
-                onValueChange = { name = it },
-                hint = app.originalLabel,
-                imeAction = ImeAction.Done,
-                onDone = { if (name.isNotBlank()) onSave(name) },
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
-        ) {
-            if (renamed) PillButton("Reset to original", { onSave(app.originalLabel) })
-            PillButton("Save", { onSave(name) }, primary = true, enabled = name.isNotBlank())
-        }
-    }
-}
-
 /**
  * Edit an app's own tags (there are none until the user adds some). Tags show as removable chips;
  * type one and press the keyboard's Done (or Add) to add it, or tap a suggestion from the tags

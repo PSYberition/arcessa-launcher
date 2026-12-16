@@ -160,8 +160,19 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         },
         visibility.hidden,
         visibility.historyExcluded,
-    ) { catalog, hidden, excluded ->
-        Directory(catalog.apps, catalog.contacts, catalog.shortcuts, catalog.links, hidden, excluded, catalog.deviceSettings)
+        repository.customNamesFlow,
+    ) { catalog, hidden, excluded, names ->
+        // Custom names of contacts, shortcuts and custom links (#65) are laid over the sources here, so
+        // automatic linking and the stored links still see the default names.
+        Directory(
+            catalog.apps,
+            catalog.contacts.map { c -> names[c.key]?.let { c.copy(name = it) } ?: c },
+            catalog.shortcuts.map { s -> names[s.key]?.let { s.withLabel(it) } ?: s },
+            catalog.links.let { l ->
+                l.copy(custom = l.custom.mapValues { (id, link) -> names[ItemKeys.custom(id)]?.let { link.copy(label = it) } ?: link })
+            },
+            hidden, excluded, catalog.deviceSettings,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
 
     /** The history page: recent launches as cards, built off the main thread whenever something changes. */
@@ -728,8 +739,24 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
     }
 
-    /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
-    fun renameApp(entry: AppEntry, name: String) = repository.setAppName(entry, name)
+
+    /**
+     * Renames the item [key] (an app, contact, shortcut or custom link) from a tap on its name; a blank
+     * [typed] or the default brings the default name back.
+     */
+    fun renameItem(key: String, typed: String) {
+        val dir = directory.value
+        val app = dir.apps.firstOrNull { it.key == key }
+        if (app != null) {
+            repository.setAppName(app, typed)
+            return
+        }
+        val original = dir.contact(key)?.originalName ?: dir.shortcut(key)?.originalLabel ?: dir.custom(key)?.originalLabel ?: return
+        repository.setItemName(key, typed, original)
+    }
+
+    /** Brings back the default name of the item [key]. */
+    fun restoreItemName(key: String) = renameItem(key, "")
 
     /** The user's tags: every tag with the apps that carry it. */
     val tagBook: StateFlow<TagBook> = repository.tags.book
