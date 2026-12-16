@@ -175,6 +175,9 @@ interface GridStore {
     fun getInt(key: String): Int
     fun getBoolean(key: String, default: Boolean): Boolean
     fun edit(block: GridStoreEditor.() -> Unit)
+
+    /** Whether anything at all is stored (any earlier version may have written it). */
+    fun hasAny(): Boolean
 }
 
 interface GridStoreEditor {
@@ -184,16 +187,25 @@ interface GridStoreEditor {
 }
 
 /** Loads and saves [GridSettings], running the one-time migration from the old "Single column" choice first. */
-class GridSettingsStore(private val store: GridStore) {
+class GridSettingsStore(
+    private val store: GridStore,
+    /**
+     * Whether this is an existing install, told by the app from outside the grid settings (an update of the
+     * package, or data stored elsewhere). Null: decide from what is stored here alone.
+     */
+    private val existingInstall: Boolean? = null,
+) {
     /**
      * The saved settings. The first time (no [GridSize.PREF_MIGRATED] yet) the old choice
      * ([singleColumnChoice], null when never set) is written as per-surface grid sizes, then the
      * flag is set so it never runs again and later changes are never overwritten.
      */
     fun load(singleColumnChoice: Boolean?): GridSettings {
-        val existingInstall = store.getBoolean(GridSize.PREF_MIGRATED, false)
+        // Read before the migrations below write their own flags. 1.4.0 never wrote grid_size_migrated, so an
+        // install from before counts as existing when anything was stored, here or elsewhere.
+        val existing = existingInstall == true || store.hasAny()
         migrateHiddenApps()
-        migrateNameTags(existingInstall)
+        migrateNameTags(existing)
         if (!store.getBoolean(GridSize.PREF_MIGRATED, false)) {
             val migrated = GridSize.migrate(singleColumnChoice)
             store.edit {

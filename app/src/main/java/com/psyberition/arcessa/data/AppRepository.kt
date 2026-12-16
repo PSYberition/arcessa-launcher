@@ -90,15 +90,6 @@ class AppRepository(
     private val _iconStyle = MutableStateFlow(loadIconStyle())
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
-    /** "Compact search bar": the smaller 52dp search pill instead of one as tall as a card. */
-    private val _compactSearchBar = MutableStateFlow(prefs.getBoolean(PREF_COMPACT_SEARCH_BAR, false))
-    val compactSearchBar: StateFlow<Boolean> = _compactSearchBar.asStateFlow()
-
-    fun setCompactSearchBar(on: Boolean) {
-        _compactSearchBar.value = on
-        prefs.edit().putBoolean(PREF_COMPACT_SEARCH_BAR, on).apply()
-    }
-
     /** "Force portrait": on by default, locks the launcher to portrait. */
     private val _forcePortrait = MutableStateFlow(prefs.getBoolean(PREF_FORCE_PORTRAIT, true))
     val forcePortrait: StateFlow<Boolean> = _forcePortrait.asStateFlow()
@@ -133,7 +124,7 @@ class AppRepository(
      * update turns the old "Single column" choice (only written when the user flipped it, so a
      * missing key means never set) into the matching grid sizes, so no layout changes.
      */
-    private val gridStore = GridSettingsStore(PrefsGridStore(prefs))
+    private val gridStore = GridSettingsStore(PrefsGridStore(prefs), existingInstall = !newInstall)
     private val _gridSettings = MutableStateFlow(
         gridStore.load(
             SingleColumn.storedChoice(prefs.contains(PREF_SINGLE_COLUMN), prefs.getBoolean(PREF_SINGLE_COLUMN, false)),
@@ -887,6 +878,7 @@ class AppRepository(
         override fun contains(key: String) = prefs.contains(key)
         override fun getInt(key: String) = prefs.getInt(key, 0)
         override fun getBoolean(key: String, default: Boolean) = prefs.getBoolean(key, default)
+        override fun hasAny() = prefs.all.isNotEmpty()
         override fun edit(block: GridStoreEditor.() -> Unit) {
             val editor = prefs.edit()
             object : GridStoreEditor {
@@ -907,7 +899,6 @@ class AppRepository(
         const val PREF_ICON_SHAPE = "icon_shape"
         const val PREF_ICON_FORCE = "icon_force"
         const val PREF_COLORED_CARDS = "colored_cards"
-        const val PREF_COMPACT_SEARCH_BAR = "compact_search_bar"
         const val PREF_FORCE_PORTRAIT = "force_portrait"
         const val PREF_SINGLE_COLUMN = "single_column"
         const val PREF_LEFT_HANDED = "left_handed"
