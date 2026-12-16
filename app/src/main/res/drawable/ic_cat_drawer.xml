@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: Drawer (#119), shaped and tinted like an app icon. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/cat_drawer_bg" />
+    <foreground android:drawable="@drawable/ic_cat_drawer_foreground" />
+</adaptive-icon>

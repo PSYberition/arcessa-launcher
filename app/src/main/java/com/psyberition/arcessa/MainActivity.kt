@@ -1513,6 +1513,7 @@ private fun SettingsScreen(
             CategoryDockBar(
                 selected = if (searching) filters else setOf(browse),
                 focus = if (searching) null else browse,
+                iconStyle = style,
                 onTap = { tapped ->
                     if (searching) {
                         filterIds = CategoryDock.toggle(filters, tapped).map { it.id }

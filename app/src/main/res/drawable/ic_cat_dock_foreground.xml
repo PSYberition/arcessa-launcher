@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: Dock (#119). Pix Material Expressive style: one even round-capped dark line plus a lighter second tone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M39.40,66.00 A4.60,4.60 0 1,0 48.60,66.00 A4.60,4.60 0 1,0 39.40,66.00 Z"
+        android:fillColor="#5C4300"
+        android:fillAlpha="0.42" />
+    <path
+        android:pathData="M49.40,66.00 A4.60,4.60 0 1,0 58.60,66.00 A4.60,4.60 0 1,0 49.40,66.00 Z"
+        android:fillColor="#5C4300"
+        android:fillAlpha="0.42" />
+    <path
+        android:pathData="M59.40,66.00 A4.60,4.60 0 1,0 68.60,66.00 A4.60,4.60 0 1,0 59.40,66.00 Z"
+        android:fillColor="#5C4300"
+        android:fillAlpha="0.42" />
+    <path
+        android:pathData="M40.00,56.00 H68.00 A9.00,9.00 0 0,1 77.00,65.00 V67.00 A9.00,9.00 0 0,1 68.00,76.00 H40.00 A9.00,9.00 0 0,1 31.00,67.00 V65.00 A9.00,9.00 0 0,1 40.00,56.00 Z"
+        android:strokeColor="#5C4300"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

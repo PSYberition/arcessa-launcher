@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +52,8 @@ import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.AreaStyle
 import com.psyberition.arcessa.data.CategoryDock
 import com.psyberition.arcessa.data.GridCardState
+import com.psyberition.arcessa.data.IconShaper
+import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.GridPicker
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.HandOrder
@@ -68,8 +71,6 @@ val CategoryButtonHeight = 52.dp
 /** The category dock's icons, the size of the app icons on cards (#86). */
 private val CategoryIconSize = CardIconSize
 
-/** The category icons were drawn at 24.dp; the letter glyphs of categories without an icon grow by the same factor. */
-private val CategoryLetterScale = CardIconSize.value / 24f
 private val CategoryGap = 8.dp
 private val DotsHeight = 10.dp
 
@@ -87,6 +88,7 @@ fun CategoryDockBar(
     selected: Set<SettingsCategory>,
     onTap: (SettingsCategory) -> Unit,
     focus: SettingsCategory?,
+    iconStyle: IconStyle = IconStyle(),
     modifier: Modifier = Modifier,
 ) {
     val leftHanded = LocalHandedness.current == Handedness.Left
@@ -109,7 +111,7 @@ fun CategoryDockBar(
                     horizontalArrangement = Arrangement.spacedBy(CategoryGap, if (leftHanded) Alignment.Start else Alignment.End),
                 ) {
                     for (category in HandOrder.arrange(page, leftHanded)) {
-                        CategoryButton(category, category in selected, buttonWidth) { onTap(category) }
+                        CategoryButton(category, category in selected, buttonWidth, iconStyle) { onTap(category) }
                     }
                 }
             }
@@ -131,15 +133,25 @@ fun CategoryDockBar(
 }
 
 @Composable
-private fun CategoryButton(category: SettingsCategory, selected: Boolean, width: Dp, onClick: () -> Unit) {
-    val surface = LocalSurface.current
+private fun CategoryButton(category: SettingsCategory, selected: Boolean, width: Dp, iconStyle: IconStyle, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    // Drawn by the app icon renderer, so the Icon shape (and Adaptive's glyph-only System shape) apply as on app cards.
+    val icon = remember(category, iconStyle, density.density) {
+        val sizePx = with(density) { CategoryIconSize.roundToPx() }
+        ContextCompat.getDrawable(context, categoryIconRes(category))?.let {
+            runCatching { IconShaper(context.resources).render(it, sizePx, iconStyle, category.ordinal) }.getOrNull()
+        }
+    }
+    // The card background choice (Surface style, Adaptive, Custom color, ...), as on app cards.
+    val card = cardFill(icon)
     val shape = RoundedCornerShape(CardCornerRadius)
-    val content = if (selected) surface.primaryContent else surface.content
     Box(
         Modifier
             .size(width = width, height = CategoryButtonHeight)
+            .selectedAccent(selected, shape)
             .clip(shape)
-            .then(if (selected) Modifier.background(surface.primaryFill) else Modifier.surfaceFill(surface, shape))
+            .cardSurface(card.fill, shape, card.border)
             .clickable(onClick = onClick)
             .semantics {
                 contentDescription = category.label
@@ -147,26 +159,21 @@ private fun CategoryButton(category: SettingsCategory, selected: Boolean, width:
             },
         contentAlignment = Alignment.Center,
     ) {
-        val icon = when (category) {
-            SettingsCategory.General -> R.drawable.ic_tune
-            SettingsCategory.Cards -> R.drawable.ic_cards
-            SettingsCategory.History -> R.drawable.ic_history
-            SettingsCategory.System -> R.drawable.ic_settings
-            else -> null
-        }
-        if (icon != null) {
-            Image(painterResource(icon), contentDescription = null, colorFilter = ColorFilter.tint(content), modifier = Modifier.size(CategoryIconSize))
-        } else {
-            Text(
-                category.letter,
-                color = content,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleLarge.let {
-                    it.copy(fontSize = it.fontSize * CategoryLetterScale, lineHeight = it.lineHeight * CategoryLetterScale)
-                },
-            )
-        }
+        if (icon != null) Image(bitmap = icon.image, contentDescription = null, modifier = Modifier.size(CategoryIconSize))
     }
+}
+
+/** The category's colourful adaptive icon (#119). */
+internal fun categoryIconRes(category: SettingsCategory): Int = when (category) {
+    SettingsCategory.General -> R.drawable.ic_cat_general
+    SettingsCategory.Cards -> R.drawable.ic_cat_cards
+    SettingsCategory.Home -> R.drawable.ic_cat_home
+    SettingsCategory.History -> R.drawable.ic_cat_history
+    SettingsCategory.Dock -> R.drawable.ic_cat_dock
+    SettingsCategory.Search -> R.drawable.ic_cat_search
+    SettingsCategory.Drawer -> R.drawable.ic_cat_drawer
+    SettingsCategory.Defaults -> R.drawable.ic_cat_defaults
+    SettingsCategory.System -> R.drawable.ic_cat_system
 }
 
 /**
