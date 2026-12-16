@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -77,16 +76,13 @@ internal fun TriToggle(
             .background(track)
             // #110: a tap anywhere cycles Off, Auto, On, Off. Keyed on Unit so the handler isn't restarted
             // when the value changes; the latest value and callbacks are read through remembered state.
+            // Only taps are handled here: move events are never consumed, so a horizontal swipe that
+            // starts on the toggle passes through to the settings pager (#123).
             .pointerInput(Unit) {
                 detectTapGestures {
                     if (!currentEnabled.value) return@detectTapGestures currentDisabled.value()
                     currentSelect.value(TriToggleRules.next(currentValue.value))
                 }
-            }
-            // A sideways drag on the toggle is taken by the toggle, so it never pages the settings
-            // categories (#104), and it doesn't change the state or jump to the touch point.
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ -> change.consume() }
             }
             .semantics {
                 role = Role.Switch

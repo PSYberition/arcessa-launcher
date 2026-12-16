@@ -898,26 +898,8 @@ private fun SettingsScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
-    // The Factory reset dialog needs the hidden-apps lock first. It is saved with the dialog, so a restored
-    // activity (process death) opens it again only if the lock was passed in this visit; otherwise it closes.
-    // In the ViewModel, so a rotation keeps it but a recreated process does not.
-    val factoryResetPassed = viewModel.factoryResetAuthorized
-    LaunchedEffect(Unit) {
-        if (dialog == SettingsDialog.FactoryReset && !factoryResetPassed &&
-            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
-        ) {
-            dialog = null
-        }
-    }
-    // Leaving the app closes the Factory reset dialog when a hidden-apps lock applies, so coming back
-    // can't confirm it without passing the lock again.
-    LaunchedEffect(backgroundCount) {
-        if (backgroundCount > 0 && dialog == SettingsDialog.FactoryReset &&
-            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
-        ) {
-            dialog = null
-        }
-    }
+    // #124: the Factory reset dialog is only the confirmation and is shown before any lock, so it may be
+    // restored or kept when the app leaves the foreground: confirming Reset still asks for the lock.
     val gridState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The photo picked for the wallpaper, waiting for the Home / Lock / Both choice.
@@ -1118,9 +1100,20 @@ private fun SettingsScreen(
         SettingsDialog.FactoryReset -> FactoryResetDialog(
             forgotPinHint = HiddenAppsLock.factoryResetForgotPinHint(hiddenLockMode, deviceSecureForReset, hiddenPinSet),
             onConfirm = {
+                // #124: the confirmation comes first; the lock is asked only after Reset is confirmed.
+                // Cancelling the lock prompt resets nothing.
                 dialog = null
-                FactoryReset.wipeAll(context)
-                AppLifecycle.restart(context)
+                if (HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)) {
+                    verifyHiddenLock("Confirm it's you to factory reset Arcessa") { ok ->
+                        if (ok) {
+                            FactoryReset.wipeAll(context)
+                            AppLifecycle.restart(context)
+                        }
+                    }
+                } else {
+                    FactoryReset.wipeAll(context)
+                    AppLifecycle.restart(context)
+                }
             },
             onDismiss = { dialog = null },
         )
@@ -1261,18 +1254,8 @@ private fun SettingsScreen(
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
-                SettingId.FactoryReset ->
-                    if (HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)) {
-                        verifyHiddenLock("Confirm it's you to factory reset Arcessa") { ok ->
-                            if (ok) {
-                                viewModel.factoryResetAuthorized = true
-                                dialog = SettingsDialog.FactoryReset
-                            }
-                        }
-                    } else {
-                        viewModel.factoryResetAuthorized = true
-                        dialog = SettingsDialog.FactoryReset
-                    }
+                // #124: show the "Factory reset?" confirmation first; the lock is asked after Reset is confirmed.
+                SettingId.FactoryReset -> dialog = SettingsDialog.FactoryReset
                 SettingId.ReplayTutorial -> {
                     viewModel.replayBasicsTutorial()
                     onBack()
