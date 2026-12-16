@@ -132,13 +132,20 @@ fun FavoritesDock(
     val columns = grid.columns
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
-    val corners = remember(occupied, columns, rows, leftHanded, dynamic, perRow) {
-        if (dynamic) dynamicDockCorners(occupied.size, perRow, leftHanded) else dockSlotCorners(occupied, columns, rows, leftHanded)
-    }
     val dragging = reorder.liftedKey != null
     val target = reorder.targetSlot
+    // Dynamic dock (#87): from pickup until the drop has settled, the rows keep the sizes, corners and height
+    // they had before pickup, whatever the slots do meanwhile. The count before pickup is kept at rest.
+    val restCount = remember { intArrayOf(shownKeys.size) }
+    if (!reorder.isBusy) restCount[0] = shownKeys.size
+    val frozenCount = if (dynamic) DockGrid.dynamicSizingCount(shownKeys.size, restCount[0], reorder.isBusy).takeIf { reorder.isBusy } else null
+    val frozenRows = frozenCount?.let { DockGrid.dynamic(it, perRow).usedRows }
+    val cornerCount = frozenCount ?: occupied.size
+    val corners = remember(occupied, cornerCount, columns, rows, leftHanded, dynamic, perRow) {
+        if (dynamic) dynamicDockCorners(cornerCount, perRow, leftHanded) else dockSlotCorners(occupied, columns, rows, leftHanded)
+    }
     // The rows above the last filled one take no room at rest: they are drawn upwards out of the dock's own height.
-    val restHeight = dockHeight(iconSize, labels, grid.usedRows)
+    val restHeight = dockHeight(iconSize, labels, frozenRows ?: grid.usedRows)
     SharedSlotGrid(
         count = shownKeys.size,
         columns = columns,
@@ -161,6 +168,7 @@ fun FavoritesDock(
         heightRows = if (reorder.isBusy) null else grid.usedRows,
         scrollOverflow = if (dynamic) null else sizing.scrolling,
         dynamicRowCapacity = if (dynamic) perRow else null,
+        dynamicSizingCount = frozenCount,
         slotKey = { shownKeys[it] },
     ) { index ->
         val key = shownKeys[index]

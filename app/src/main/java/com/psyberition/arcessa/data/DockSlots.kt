@@ -138,5 +138,11 @@ data class DockGrid(val columns: Int, val rows: Int, val slotCount: Int, val use
             if (n == 0) return emptyList()
             return List((n + perRow - 1) / perRow) { row -> minOf(perRow, n - row * perRow) }
         }
+
+        /**
+         * The slot count a Dynamic dock's rows are sized by (#87): while a drag is on ([busy], from pickup until
+         * the drop has settled) the count [atRest] it had before pickup, otherwise the [shown] slots.
+         */
+        fun dynamicSizingCount(shown: Int, atRest: Int, busy: Boolean): Int = if (busy) atRest else shown
     }
 }

@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
-import androidx.compose.runtime.withFrameNanos
 import com.psyberition.arcessa.data.Reorder
 import com.psyberition.arcessa.data.SlotRect
 import kotlinx.coroutines.CoroutineScope
@@ -164,7 +163,6 @@ class ReorderState<K : Any> internal constructor(
     private var settleJob: Job? = null
     // The slot the user just put down inside the list: it takes its new place at once (see [Reorder.snapsIntoPlace]).
     private var droppedKey by mutableStateOf<K?>(null)
-    private var droppedJob: Job? = null
     /** What the last [drop] decided (see [Reorder.release]); for tests of the release path. */
     internal var lastRelease: Reorder.Release? = null
         private set
@@ -316,6 +314,8 @@ class ReorderState<K : Any> internal constructor(
     /** Moves [key] by [delta] places (the accessibility alternative to dragging). False if it can't move that way. */
     fun moveBy(key: K, delta: Int): Boolean {
         if (!enabled) return false
+        // A Move action is not the user's drop: every slot it moves, even one dropped earlier, eases.
+        droppedKey = null
         val list = shownKeys
         val from = list.indexOf(key)
         val to = from + delta
@@ -529,16 +529,14 @@ class ReorderState<K : Any> internal constructor(
         }
     }
 
-    /** Remembers [key] as just dropped until the layout that puts it in its slot has been placed. */
+    /**
+     * Remembers [key] as just dropped. It stays so until the next drag or Move action starts (see [pickUp],
+     * [beginExternal], [handOff], [moveBy]), not just for the frames that lay the drop out: the store catches up
+     * with a drop later, and in a Dynamic dock that can re-lay the rows out, which must not animate the item
+     * the user put down (#87).
+     */
     private fun markDropped(key: K) {
-        droppedJob?.cancel()
         droppedKey = key
-        droppedJob = scope.launch {
-            // Frame callbacks run before a frame's composition, so three of them leave at least one full
-            // frame in which the new order is recomposed and placed, however the drop fell within a frame.
-            repeat(3) { withFrameNanos { } }
-            droppedKey = null
-        }
     }
 
     /** True when [key] takes its place without easing: it is lifted, or the user just dropped it. */
@@ -760,7 +758,11 @@ private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed 
     var ready by remember { mutableStateOf(false) }
     this
         .onPlaced { coords ->
-            val place = coords.positionInParent().round()
+            // Slots sit on the bottom of their container. When the dock grows upwards while a drag is on (its
+            // unused rows show, #77), every slot's y in the container grows by the same amount while it stays
+            // where it is on screen. Measured from the bottom, that is no move, so nothing eases (#87).
+            val parentHeight = coords.parentLayoutCoordinates?.size?.height ?: 0
+            val place = coords.positionInParent().round().let { IntOffset(it.x, it.y - parentHeight) }
             if (place != target) {
                 val first = target == null
                 target = place
