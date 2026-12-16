@@ -498,12 +498,6 @@ fun buildSettingEntries(
             keywords = "home launcher set default role system",
             iconRes = R.drawable.ic_home,
         ),
-        SettingEntry(
-            SettingId.FactoryReset, "Restore factory defaults", SettingKind.Action, category = SettingsCategory.Defaults,
-            description = "Erase everything and start over like a fresh install",
-            keywords = "factory reset restore defaults wipe clear erase all data customization history favorites tags",
-            iconRes = R.drawable.ic_delete,
-        ),
     ))
 
     val system = category(SettingsCategory.System, listOfNotNull(
@@ -542,6 +536,12 @@ fun buildSettingEntries(
             subtitle = "Version ${app.versionName}",
             keywords = "about info credits licenses version privacy source license donate system arcessa launcher",
             iconRes = R.drawable.ic_info,
+        ),
+        SettingEntry(
+            SettingId.FactoryReset, "Restore factory defaults", SettingKind.Action, category = SettingsCategory.System,
+            description = "Erase everything and start over like a fresh install",
+            keywords = "factory reset restore defaults wipe clear erase all data customization history favorites tags",
+            iconRes = R.drawable.ic_delete,
         ),
     ))
 
