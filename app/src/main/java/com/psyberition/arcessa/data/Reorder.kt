@@ -44,15 +44,22 @@ object Reorder {
     /**
      * [place] for a free grid that never loses an item (#90). Home holds one copy of each item, so a key already
      * in [slots] moves there and the item it lands on takes its old slot (a swap). A key new to the grid takes
-     * [target] when it is empty; when [target] holds an item, that item moves to the first empty slot instead of
-     * being overwritten. Null when there is no empty slot for it: the drop can't happen without losing something.
+     * [target] when it is empty; when [target] holds an item, that item moves to the empty slot nearest to it
+     * ([distance] between two slot numbers; by default how far apart they are in the list) instead of being
+     * overwritten. Null when there is no empty slot for it: the drop can't happen without losing something.
      */
-    fun <T> placeFree(slots: List<T>, key: T, target: Int, isEmpty: (T) -> Boolean): List<T>? {
+    fun <T> placeFree(
+        slots: List<T>,
+        key: T,
+        target: Int,
+        isEmpty: (T) -> Boolean,
+        distance: (Int, Int) -> Float = { a, b -> kotlin.math.abs(a - b).toFloat() },
+    ): List<T>? {
         if (target !in slots.indices) return null
         val from = slots.indexOf(key)
         if (from >= 0) return swap(slots, from, target)
         if (isEmpty(slots[target])) return slots.toMutableList().also { it[target] = key }
-        val free = slots.indices.firstOrNull { it != target && isEmpty(slots[it]) } ?: return null
+        val free = slots.indices.filter { it != target && isEmpty(slots[it]) }.minByOrNull { distance(target, it) } ?: return null
         return slots.toMutableList().also { it[free] = slots[target]; it[target] = key }
     }
 

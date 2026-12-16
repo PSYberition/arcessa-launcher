@@ -521,7 +521,7 @@ class ReorderState<K : Any> internal constructor(
         val final = when {
             cancel || outside || !enabled -> original
             // Never overwrites an item: one already on the grid moves, a displaced one is relocated (#90).
-            slots != null -> target?.let { Reorder.placeFree(original, key, it, slots.isEmpty) } ?: original
+            slots != null -> target?.let { Reorder.placeFree(original, key, it, slots.isEmpty, slotDistance()) } ?: original
             else -> order ?: original
         }
         val index = final.indexOf(key)
@@ -555,6 +555,16 @@ class ReorderState<K : Any> internal constructor(
 
     /** True when [key] takes its place without easing: it is lifted, or the user just dropped it. */
     internal fun snapsIntoPlace(key: K): Boolean = Reorder.snapsIntoPlace(key, lifted, droppedKey)
+
+    /** How far apart two slots are on screen (centre to centre), or in the list while they aren't laid out. */
+    private fun slotDistance(): (Int, Int) -> Float {
+        val rects = slotList(original.size) ?: return { a, b -> kotlin.math.abs(a - b).toFloat() }
+        return { a, b ->
+            val dx = rects[a].centerX - rects[b].centerX
+            val dy = rects[a].centerY - rects[b].centerY
+            dx * dx + dy * dy
+        }
+    }
 
     /** The list as it was without [key]: a packed list closes the gap, a free grid leaves the slot empty. */
     private fun without(key: K): List<K> {

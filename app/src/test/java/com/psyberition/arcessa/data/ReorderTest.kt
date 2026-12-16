@@ -110,8 +110,12 @@ class ReorderTest {
     }
 
     @Test fun placeFreeNeverOverwritesAnItem() {
-        // A new item dropped on an occupied cell: the item there moves to the first empty cell.
+        // A new item dropped on an occupied cell: the item there moves to the nearest empty cell.
         assertEquals(listOf("calc", "clock", "_2"), Reorder.placeFree(listOf("clock", "_1", "_2"), "calc", 0, gap))
+        assertEquals(listOf("_0", "_1", "b", "calc", "_4", "_5"), Reorder.placeFree(listOf("_0", "_1", "_2", "b", "_4", "_5"), "calc", 3, gap))
+        // On screen, the nearest empty cell can be another one (a cell above in the grid).
+        val far: (Int, Int) -> Float = { a, b -> if (b == 0) 0.5f else kotlin.math.abs(a - b).toFloat() }
+        assertEquals(listOf("b", "_1", "_2", "calc"), Reorder.placeFree(listOf("_0", "_1", "_2", "b"), "calc", 3, gap, far))
         // No empty cell: the drop is refused rather than deleting something.
         assertNull(Reorder.placeFree(listOf("clock", "maps"), "calc", 0, gap))
     }
