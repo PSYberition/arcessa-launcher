@@ -64,6 +64,12 @@ import com.psyberition.arcessa.update.Distribution
 
 /** Height of a category button; buttons are at least this wide (see [CategoryDock.perPage]). */
 val CategoryButtonHeight = 52.dp
+
+/** The category dock's icons, the size of the app icons on cards (#86). */
+private val CategoryIconSize = CardIconSize
+
+/** The category icons were drawn at 24.dp; the letter glyphs of categories without an icon grow by the same factor. */
+private val CategoryLetterScale = CardIconSize.value / 24f
 private val CategoryGap = 8.dp
 private val DotsHeight = 10.dp
 
@@ -148,9 +154,16 @@ private fun CategoryButton(category: SettingsCategory, selected: Boolean, width:
             else -> null
         }
         if (icon != null) {
-            Image(painterResource(icon), contentDescription = null, colorFilter = ColorFilter.tint(content), modifier = Modifier.size(24.dp))
+            Image(painterResource(icon), contentDescription = null, colorFilter = ColorFilter.tint(content), modifier = Modifier.size(CategoryIconSize))
         } else {
-            Text(category.letter, color = content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Text(
+                category.letter,
+                color = content,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge.let {
+                    it.copy(fontSize = it.fontSize * CategoryLetterScale, lineHeight = it.lineHeight * CategoryLetterScale)
+                },
+            )
         }
     }
 }
