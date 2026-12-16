@@ -200,13 +200,24 @@ class PageSettingsTest {
         assertEquals(GridSurface.Results, ScreenSpecs.hiddenAppsGridSurface(searching = true))
     }
 
+    @Test fun excludeFavoritesSitsInTheSearchCategoryUnderItsHeader() {
+        val ids = entries().map { it.id }
+        val header = ids.indexOf("header_search")
+        // Listed just before the Search header, which the bottom-up list draws right under it.
+        assertEquals(header - 1, ids.indexOf(SettingId.ExcludeFavorites))
+        assertEquals(1, ids.count { it == SettingId.ExcludeFavorites })
+        // The saved key is unchanged.
+        assertEquals("exclude_favorites", SettingId.ExcludeFavorites)
+        assertEquals("exclude_favorites", com.psyberition.arcessa.data.AppRepository.PREF_EXCLUDE_FAVORITES)
+    }
+
     @Test fun theDockCategoryGathersEveryDockSetting() {
         val ids = entries().map { it.id }
         val header = ids.indexOf("header_dock")
         // Rows of the category: from the one after the Home header up to the Dock header.
         val category = ids.subList(ids.indexOf("header_home") + 1, header)
         assertEquals(
-            setOf(SettingId.gridCard(GridSurface.Dock), SettingId.nameTags(GridSurface.Dock), SettingId.DockOrder, SettingId.ExcludeFavorites),
+            setOf(SettingId.gridCard(GridSurface.Dock), SettingId.nameTags(GridSurface.Dock), SettingId.DockOrder),
             category.toSet(),
         )
         // Nothing dock-related is left behind in History.

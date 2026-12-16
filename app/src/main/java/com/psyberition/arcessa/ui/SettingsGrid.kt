@@ -299,12 +299,6 @@ fun buildSettingEntries(
         keywords = "dock favorites order sort sorting recent most used frequent custom arrange drag reorder",
         iconRes = R.drawable.ic_star,
     ),
-    SettingEntry(
-        SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,
-        description = "Hide dock items here",
-        keywords = "history favorites dock show include hide exclude",
-        checked = excludeFavorites,
-    ),
         ),
     ) + listOf(
     SettingEntry(
@@ -404,6 +398,12 @@ fun buildSettingEntries(
         description = "Create, rename and delete tags, and pick which apps have each one. Search finds an app by its tags",
         keywords = "tags tag label group organize categories edit apps find",
         iconRes = R.drawable.ic_label,
+    ),
+    SettingEntry(
+        SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,
+        description = "Hide dock items here",
+        keywords = "history favorites dock show include hide exclude",
+        checked = excludeFavorites,
     ),
     SettingEntry("header_search", "Search", SettingKind.Header),
 ) + listOf(
