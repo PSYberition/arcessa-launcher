@@ -343,7 +343,7 @@ fun buildSettingEntries(
             keywords = "home screen page mode free arrange arrangement layout grid icons drag place pin desktop classic history minimal",
             iconRes = R.drawable.ic_home,
         ),
-        grid(SettingsCategory.Home, GridSurface.Home, "Grid"),
+        grid(SettingsCategory.Home, GridSurface.Home, "Grid size"),
         nameTags(SettingsCategory.Home, GridSurface.Home),
         grid(SettingsCategory.Home, GridSurface.History, "History grid"),
         nameTags(SettingsCategory.Home, GridSurface.History, "History tags"),
