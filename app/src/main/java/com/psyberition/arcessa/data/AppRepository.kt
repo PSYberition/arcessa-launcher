@@ -87,8 +87,6 @@ class AppRepository(
     val iconPack: StateFlow<String?> = _iconPack.asStateFlow()
 
     /** Icon size, shape, force-shape and colored-cards options. */
-    /** Whether the user ever chose "Large icons" (or changed another icon option, which saves it too). */
-    private var largeIconsChosen = prefs.contains(PREF_ICON_LARGE)
     private val _iconStyle = MutableStateFlow(loadIconStyle())
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
@@ -183,25 +181,6 @@ class AppRepository(
         prefs.edit().putInt(DockRows.PREF, value).apply()
     }
 
-    /**
-     * Re-applies the screen-size default for "Large icons" after a configuration change (for example
-     * unfolding a foldable). Does nothing once the user has chosen.
-     */
-    fun refreshLargeIconsDefault() {
-        // 1.6: Large icons is dropped; the 56dp size is the only icon size, so there is no default to re-apply.
-        return
-    }
-
-    @Suppress("unused")
-    private fun legacyRefreshLargeIcons() {
-        val current = _iconStyle.value
-        val large = LargeIconsDefault.resolve(null, appContext.resources.configuration.smallestScreenWidthDp)
-        if (large == current.large) return
-        val style = current.copy(large = large)
-        _iconStyle.value = style
-        config = RenderConfig(config.pack, style, sizePxFor(style))
-        _iconEpoch.value++
-    }
 
     /** "Left-handed": off by default, so the layout leans right; on mirrors it to the left. */
     private val _leftHanded = MutableStateFlow(prefs.getBoolean(PREF_LEFT_HANDED, false))
@@ -538,8 +517,6 @@ class AppRepository(
         }
     }
 
-    fun setLargeIcons(large: Boolean) = updateStyle { it.copy(large = large) }
-
     fun setIconShape(shape: IconShape) = updateStyle { it.copy(shape = shape) }
 
     fun setForceShape(force: Boolean) = updateStyle { it.copy(force = force) }
@@ -589,7 +566,6 @@ class AppRepository(
     }
 
     private fun updateStyle(change: (IconStyle) -> IconStyle) {
-        largeIconsChosen = true
         val style = change(_iconStyle.value)
         prefs.edit()
             .putBoolean(PREF_ICON_LARGE, style.large)

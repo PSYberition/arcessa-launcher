@@ -797,7 +797,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Replaces the user's tags on [entry]. */
     fun setAppTags(entry: AppEntry, tags: List<String>) = repository.setAppTags(entry, tags)
 
-    fun setLargeIcons(large: Boolean) = repository.setLargeIcons(large)
     fun setIconShape(shape: IconShape) = repository.setIconShape(shape)
     fun setForceShape(force: Boolean) = repository.setForceShape(force)
     fun setCardBackground(mode: com.psyberition.arcessa.data.CardBackground) = repository.setCardBackground(mode)
@@ -832,7 +831,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The most columns any surface may have on this screen. */
     fun maxGridColumns(): Int = GridSize.maxColumns(getApplication<Application>().resources.configuration.smallestScreenWidthDp)
     fun refreshSingleColumnDefault() = repository.refreshSingleColumnDefault()
-    fun refreshLargeIconsDefault() = repository.refreshLargeIconsDefault()
 
     val leftHanded: StateFlow<Boolean> = repository.leftHanded
     fun setLeftHanded(on: Boolean) = repository.setLeftHanded(on)

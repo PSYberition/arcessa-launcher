@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -517,13 +518,21 @@ internal fun DialogOptionRow(
     leading: @Composable () -> Unit,
 ) {
     val unavailable = unavailableReason != null
+    val context = LocalContext.current
     val rowShape = RoundedCornerShape(CardCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
             .then(if (selected) Modifier.background(LocalSurface.current.selected) else Modifier)
-            .clickable(enabled = !unavailable, onClick = onClick)
+            // An option this device can't support still answers a tap, with a toast saying why.
+            .clickable {
+                if (unavailableReason != null) {
+                    Toast.makeText(context, SettingAvailability.DISABLED_PREFIX + ". " + unavailableReason, Toast.LENGTH_SHORT).show()
+                } else {
+                    onClick()
+                }
+            }
             .alpha(if (unavailable) 0.4f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
