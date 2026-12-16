@@ -2,6 +2,11 @@ package com.psyberition.arcessa.ui
 
 import com.psyberition.arcessa.data.SurfaceArea
 import androidx.activity.compose.BackHandler
+import android.widget.Toast
+import androidx.compose.foundation.border
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -700,7 +705,8 @@ fun AppDrawerScreen(
 
 /**
  * Hidden apps only. They can be opened from here, and a long-press unhides one or changes whether
- * it is kept in history. Search filters this list; it is not the launcher's search.
+ * it is kept in history. Typing in the search bar searches the visible apps instead, like the
+ * tagging UI's search, and tapping a result hides it (#125).
  */
 @Composable
 fun HiddenAppsScreen(
@@ -716,13 +722,15 @@ fun HiddenAppsScreen(
     // The lock picker and what it leads to. The page is already unlocked while it is open.
     var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
     var confirmUnhideAll by remember { mutableStateOf(false) }
-    // The add picker (#112) that hides more apps. It lives on this screen, which only shows once unlocked.
-    var pickerOpen by remember { mutableStateOf(false) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var overlay by remember { mutableStateOf<Overlay?>(null) }
-    val items = remember(directory, query) { directory.hiddenResults(query) }
+    // Blank: the hidden apps. Typing: a normal search over the visible apps, which are hide targets.
+    val searching = query.isNotBlank()
+    val items = remember(directory, query) { if (query.isBlank()) directory.hiddenResults(query) else directory.appResults(query) }
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
@@ -742,7 +750,25 @@ fun HiddenAppsScreen(
     BackHandler(onBack = back)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
-    val actions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val baseActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    // While searching, a tap (or long-press) hides the app instead of opening it or its menu.
+    val actions = if (!searching) baseActions else remember(baseActions, viewModel, context) {
+        val hide: (HomeItem) -> Unit = { item ->
+            if (item is AppItem) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.hideApp(item.app)
+                Toast.makeText(context, "Hid " + item.label, Toast.LENGTH_SHORT).show()
+            }
+        }
+        ResultActions(
+            cachedIcon = baseActions.cachedIcon,
+            loadIcon = baseActions.loadIcon,
+            cachedBadge = baseActions.cachedBadge,
+            loadBadge = baseActions.loadBadge,
+            onClick = hide,
+            onLongClick = hide,
+        )
+    }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
     when (lockDialog) {
@@ -775,19 +801,6 @@ fun HiddenAppsScreen(
         )
         null -> Unit
     }
-    if (pickerOpen) {
-        HideAppsPickerDialog(
-            directory = directory,
-            columns = drawerColumns,
-            vm = viewModel,
-            iconEpoch = iconEpoch,
-            onHide = { keys ->
-                directory.appResults("").filterIsInstance<AppItem>().filter { it.key in keys }.forEach { viewModel.hideApp(it.app) }
-                pickerOpen = false
-            },
-            onDismiss = { pickerOpen = false },
-        )
-    }
     if (confirmUnhideAll) {
         UnhideAllDialog(
             count = directory.hiddenCount,
@@ -807,26 +820,19 @@ fun HiddenAppsScreen(
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
+        // While searching, a banner above the search bar says the results are apps a tap hides.
+        dockHeight = if (searching) HideSearchBannerHeight else 0.dp,
+        dock = if (!searching) null else ({ HideSearchBanner() }),
         bottomBar = {
             BottomBar(
                 query = query,
                 onQueryChange = { query = it },
-                hint = "Search hidden apps",
+                hint = "Search apps to hide",
                 buttonDescription = "Back",
                 onButton = back,
                 idleIcon = { RoundButtonGlyph(R.drawable.ic_back) },
                 onSearch = { items.firstOrNull()?.let(actions.onClick) },
-                searchDescription = "Open top hidden app",
-                // The add button (#112): in the search bar row, in the thumb's outer corner next to Back,
-                // so it never covers an app card. Its side comes from HandOrder: right-handed rows are
-                // mirrored, so the thumb is on the right. This screen only shows once unlocked.
-                extraButton = {
-                    RoundButton(
-                        description = "Hide more apps",
-                        onClick = { pickerOpen = true },
-                        icon = { RoundButtonGlyph(R.drawable.ic_add) },
-                    )
-                },
+                searchDescription = "Hide top app",
             )
         },
     ) { frost, padding ->
@@ -881,9 +887,9 @@ fun HiddenAppsScreen(
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {
-                        "No hidden apps.\nLong-press an app and choose Hide app."
+                        "No hidden apps.\nSearch above to find an app and tap it to hide it."
                     } else {
-                        "No matches."
+                        "No apps to hide match."
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -895,6 +901,34 @@ fun HiddenAppsScreen(
                 )
             }
         }
+    }
+}
+
+private val HideSearchBannerHeight = 44.dp
+
+/** The bar above the hidden drawer's search bar while typing (#125): the results are apps a tap hides. */
+@Composable
+private fun HideSearchBanner() {
+    val surface = LocalSurface.current
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SearchBarSideMargin)
+            .height(HideSearchBannerHeight)
+            .clip(shape)
+            .background(surface.control)
+            .border(2.dp, rememberAccentColor(), shape)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Tap an app to hide it",
+            color = surface.content,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
