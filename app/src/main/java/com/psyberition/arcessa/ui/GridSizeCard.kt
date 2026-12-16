@@ -1,21 +1,18 @@
 package com.psyberition.arcessa.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,33 +20,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
-import com.psyberition.arcessa.data.CellState
 import com.psyberition.arcessa.data.GridCardState
 import com.psyberition.arcessa.data.GridPicker
+import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
-import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.GridWheels
+import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.WheelAxis
 
-/** The smallest touch target of a picker cell or an Auto switch row. */
+/** The smallest touch target of a picker control. */
 internal val PickerTouchTarget = 48.dp
 
+/** The height of the phone mockup in the card. */
+private val PreviewHeight = 168.dp
+
 /**
- * A surface's grid size card in Settings: the size as picked, an Auto switch each for columns and
- * rows, and a grid of cells that fills like the screens do (bottom row first, from the thumb's corner,
- * see [HandOrder.columnsAt]). Tapping a cell picks that many columns and rows, except on an axis that
- * is on Auto (see [GridPicker.pick]). The surface's default size is ringed. Changes apply at once.
- * The cells never scroll sideways: all of them are drawn, each at least 48dp wide where the card is wide enough.
+ * A surface's grid size card in Settings: a small phone mockup showing the grid at the scale it has on
+ * this screen, a horizontal wheel for the columns and, where rows can be chosen, a vertical wheel for
+ * the rows. Each wheel's first stop is Auto, which replaces the old Auto switches; leaving Auto lands on
+ * the size shown on screen (see [GridWheels.settle]). The default stop is ringed and the selection sits
+ * in the centre band. The rows wheel sits on the thumb side. Changes apply at once, and every part has a
+ * fixed size, so the card never changes size when the values do.
  */
 @Composable
 internal fun GridSizeCard(
@@ -113,99 +119,163 @@ internal fun GridSizeCard(
             if (iconOnRight) { Spacer(Modifier.width(CardIconLabelSpacing)); glyph() }
             if (!infoButtonOnLeft(iconOnRight)) info()
         }
-        AutoSwitchRow(
-            label = "Columns",
-            value = GridPicker.columnsLabel(state),
-            auto = state.columns == null,
-            onToggle = { onChange(state.spec(columns = GridPicker.toggleColumnsAuto(state))) },
-            description = "Auto columns, " + state.surface.label,
-        )
-        if (state.rowsChoosable) {
-            AutoSwitchRow(
-                label = "Rows",
-                value = GridPicker.rowsLabel(state),
-                auto = state.rows == null,
-                onToggle = { onChange(state.spec(rows = GridPicker.toggleRowsAuto(state))) },
-                description = "Auto rows, " + state.surface.label,
-            )
+
+        // The mockup and, for Home and the dock, the rows wheel on the thumb side.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).height(PreviewHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        ) {
+            val rowsWheel: @Composable () -> Unit = {
+                if (state.rowsChoosable) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AxisWheel(state, WheelAxis.Rows, vertical = true, onChange = onChange)
+                        AxisCaption("Rows")
+                    }
+                }
+            }
+            if (leftHanded) rowsWheel()
+            GridPreview(state, Modifier.weight(1f, fill = false))
+            if (!leftHanded) rowsWheel()
         }
-        // The cells fill like the grids do and sit at the thumb's side. The top row is the highest row number.
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            val cell = minOf(PickerTouchTarget, maxWidth / state.maxColumns)
-            val gridRows = if (state.rowsChoosable) state.maxRows else 1
-            Box(Modifier.fillMaxWidth(), contentAlignment = if (leftHanded) Alignment.TopStart else Alignment.TopEnd) {
-                Column {
-                    for (row in gridRows downTo 1) {
-                        Row {
-                            for (position in 0 until state.maxColumns) {
-                                val column = HandOrder.columnsAt(position, state.maxColumns, leftHanded)
-                                PickerCell(state, column, row, cell) {
-                                    val (c, r) = GridPicker.pick(state, column, row)
-                                    onChange(state.spec(columns = c, rows = r))
-                                }
-                            }
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            AxisWheel(state, WheelAxis.Columns, vertical = false, onChange = onChange)
+            AxisCaption("Columns")
+        }
+    }
+}
+
+@Composable
+private fun AxisCaption(text: String) {
+    Text(
+        text,
+        color = LocalSurface.current.contentMuted,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+/** The wheel for one axis of [state], wired to [GridWheels]. */
+@Composable
+private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, onChange: (GridSpec) -> Unit) {
+    val stops = GridWheels.stops(state, axis)
+    if (stops.isEmpty()) return
+    val max = GridWheels.max(state, axis)
+    val value = GridWheels.value(state, axis)
+    val shown = GridWheels.shown(state, axis, if (axis == WheelAxis.Columns) state.shownColumns else state.shownRows)
+    val default = GridWheels.defaultStop(state, axis)
+    val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
+    fun pick(index: Int) {
+        val v = GridWheels.valueAt(index, max)
+        if (v != value || (index == 0) != (value == null)) onChange(GridWheels.spec(state, axis, v))
+    }
+    WheelPicker(
+        stops = stops,
+        selected = GridWheels.indexOf(value, max),
+        vertical = vertical,
+        label = name + ", " + state.surface.label,
+        onSettle = { from, landed -> pick(GridWheels.settle(from, landed, shown, max)) },
+        onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
+        stepFrom = { from, up -> GridWheels.step(from, up, shown, max) },
+        isDefault = { it == default },
+    )
+}
+
+/**
+ * A small phone mockup of [state]'s screen at the picked size: the display is this device's screen
+ * scaled down, and the icons are drawn at the size the screen gives them (the same math as the home
+ * grid, the dock and the card lists), scaled by the same factor.
+ */
+@Composable
+private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
+    val surface = LocalSurface.current
+    val config = LocalConfiguration.current
+    val screenW = config.screenWidthDp.toFloat().coerceAtLeast(1f)
+    val screenH = config.screenHeightDp.toFloat().coerceAtLeast(1f)
+    val columns = GridWheels.shown(state, WheelAxis.Columns, state.shownColumns)
+    val rows = if (state.rowsChoosable) GridWheels.shown(state, WheelAxis.Rows, state.shownRows) else 0
+    val base = (if (state.largeIcons) CardIconSizeLarge else CardIconSize).value
+    val desc = "Preview, " + state.surface.label + ", " + GridPicker.valueLabel(state)
+    Box(modifier.height(PreviewHeight).width(PreviewHeight * (screenW / screenH)).clearAndSetSemantics { contentDescription = desc }) {
+        Canvas(Modifier.size(PreviewHeight * (screenW / screenH), PreviewHeight)) {
+            val k = size.height / screenH.dp.toPx() * (screenH / 1f) / (screenH)  // px per dp of the real screen
+            val pxPerDp = size.width / screenW
+            @Suppress("UNUSED_VARIABLE") val unused = k
+            val stroke = 1.5.dp.toPx()
+            val radius = CornerRadius(14.dp.toPx())
+            drawRoundRect(surface.content.copy(alpha = 0.06f), cornerRadius = radius)
+            drawRoundRect(surface.content.copy(alpha = 0.5f), cornerRadius = radius, style = Stroke(stroke))
+            fun icon(cx: Float, cy: Float, dp: Float) {
+                val s = dp * pxPerDp
+                if (s <= 0f) return
+                drawRoundRect(
+                    surface.content.copy(alpha = 0.75f),
+                    topLeft = Offset(cx - s / 2, cy - s / 2),
+                    size = Size(s, s),
+                    cornerRadius = CornerRadius(s * 0.28f),
+                )
+            }
+            fun card(x: Float, y: Float, w: Float, h: Float) {
+                drawRoundRect(
+                    surface.content.copy(alpha = 0.14f),
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(6.dp.toPx() * pxPerDp),
+                )
+            }
+            val wDp = screenW
+            val hDp = screenH
+            when {
+                state.surface == GridSurface.Home -> {
+                    val inset = 4f + if (state.coloredCards) 3f else 0f
+                    val iconDp = HomeGrid.iconSize(base, wDp, columns, 12f, inset)
+                    val cellW = (wDp - 24f) / columns
+                    val top = 32f
+                    val bottom = hDp - 120f
+                    val cellH = (bottom - top) / rows.coerceAtLeast(1)
+                    for (r in 0 until rows) for (c in 0 until columns) {
+                        val x = 12f + c * cellW
+                        val y = top + r * cellH
+                        if (state.coloredCards) card((x + 3f) * pxPerDp, (y + 3f) * pxPerDp, (cellW - 6f) * pxPerDp, (cellH - 6f) * pxPerDp)
+                        icon((x + cellW / 2) * pxPerDp, (y + cellH / 2 - if (state.labels) 6f else 0f) * pxPerDp, iconDp)
+                    }
+                }
+                state.surface == GridSurface.Dock -> {
+                    val iconDp = if (state.columns != null) base * GridSize.iconScale(columns) else base
+                    val item = iconDp + 16f
+                    val scrolls = columns * item > wDp - 24f
+                    val pitch = if (scrolls || columns == 1) item + 6f else (wDp - 24f) / columns
+                    val rowH = iconDp + 24f
+                    val dockBottom = hDp - 72f
+                    for (r in 0 until rows) {
+                        val cy = dockBottom - rowH / 2 - r * (rowH + 6f)
+                        for (c in 0 until columns) {
+                            val cx = if (scrolls) 12f + item / 2 + c * pitch else 12f + pitch * c + pitch / 2
+                            if (state.coloredCards) card((cx - pitch / 2 + 3f) * pxPerDp, (cy - rowH / 2 + 3f) * pxPerDp, (pitch - 6f) * pxPerDp, (rowH - 6f) * pxPerDp)
+                            icon(cx * pxPerDp, cy * pxPerDp, iconDp)
                         }
+                    }
+                }
+                else -> {
+                    val iconDp = base * GridSize.iconScale(columns)
+                    val tile = GridSize.isTile(columns)
+                    val gap = 6f
+                    val margin = 12f
+                    val cardW = (wDp - margin * 2 - gap * (columns - 1)) / columns
+                    val cardH = if (state.labels && !tile) maxOf(iconDp, 24f) + 24f else if (!state.labels) iconDp + 24f else iconDp + 4f + 16f + 24f
+                    var y = 72f
+                    while (y + cardH < hDp - 80f) {
+                        for (c in 0 until columns) {
+                            val x = margin + c * (cardW + gap)
+                            card(x * pxPerDp, y * pxPerDp, cardW * pxPerDp, cardH * pxPerDp)
+                            if (state.labels && !tile) icon((x + 12f + iconDp / 2) * pxPerDp, (y + cardH / 2) * pxPerDp, iconDp)
+                            else icon((x + cardW / 2) * pxPerDp, (y + 12f + iconDp / 2) * pxPerDp, iconDp)
+                        }
+                        y += cardH + gap
                     }
                 }
             }
         }
-    }
-}
-
-/** A row with a name, its value and an Auto switch; the whole row is the 48dp touch target. */
-@Composable
-private fun AutoSwitchRow(label: String, value: String, auto: Boolean, onToggle: () -> Unit, description: String) {
-    val surface = LocalSurface.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = PickerTouchTarget)
-            .clip(RoundedCornerShape(12.dp))
-            .toggleable(value = auto, role = Role.Switch, onValueChange = { onToggle() })
-            .semantics { contentDescription = description }
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = surface.content, style = MaterialTheme.typography.bodyLarge)
-            Text(value, color = surface.contentMuted, style = MaterialTheme.typography.bodySmall)
-        }
-        Text("Auto", color = surface.content, style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(10.dp))
-        MiniSwitch(auto)
-    }
-}
-
-/** One cell of the picker: a 48dp touch target around the visible cell, ringed when it is the default size. */
-@Composable
-private fun PickerCell(state: GridCardState, column: Int, row: Int, size: androidx.compose.ui.unit.Dp, onPick: () -> Unit) {
-    val content = LocalSurface.current.content
-    val lit = GridPicker.cell(state, column, row)
-    val isDefault = GridPicker.isDefault(state, column, row)
-    val sizeText = if (state.rowsChoosable) "$column by $row" else if (column == 1) "1 column" else "$column columns"
-    val picked = state.columns == column && (!state.rowsChoosable || state.rows == row)
-    Box(
-        Modifier
-            .size(width = size, height = PickerTouchTarget)
-            .clickable(onClick = onPick)
-            .semantics {
-                role = Role.Button
-                contentDescription = sizeText + ", " + state.surface.label + if (isDefault) ", default size" else ""
-                selected = picked
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val alpha = when (lit) {
-            CellState.On -> 0.85f
-            CellState.Auto -> 0.4f
-            CellState.Off -> 0.15f
-        }
-        Box(
-            Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(content.copy(alpha = alpha))
-                .then(if (isDefault) Modifier.border(2.dp, content, RoundedCornerShape(6.dp)) else Modifier),
-        )
     }
 }

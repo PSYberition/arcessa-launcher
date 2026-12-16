@@ -188,9 +188,9 @@ fun buildSettingEntries(
     fun card(surface: GridSurface): SettingEntry {
         val label = surface.label
         val description = when (surface) {
-            GridSurface.Home -> "The columns and rows of each home page in Grid mode. Auto columns follow the screen and Auto rows take what fits. The ringed cell is the default size"
-            GridSurface.Dock -> "How many favorites sit in a row and how many rows the dock has. Auto columns fill the width, and Auto rows add a row as the dock fills, up to what the screen allows. The ringed cell is the default size. Left-handed and Colored cards apply to the dock too: they are under General and Icons"
-            else -> "The columns of the " + label.lowercase() + " list. Auto picks one or two by screen size. The ringed cell is the default size"
+            GridSurface.Home -> "The columns and rows of each home page in Grid mode. Auto columns follow the screen and Auto rows take what fits. The ringed stop on each wheel is the default"
+            GridSurface.Dock -> "How many favorites sit in a row and how many rows the dock has. Auto columns fill the width, and Auto rows add a row as the dock fills, up to what the screen allows. The ringed stop on each wheel is the default. Left-handed and Colored cards apply to the dock too: they are under General and Icons"
+            else -> "The columns of the " + label.lowercase() + " list. Auto picks one or two by screen size. The ringed stop on each wheel is the default"
         }
         return SettingEntry(
             SettingId.gridCard(surface), label + " grid size", SettingKind.GridSize,

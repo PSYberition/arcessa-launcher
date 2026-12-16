@@ -520,6 +520,12 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     private val _homeColumns = MutableStateFlow(1)
 
+    /** How many slots the home grid has on screen (Int.MAX_VALUE until it measured itself). */
+    val homeShownCapacity: StateFlow<Int> = _homeCapacity.asStateFlow()
+
+    /** How many columns the home grid has on screen right now. */
+    val homeShownColumns: StateFlow<Int> = _homeColumns.asStateFlow()
+
     /** How many slots, and how many columns, the home grid has on screen right now (it measures itself). */
     fun reportHomeCapacity(capacity: Int, columns: Int) {
         val before = pendingHomeResize
