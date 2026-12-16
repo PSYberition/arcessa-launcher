@@ -59,10 +59,24 @@ object SettingsBackup {
 
     data class Backup(val appVersion: String, val files: Map<String, Map<String, Value>>)
 
+    /**
+     * Border (#75): the one-time migration turns a missing [SurfaceStyle.PREF_BORDER] on for a saved Transparent
+     * style. So a file always carries the Border its settings show (a missing one is written as the migration
+     * would settle it), and an import always leaves Border saved, so the migration never runs on it again and
+     * can't flip it. A Border in the file always wins; a missing one is settled from the file's own style,
+     * as the old version the file came from would have shown it.
+     */
+
     /** What [file] exports from its current [all] values, given the [hidden] app keys. */
-    fun exportable(file: String, all: Map<String, Value>, hidden: Set<String>): Map<String, Value> =
-        all.filterKeys { key -> !isProtected(key) && !(file in APP_KEYED && key in hidden) }
+    fun exportable(file: String, all: Map<String, Value>, hidden: Set<String>): Map<String, Value> {
+        val out = all.filterKeys { key -> !isProtected(key) && !(file in APP_KEYED && key in hidden) }
             .mapValues { (key, value) -> if (file == MAIN) stripHidden(key, value, hidden) else value }
+        if (file != MAIN || out[SurfaceStyle.PREF_BORDER] is Value.B) return out
+        return out + (SurfaceStyle.PREF_BORDER to Value.B(SurfaceStyle.migrateBorder(null, (out[PREF_SURFACE_STYLE] as? Value.S)?.v)))
+    }
+
+    /** The key of the app-wide Surface style, which the Border migration looks at. */
+    private const val PREF_SURFACE_STYLE = "surface_style"
 
     /** The history exclusion list may name hidden apps; they are left out of the file. */
     private fun stripHidden(key: String, value: Value, hidden: Set<String>): Value =
@@ -84,7 +98,9 @@ object SettingsBackup {
                 Value.S(AppVisibility.encode(AppVisibility.decode(value.v) - hidden + keptHidden))
             } else value
         }
-        return out
+        if (file != MAIN || out[SurfaceStyle.PREF_BORDER] is Value.B) return out
+        // No Border in the file (or not a yes/no): settle it from the file's style and save it, so it's never "missing".
+        return out + (SurfaceStyle.PREF_BORDER to Value.B(SurfaceStyle.migrateBorder(null, (incoming[PREF_SURFACE_STYLE] as? Value.S)?.v)))
     }
 
     // ---- JSON ----

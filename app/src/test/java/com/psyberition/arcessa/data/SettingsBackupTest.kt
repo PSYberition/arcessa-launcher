@@ -107,4 +107,34 @@ class SettingsBackupTest {
         assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": []}}"""))
         assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {"a": {"t": "set", "v": "no"}}}}"""))
     }
+
+    @Test
+    fun exportWritesTheBorderTheSettingsShow() {
+        val border = SurfaceStyle.PREF_BORDER
+        // A saved Border is exported as it is.
+        assertEquals(Value.B(false), SettingsBackup.exportable(SettingsBackup.MAIN, mapOf("surface_style" to Value.S("Transparent"), border to Value.B(false)), hidden)[border])
+        // Not saved yet: the file gets what the one-time migration would settle.
+        assertEquals(Value.B(true), SettingsBackup.exportable(SettingsBackup.MAIN, mapOf("surface_style" to Value.S("Transparent")), hidden)[border])
+        assertEquals(Value.B(false), SettingsBackup.exportable(SettingsBackup.MAIN, mapOf("surface_style" to Value.S("Dark")), hidden)[border])
+    }
+
+    @Test
+    fun anImportedBorderWinsAndTheMigrationNeverFlipsIt() {
+        val border = SurfaceStyle.PREF_BORDER
+        fun afterImport(incoming: Map<String, Value>): Boolean {
+            val plan = SettingsBackup.plan(SettingsBackup.MAIN, main, incoming, hidden)
+            // What the next load sees: the Border is saved, so migrateBorder returns it unchanged.
+            val saved = plan[border] as? Value.B
+            assertTrue("Border left saved", saved != null)
+            val style = (incoming["surface_style"] as? Value.S)?.v
+            return SurfaceStyle.migrateBorder(saved?.v, style)
+        }
+        // The file's Border wins, even Transparent with Border off.
+        assertFalse(afterImport(mapOf("surface_style" to Value.S("Transparent"), border to Value.B(false))))
+        assertTrue(afterImport(mapOf("surface_style" to Value.S("Dark"), border to Value.B(true))))
+        // A file from before Border existed is settled from its own style, not the current one.
+        assertTrue(afterImport(mapOf("surface_style" to Value.S("Transparent"))))
+        assertFalse(afterImport(mapOf("surface_style" to Value.S("Dark"))))
+        assertFalse(afterImport(emptyMap()))
+    }
 }
