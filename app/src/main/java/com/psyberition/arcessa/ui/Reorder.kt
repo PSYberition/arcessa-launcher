@@ -342,8 +342,7 @@ class ReorderState<K : Any> internal constructor(
         return SlotRect(p.x, p.y, p.x + slot.size.width, p.y + slot.size.height)
     }
 
-    private fun slotList(): List<SlotRect>? {
-        val count = shownKeys.size
+    private fun slotList(count: Int = shownKeys.size): List<SlotRect>? {
         val rects = (0 until count).map { slotRect(it) ?: return null }
         return rects
     }
@@ -400,7 +399,10 @@ class ReorderState<K : Any> internal constructor(
         val previous = order
         free?.let { slots ->
             // Free placement: nothing moves while dragging; only the slot it would land in is marked.
-            val rects = slotList()?.take(original.size) ?: return
+            // Only the grid's own slots: a key new to the page trails past them in [shownKeys], and its slot
+            // isn't laid out until the next frame. Waiting for it kept a new item from ever finding its
+            // place in the same event that started the drag (a dock favorite never showed Home's grid).
+            val rects = slotList(original.size) ?: return
             val over = if (away) null else Reorder.slotAt(point.x, point.y, rects)
             val target = over?.let { freeTarget(slots, key, it) }
             if (order == null) order = if (key in original) original else original + key
@@ -435,7 +437,7 @@ class ReorderState<K : Any> internal constructor(
     private fun freeTarget(slots: FreeSlots<K>, key: K, over: Int): Int? {
         val list = original
         if (key in list || slots.isEmpty(list[over])) return over
-        val rects = slotList() ?: return null
+        val rects = slotList(original.size) ?: return null
         val centre = rects[over]
         return list.indices.filter { slots.isEmpty(list[it]) }.minByOrNull { i ->
             val dx = rects[i].centerX - centre.centerX

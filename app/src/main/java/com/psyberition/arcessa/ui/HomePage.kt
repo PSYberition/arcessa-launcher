@@ -179,7 +179,8 @@ class HomeDragSource(
     fun dockDragEnded(cancel: Boolean): Boolean {
         if (!fromDock) return false
         val landed = dockDragOverHome() && !cancel
-        clearDockPreview()
+        // Landed: Home keeps the previewed cell. Otherwise the page goes back as it was.
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = !landed) }
         target?.let { it.hideLifted = { false } }
         item = null
         fromHome = false
