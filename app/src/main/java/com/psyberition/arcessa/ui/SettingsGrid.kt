@@ -107,7 +107,8 @@ object SettingId {
     const val DeviceSettings = "search_device_settings"
     const val ResetHistory = "reset_history"
     const val CompactSearchBar = "compact_search_bar"
-    const val ColoredCards = "colored_cards"
+    /** Card background (the former "Colored cards" toggle); the id stays so saved references keep working. */
+    const val CardBackground = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
     const val DockOrder = "dock_order"
     const val HistoryMax = "history_max"
@@ -189,7 +190,7 @@ fun buildSettingEntries(
         val label = surface.label
         val description = when (surface) {
             GridSurface.Home -> "The columns and rows of each home page in Grid mode. Auto columns follow the screen and Auto rows take what fits. The ringed cell is the default size"
-            GridSurface.Dock -> "How many favorites sit in a row and how many rows the dock has. Auto columns fill the width, and Auto rows add a row as the dock fills, up to what the screen allows. The ringed cell is the default size. Left-handed and Colored cards apply to the dock too: they are under General and Icons"
+            GridSurface.Dock -> "How many favorites sit in a row and how many rows the dock has. Auto columns fill the width, and Auto rows add a row as the dock fills, up to what the screen allows. The ringed cell is the default size. Left-handed and Card background apply to the dock too: they are under General and Icons"
             else -> "The columns of the " + label.lowercase() + " list. Auto picks one or two by screen size. The ringed cell is the default size"
         }
         return SettingEntry(
@@ -343,10 +344,10 @@ fun buildSettingEntries(
         keywords = "icons mask circle square squircle rounded teardrop random",
     ),
     SettingEntry(
-        SettingId.ColoredCards, "Colored cards", SettingKind.Toggle,
-        description = "Cards in the icon's background color",
-        keywords = "icons colored colour full card background pix",
-        checked = style.coloredCards,
+        SettingId.CardBackground, "Card background", SettingKind.Choice,
+        subtitle = style.cardBackground.label,
+        description = "What the cards of the grid, history and dock are filled with: the Surface style, Adaptive (each card's own color) or one Custom color",
+        keywords = "icons colored colour coloured full card background pix adaptive custom surface style cards",
     ),
     SettingEntry(
         SettingId.ForceShape, "Force shape", SettingKind.Toggle,

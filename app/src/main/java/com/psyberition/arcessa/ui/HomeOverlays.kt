@@ -2,6 +2,7 @@ package com.psyberition.arcessa.ui
 
 import android.content.Intent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -440,6 +441,7 @@ private fun MenuCardTile(card: MenuCard, tint: CardFill, corners: CardCorners, l
             .heightIn(min = 72.dp)
             .clip(shape)
             .background(background)
+            .then(if (!card.remove && tint.fill != null && tint.border != null) Modifier.border(1.dp, tint.border, shape) else Modifier)
             .clickable(onClick = card.onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,

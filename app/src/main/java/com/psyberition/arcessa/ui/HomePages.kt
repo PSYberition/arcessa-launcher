@@ -111,7 +111,6 @@ fun FreeArrangePages(
     fixedColumns: Int? = null,
     labels: Boolean = true,
     fixedRows: Int? = null,
-    coloredCards: Boolean = false,
 ) {
     val pageCount = pages.size.coerceAtLeast(1)
     val scope = rememberCoroutineScope()
@@ -186,7 +185,6 @@ fun FreeArrangePages(
                 fixedColumns = fixedColumns,
                 labels = labels,
                 fixedRows = fixedRows,
-                coloredCards = coloredCards,
                 page = page,
                 pageCount = pageCount,
                 isCurrent = isCurrent,

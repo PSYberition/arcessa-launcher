@@ -36,9 +36,6 @@ import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SlotMetrics
 
-/** Extra tap and highlight room around each dock icon in the default (icon-only) look. */
-internal val DockHitPadding = 8.dp
-
 /**
  * The favorites dock: icon-only items, one row or several, above the search pill and outside the blurred
  * grid, so it stays crisp. It is a slot grid like the Grid home, with the same free placement: the
@@ -54,7 +51,7 @@ internal val DockHitPadding = 8.dp
  * Default look: the first and last icons of a row sit exactly where the icons of the grid's outer
  * columns sit, with the rest spaced evenly between them; one item leans to the thumb's side.
  *
- * [coloredCards] look: equally sized cards, filled with each icon's background colour, spanning the
+ * Card look: equally sized cards, filled by the card background choice, spanning the
  * width of the grid with the grid's gaps. Cards next to each other are one group, so corners shared with a card
  * beside, above or below are small and the outer corners large.
  *
@@ -63,7 +60,6 @@ internal val DockHitPadding = 8.dp
 @Composable
 fun FavoritesDock(
     slotItems: List<HomeItem?>,
-    coloredCards: Boolean,
     iconSize: Dp,
     actions: ResultActions,
     iconEpoch: Int,
@@ -127,7 +123,7 @@ fun FavoritesDock(
     }
     val shownKeys = reorder.shownKeys
     val columns = grid.columns
-    val sizing = dockSizing(coloredCards, iconSize, columns)
+    val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
     val corners = remember(occupied, columns, rows, leftHanded) { dockSlotCorners(occupied, columns, rows, leftHanded) }
     val dragging = reorder.liftedKey != null
@@ -160,10 +156,12 @@ fun FavoritesDock(
         }
         val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
         val shape = remember(corners.getOrNull(index)) { (corners.getOrNull(index) ?: CardCorners.All).toShape() }
+        val fill = cardFill(icon)
         GridSlot(
             shape = shape,
             label = item.label,
-            fill = cardFill(icon).fill,
+            fill = fill.fill,
+            border = fill.border,
             overlay = if (target == index && !reorder.isLifted(key)) Modifier.border(2.dp, Color.White, shape) else Modifier,
             reorder = SlotReorder(
                 state = reorder,
@@ -179,7 +177,7 @@ fun FavoritesDock(
                 },
             ),
         ) {
-            DockCell(item.label, labels, coloredCards) {
+            DockCell(item.label, labels, cardFill(icon)) {
                 ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
             }
         }
@@ -213,7 +211,7 @@ private val FreeDockSlots = FreeSlots<String>(isEmpty = ::isDockEmptyKey, newEmp
 
 /** What goes inside a dock slot: the icon, with its name under it when name tags are on (the slot already tells the screen reader the name). */
 @Composable
-private fun DockCell(label: String, labels: Boolean, coloredCards: Boolean, icon: @Composable () -> Unit) {
+private fun DockCell(label: String, labels: Boolean, fill: CardFill, icon: @Composable () -> Unit) {
     if (!labels) {
         icon()
         return
@@ -224,8 +222,8 @@ private fun DockCell(label: String, labels: Boolean, coloredCards: Boolean, icon
         Text(
             text = label,
             modifier = Modifier.clearAndSetSemantics {},
-            color = Color.White,
-            style = MaterialTheme.typography.labelSmall.let { if (coloredCards) it else it.copy(shadow = LabelShadow) },
+            color = fill.label,
+            style = MaterialTheme.typography.labelSmall.let { if (fill.labelShadow) it.copy(shadow = LabelShadow) else it },
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -238,35 +236,23 @@ private class DockSizing(val row: SlotSizing, val scrolling: SlotSizing.Fixed)
 
 /**
  * The dock's cell sizing for a grid [columns] wide (it is also how many fit across the screen when a row scrolls):
- * colored cards are equal and fill the width with the grid's gaps; the icon-only look spreads each row
- * so its outer icons sit where the outer icons of the card grids sit.
+ * The dock is always cards now: equal cells filling the width with the grid's gaps.
  */
 @Composable
-private fun dockSizing(coloredCards: Boolean, iconSize: Dp, columns: Int): DockSizing {
-    val screen = LocalConfiguration.current.screenWidthDp.toFloat()
-    return if (coloredCards) {
-        DockSizing(
-            row = SlotSizing.Equal(CardHorizontalMargin, CardSpacing),
-            scrolling = SlotSizing.Fixed(
-                cellWidth = SlotMetrics.overflowCardWidth(columns, screen, CardHorizontalMargin.value, CardSpacing.value).dp,
-                gap = CardSpacing,
-                sideMargin = CardHorizontalMargin,
-            ),
-        )
-    } else {
-        // The hit padding grows each item outwards, so the row starts that much before the first icon.
-        val item = iconSize + DockHitPadding * 2
-        val side = CardHorizontalMargin + CardInnerHorizontalPadding - DockHitPadding
-        DockSizing(
-            row = SlotSizing.Spread(item, side),
-            scrolling = SlotSizing.Fixed(
-                cellWidth = item,
-                gap = SlotMetrics.overflowGap(columns, screen, side.value, item.value, CardSpacing.value).dp,
-                sideMargin = side,
-            ),
-        )
-    }
-}
+private fun dockSizing(columns: Int): DockSizing =
+    DockSizing(
+        row = SlotSizing.Equal(CardHorizontalMargin, CardSpacing),
+        scrolling = SlotSizing.Fixed(
+            cellWidth = SlotMetrics.overflowCardWidth(
+                columns,
+                LocalConfiguration.current.screenWidthDp.toFloat(),
+                CardHorizontalMargin.value,
+                CardSpacing.value,
+            ).dp,
+            gap = CardSpacing,
+            sideMargin = CardHorizontalMargin,
+        ),
+    )
 
 /** The screen reader's Move actions for a favorite at logical [index] of a dock grid, named by where it goes on screen. */
 private fun dockMoveActions(
@@ -305,7 +291,6 @@ internal val DockLabelSpacing = 2.dp
 @Composable
 fun SearchAppsBar(
     apps: List<SearchApp>,
-    coloredCards: Boolean,
     iconSize: Dp,
     capacity: Int,
     actions: ResultActions,
@@ -318,7 +303,7 @@ fun SearchAppsBar(
     // Like the dock: the first app is in the thumb's corner.
     val leftHanded = LocalHandedness.current == Handedness.Left
     val columns = (if (apps.size > capacity) capacity else apps.size).coerceAtLeast(1)
-    val sizing = dockSizing(coloredCards, iconSize, columns)
+    val sizing = dockSizing(columns)
     val corners = remember(apps.size, columns, leftHanded) { dockCorners(apps.size, columns, 1, leftHanded) }
     SharedSlotGrid(
         count = apps.size,
@@ -335,10 +320,12 @@ fun SearchAppsBar(
         val app = apps[index]
         val icon by rememberRenderedIcon(app.iconKey(), actions, iconEpoch)
         val shape = remember(corners[index]) { corners[index].toShape() }
+        val fill = cardFill(icon)
         GridSlot(
             shape = shape,
             label = "Search in ${app.label}",
-            fill = cardFill(icon).fill,
+            fill = fill.fill,
+            border = fill.border,
             onClick = { onPick(app) },
             onLongClick = onLongPress?.let { l -> { l(app) } },
         ) {
