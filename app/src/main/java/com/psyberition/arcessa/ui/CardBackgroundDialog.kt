@@ -124,14 +124,11 @@ private fun CardBackgroundPreview(mode: CardBackground, customColor: Int) {
         Modifier
             .size(DialogOptionIconSize)
             .clip(shape)
-            .then(
-                if (mode == CardBackground.Adaptive) {
-                    Modifier.background(Brush.horizontalGradient(listOf(Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFFFFD54F))))
-                } else {
-                    Modifier.background(surface.control).background(fill)
-                },
-            )
-            .then(border?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
+            .then(if (mode == CardBackground.Adaptive) Modifier else Modifier.background(surface.control))
+            .cardSurface(
+                fill, shape, border,
+                brush = if (mode == CardBackground.Adaptive) Brush.horizontalGradient(listOf(Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFFFFD54F))) else null,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(width = 16.dp, height = 3.dp).clip(CircleShape).background(label.copy(alpha = 0.85f)))

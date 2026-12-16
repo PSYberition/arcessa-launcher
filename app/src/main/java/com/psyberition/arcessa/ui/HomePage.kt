@@ -725,8 +725,7 @@ private fun DropBand(over: Boolean, cancel: Boolean, full: Boolean = false) {
             .padding(horizontal = 24.dp, vertical = 6.dp)
             .height(DropBandHeight - 12.dp)
             .clip(RoundedCornerShape(50))
-            .background(fill)
-            .then(palette.border?.let { if (over) Modifier else Modifier.border(1.dp, it, RoundedCornerShape(50)) } ?: Modifier)
+            .cardSurface(fill, RoundedCornerShape(50), if (over) null else palette.border)
             .padding(horizontal = 20.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -779,8 +778,7 @@ private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, m
         modifier
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(palette.fill)
-            .then(palette.border?.let { Modifier.border(1.dp, it, RoundedCornerShape(20.dp)) } ?: Modifier)
+            .cardSurface(palette.fill, RoundedCornerShape(20.dp), palette.border)
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

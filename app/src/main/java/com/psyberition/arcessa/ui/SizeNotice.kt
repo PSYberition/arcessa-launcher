@@ -43,8 +43,7 @@ fun SizeNoticeBar(message: String, id: Long, onUndo: () -> Unit, onTimeout: () -
         modifier
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(palette.fill)
-            .then(palette.border?.let { Modifier.border(1.dp, it, RoundedCornerShape(20.dp)) } ?: Modifier)
+            .cardSurface(palette.fill, RoundedCornerShape(20.dp), palette.border)
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

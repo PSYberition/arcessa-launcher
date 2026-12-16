@@ -442,8 +442,7 @@ private fun MenuCardTile(card: MenuCard, tint: CardFill, corners: CardCorners, l
             .fillMaxHeight()
             .heightIn(min = 72.dp)
             .clip(shape)
-            .background(background)
-            .then(if (!card.remove && tint.fill != null && tint.border != null) Modifier.border(1.dp, tint.border, shape) else Modifier)
+            .cardSurface(background, shape, if (!card.remove && tint.fill != null) tint.border else null)
             .clickable(onClick = card.onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,

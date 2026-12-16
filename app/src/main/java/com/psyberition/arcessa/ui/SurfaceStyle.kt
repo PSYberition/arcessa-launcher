@@ -133,7 +133,7 @@ fun SurfacePalette.withBorder(border: Boolean): SurfacePalette =
 
 /** Paints the surface fill (and its outline, if the style has one) in [shape]. Clip to [shape] first. */
 fun Modifier.surfaceFill(palette: SurfacePalette, shape: Shape): Modifier =
-    background(palette.fill).then(if (palette.border != null) Modifier.border(1.dp, palette.border, shape) else Modifier)
+    cardSurface(palette.fill, shape, palette.border)
 
 /**
  * The Custom style's palette: [color] (made opaque) as the fill, with dark or light text picked by

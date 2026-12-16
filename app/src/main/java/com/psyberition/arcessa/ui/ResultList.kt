@@ -183,8 +183,7 @@ private fun ResultCard(
         .selectedAccent(selected, shape)
         .then(press.modifier)
         .clip(shape)
-        .then(if (cardColor != null) Modifier.background(cardColor) else Modifier)
-        .then(card.border?.let { Modifier.border(1.dp, it, shape) } ?: Modifier)
+        .cardSurface(cardColor, shape, card.border)
         .then(
             // With the free-arranged home page on, holding a card can also drag it there, so the
             // menu opens when the finger lifts without moving (like the dock), not at the hold time.
