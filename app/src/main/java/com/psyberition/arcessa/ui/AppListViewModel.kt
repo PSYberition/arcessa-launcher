@@ -230,8 +230,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         iconDp = (if (iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
     )
 
-    /** How many favorites the dock holds on this screen: one row's worth for each row it has right now. */
-    fun favoriteCapacity(): Int = DockRows.capacity(maxOf(favoriteRowCapacity(), _dockColumnsShown.value), _dockRowsShown.value)
+    /**
+     * How many favorites the dock holds on this screen: its columns for each row it has right now. A fixed
+     * axis uses its set value (a fixed 4-column dock holds 4 a row, even if 5 fit); only an Auto axis uses
+     * what fits (columns) or what the screen allows (rows).
+     */
+    fun favoriteCapacity(): Int = DockRows.capacity(
+        dockColumns(repository.gridSettings.value[GridSurface.Dock]),
+        dockRowsNow(),
+    )
 
     /** The dock's rows as chosen in Settings > Grid size (the screen may allow fewer; see [dockRowsMax]). */
     val dockRows: StateFlow<Int> = repository.dockRows
@@ -251,8 +258,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private fun dockSaved() = DockSaved(repository.dockRows.value, repository.dockRowsAuto.value)
 
     /** The columns a dock row has with [spec]: the chosen grid size, or for Auto what fits one row. */
-    private fun dockColumns(spec: GridSpec): Int =
-        GridSize.clamp(spec.columns, getApplication<Application>().resources.configuration.smallestScreenWidthDp) ?: favoriteRowCapacity()
+    private fun dockColumns(spec: GridSpec): Int = DockRows.columns(
+        GridSize.clamp(spec.columns, getApplication<Application>().resources.configuration.smallestScreenWidthDp),
+        favoriteRowCapacity(),
+    )
 
     /** What the dock was before a size change, kept for a moment so two changes made together undo as one. */
     private class DockSizeBase(val stored: List<String>, val spec: GridSpec, val saved: DockSaved, val at: Long)
@@ -328,11 +337,24 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** How many dock positions a row has right now, which is what Auto columns means for the dock. */
     val dockPerRow: StateFlow<Int> = _dockColumnsShown.asStateFlow()
 
-    /** The home page measured the dock: at most [max] rows fit and it has [rows] of them. */
-    fun reportDockRows(max: Int, rows: Int, perRow: Int) {
+    private val _dockColumnsDrawn = MutableStateFlow<Int?>(null)
+    private val _dockRowsDrawn = MutableStateFlow<Int?>(null)
+
+    /** The dock's size as drawn right now (columns, rows), which is what turning an Auto switch off keeps. */
+    val dockShownSize: Pair<Int, Int>?
+        get() {
+            val c = _dockColumnsDrawn.value ?: return null
+            val r = _dockRowsDrawn.value ?: return null
+            return c to r
+        }
+
+    /** The home page measured the dock: at most [max] rows fit and it has [rows] of them, with [perRow] positions a row. */
+    fun reportDockRows(max: Int, rows: Int, perRow: Int, drawnColumns: Int = perRow, drawnRows: Int = rows) {
         _dockRowsMax.value = max
         _dockRowsShown.value = rows
         _dockColumnsShown.value = perRow.coerceAtLeast(1)
+        _dockColumnsDrawn.value = drawnColumns.coerceAtLeast(1)
+        _dockRowsDrawn.value = drawnRows.coerceAtLeast(1)
     }
 
 

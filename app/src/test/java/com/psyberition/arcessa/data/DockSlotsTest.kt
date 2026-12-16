@@ -272,6 +272,28 @@ class DockSlotsTest {
         assertFalse(DockSlots.hasRoom(listOf("app:a", "app:h", "app:c", "app:d"), none, 4))
     }
 
+    @Test fun aFullFixedDockIsFullEvenWhenMoreColumnsFit() {
+        // A fixed 4 x 2 dock on a screen where 5 fit a row: 8 slots, not max(5, 4) x 2 = 10.
+        val capacity = DockRows.capacity(DockRows.columns(chosen = 4, fit = 5), rows = 2)
+        assertEquals(8, capacity)
+        val full = (1..8).map { "app:a$it" }
+        // addFavorite shows "Favorites are full" exactly when there is no room.
+        assertFalse(DockSlots.hasRoom(full, none, capacity))
+        // A gap in it is still room.
+        assertTrue(DockSlots.hasRoom(full.take(7) + E, none, capacity))
+        // A fixed size wider than what fits keeps its own columns.
+        assertEquals(12, DockRows.capacity(DockRows.columns(chosen = 6, fit = 5), rows = 2))
+    }
+
+    @Test fun anAutoDockCountsWhatFitsAsBefore() {
+        assertEquals(5, DockRows.columns(chosen = null, fit = 5))
+        assertEquals(10, DockRows.capacity(DockRows.columns(chosen = null, fit = 5), rows = 2))
+        assertEquals(5, DockRows.capacity(DockRows.columns(chosen = null, fit = 5), rows = 1))
+        val ten = (1..10).map { "app:a$it" }
+        assertFalse(DockSlots.hasRoom(ten, none, DockRows.capacity(DockRows.columns(null, 5), 2)))
+        assertTrue(DockSlots.hasRoom(ten.take(9), none, DockRows.capacity(DockRows.columns(null, 5), 2)))
+    }
+
     // ---- Auto rows (#56 dock_rows_auto) with the slot model ----
 
     @Test fun autoRowsUsesAsManyRowsAsFitAndOverflowFollowsTheResizeRule() {

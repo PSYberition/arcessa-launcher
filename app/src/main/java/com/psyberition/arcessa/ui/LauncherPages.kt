@@ -129,12 +129,18 @@ fun HistoryScreen(
     val dockRows = DockRows.effective(chosenDockRows, dockRowsAuto, dockRowsMax)
     // Positions in each row: the chosen grid size, or for Auto what fits the width.
     val dockPerRow = dockSlots ?: capacity
-    LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
     // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
     val dockItems = remember(dockSlotItems) { DockSlots.drawn(dockSlotItems) }
-    val dockUsedRows = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows).usedRows
+    val dockGrid = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
+    val dockUsedRows = dockGrid.usedRows
+    // An empty dock draws nothing, so its Auto size is what it would have: the columns a row has and its rows.
+    val dockDrawnColumns = if (dockItems.isEmpty()) dockPerRow else dockGrid.columns
+    val dockDrawnRows = if (dockItems.isEmpty()) dockRows else dockUsedRows
+    LaunchedEffect(dockRowsMax, dockRows, dockPerRow, dockDrawnColumns, dockDrawnRows) {
+        viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow, dockDrawnColumns, dockDrawnRows)
+    }
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
