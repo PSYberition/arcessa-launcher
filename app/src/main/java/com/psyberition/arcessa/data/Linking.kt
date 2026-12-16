@@ -25,6 +25,8 @@ data class CustomLink(
     val label: String,
     val url: String = "",
     val openWithPackage: String? = null,
+    /** The label it was saved with: [label] unless the user renamed it (#65). */
+    val originalLabel: String = label,
 )
 
 /**

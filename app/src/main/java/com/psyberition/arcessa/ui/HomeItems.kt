@@ -147,6 +147,22 @@ class Directory(
     fun labelOf(key: String): String? =
         appsByKey[key]?.label ?: contactsByKey[key]?.name ?: shortcutsByKey[key]?.label ?: custom(key)?.label
 
+    /** The app [key] names, by its [AppEntry.key] (menu items) or its link key "app:" + key (linked app chips). */
+    fun renameAppOf(key: String): AppEntry? = apps.firstOrNull { com.psyberition.arcessa.data.Rename.matchesApp(key, it.key, it.linkKey) }
+
+    /** The default name of [key] (before any rename, #65), or null when it can't be found or renamed. */
+    fun originalLabelOf(key: String): String? =
+        renameAppOf(key)?.originalLabel ?: contactsByKey[key]?.originalName
+            ?: shortcutsByKey[key]?.originalLabel ?: custom(key)?.originalLabel
+
+    /**
+     * The name [key] shows right now (#65), looked up by key so an open menu follows a rename or
+     * restore; [fallback] when the item can't be found. Apps are keyed by [AppEntry.key] here, as in
+     * [originalLabelOf].
+     */
+    fun currentLabelOf(key: String, fallback: String): String =
+        renameAppOf(key)?.label ?: labelOf(key) ?: fallback
+
     /** The contact card item for [contact], with its link state resolved. */
     fun contactItem(contact: ContactEntry): ContactItem {
         val kids = links.childrenOf(contact.key).filterNot(::isConcealed)
