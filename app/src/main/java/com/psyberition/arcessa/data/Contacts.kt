@@ -23,6 +23,8 @@ data class ContactEntry(
     val lookupKey: String,
     val name: String,
     val photoThumbUri: String?,
+    /** The name from the address book: [name] unless the user renamed the contact (#65). */
+    val originalName: String = name,
 ) {
     val key: String = ItemKeys.contact(lookupKey)
     val lookupUri: Uri get() = ContactsContract.Contacts.getLookupUri(id, lookupKey)

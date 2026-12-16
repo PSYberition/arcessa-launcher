@@ -50,9 +50,6 @@ sealed interface Overlay {
     /** The long-press menu of a card. */
     data class Menu(val item: HomeItem, val source: MenuSource = MenuSource.Grid) : Overlay
 
-    /** Rename an app (by [AppEntry.linkKey]). */
-    data class Rename(val appKey: String) : Overlay
-
     /** Edit an app's tags (by [AppEntry.linkKey]). */
     data class EditTags(val appKey: String) : Overlay
 
@@ -111,17 +108,6 @@ fun HomeOverlays(
         }
         is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay)
         is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss)
-        is Overlay.Rename -> {
-            val app = dir.app(overlay.appKey)
-            if (app == null) dismiss() else RenameAppDialog(
-                app = app,
-                onSave = {
-                    vm.renameApp(app, it)
-                    dismiss()
-                },
-                onDismiss = dismiss,
-            )
-        }
         is Overlay.ManageTags -> {
             val book by vm.tagBook.collectAsState()
             TagManagerDialog(
@@ -317,7 +303,6 @@ private fun ItemMenuDialog(
                 vm.openAppInfo(item.app)
                 dismiss()
             }
-            cards[ItemMenuAction.Rename] = MenuCard("Rename", R.drawable.ic_edit, false) { setOverlay(Overlay.Rename(item.app.linkKey)) }
             cards[ItemMenuAction.EditTags] = MenuCard("Edit tags", R.drawable.ic_label, false) { setOverlay(Overlay.EditTags(item.app.linkKey)) }
             if (remember(item.app) { vm.canUninstall(item.app) }) {
                 cards[ItemMenuAction.Uninstall] = MenuCard("Uninstall", R.drawable.ic_delete, false) {
@@ -377,7 +362,24 @@ private fun ItemMenuDialog(
     val tint = cardFill(icon)
 
     LauncherDialog(dismiss) {
-        DialogTitle(item.label, alignEnd = true)
+        val renameKey = if (item is AppItem) item.app.key else item.key
+        val original = dir.originalLabelOf(renameKey)
+        if (original != null && com.psyberition.arcessa.data.Rename.canRename(renameKey)) {
+            // Tap the title to rename the item in place (#65); replaces the Rename card.
+            // Its restore button sits on the side away from the thumb.
+            InlineRenameName(
+                // The live name from the directory, not the snapshot taken when the menu opened.
+                name = dir.currentLabelOf(renameKey, item.label),
+                original = original,
+                onCommit = { vm.renameItem(renameKey, it) },
+                style = dialogTitleStyle(),
+                color = LocalSurface.current.content,
+                textAlign = if (leftHanded) TextAlign.Start else TextAlign.End,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            )
+        } else {
+            DialogTitle(dir.currentLabelOf(renameKey, item.label), alignEnd = true)
+        }
         MenuCardGrid(ordered, tint, leftHanded, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
     }
 }

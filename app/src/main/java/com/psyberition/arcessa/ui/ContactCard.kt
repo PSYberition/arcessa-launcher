@@ -61,7 +61,6 @@ import com.psyberition.arcessa.data.ContactActionOptions
 import com.psyberition.arcessa.data.LinkedShortcut
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.LinkedShortcuts
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -174,6 +173,11 @@ fun ContactCardDialog(
     }
 
     LauncherDialog(onDismiss) {
+        val leftHanded = LocalHandedness.current == Handedness.Left
+        // The photo sits on the thumb side, mirrored for left-handed (#65).
+        val photoOnRight = com.psyberition.arcessa.data.Rename.contactPhotoOnRight(leftHanded).let {
+            if (LocalLayoutDirection.current == LayoutDirection.Rtl) !it else it
+        }
         Column(
             Modifier
                 .heightIn(max = 560.dp)
@@ -181,6 +185,7 @@ fun ContactCardDialog(
                 .padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (photoOnRight) Alignment.CenterEnd else Alignment.CenterStart) {
             Box {
                 Box(
                     Modifier
@@ -201,14 +206,16 @@ fun ContactCardDialog(
                     )
                 }
             }
+            }
             Spacer(Modifier.size(12.dp))
-            Text(
-                contact.name,
+            // Tap the name to rename the contact in place (#65).
+            InlineRenameName(
+                name = contact.name,
+                original = contact.originalName,
+                onCommit = { vm.renameItem(contact.key, it) },
+                style = dialogTitleStyle(),
                 color = LocalSurface.current.content,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                textAlign = TextAlign.Center,
                 maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
 
             Spacer(Modifier.size(12.dp))
@@ -275,6 +282,7 @@ fun ContactCardDialog(
                     LinkedShortcutRow(
                         key = key,
                         label = shortcut.label,
+                        original = dir.originalLabelOf(key) ?: shortcut.label,
                         appLabel = shortcut.appLabel,
                         openDescription = LinkedShortcuts.openDescription(shortcut, contact.name),
                         unlinkDescription = LinkedShortcuts.unlinkDescription(shortcut, contact.name),
@@ -406,6 +414,7 @@ private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Director
             LinkedChip(
                 key = key,
                 label = dir.labelOf(key).orEmpty(),
+                original = dir.originalLabelOf(key) ?: dir.labelOf(key).orEmpty(),
                 vm = vm,
                 onHome = customItem?.let { item ->
                     onHome to { if (onHome) vm.removeFromHome(item) else vm.addToHome(item) }
@@ -430,6 +439,7 @@ private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Director
 private fun LinkedShortcutRow(
     key: String,
     label: String,
+    original: String,
     appLabel: String,
     openDescription: String,
     unlinkDescription: String,
@@ -455,8 +465,9 @@ private fun LinkedShortcutRow(
                 .clip(RoundedCornerShape(12.dp))
                 .background(LocalSurface.current.control)
                 .clickable(onClickLabel = openDescription, onClick = onOpen)
-                // One announcement for the whole row: the person and the app, not the two texts apart.
-                .clearAndSetSemantics { contentDescription = openDescription; traversalIndex = 0f }
+                // The row announces the action, the person and the app.
+                // The linked name inside stays its own node, so TalkBack can reach it to rename it (#65).
+                .semantics { contentDescription = openDescription; traversalIndex = 0f }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -465,12 +476,15 @@ private fun LinkedShortcutRow(
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(
-                    label,
-                    color = LocalSurface.current.content,
+                // Tap the linked item's name to rename it in place (#65).
+                InlineRenameName(
+                    name = label,
+                    original = original,
+                    onCommit = { vm.renameItem(key, it) },
                     style = MaterialTheme.typography.bodyLarge,
+                    color = LocalSurface.current.content,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     appLabel,
@@ -496,6 +510,7 @@ private fun LinkedShortcutRow(
 private fun LinkedChip(
     key: String,
     label: String,
+    original: String,
     vm: AppListViewModel,
     onOpen: () -> Unit,
     onUnlink: () -> Unit,
@@ -539,10 +554,17 @@ private fun LinkedChip(
             KeyIcon(key, vm, 28.dp, fallbackRes = R.drawable.ic_link)
             Spacer(Modifier.width(8.dp))
         }
-        Text(
-            label,
-            Modifier.padding(end = 4.dp).widthIn(max = 140.dp),
-            color = LocalSurface.current.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        // Tap the linked item's name to rename it in place (#65).
+        InlineRenameName(
+            name = label,
+            original = original,
+            onCommit = { vm.renameItem(key, it) },
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalSurface.current.content,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+            fillWidth = false,
+            modifier = Modifier.padding(end = 4.dp).widthIn(max = 140.dp),
         )
         if (onHome != null) {
             val (on, toggle) = onHome
