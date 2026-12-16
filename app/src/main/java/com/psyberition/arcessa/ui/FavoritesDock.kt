@@ -145,6 +145,11 @@ fun FavoritesDock(
             .reorderContainer(reorder),
         rowGap = CardSpacing,
         wrapHeight = true,
+        // At rest the grid is only as tall as the rows drawn (up to the last filled one). Sized by every
+        // slot, it was as tall as all the dock's rows, and its gesture handler covered the invisible rows
+        // above, taking the taps and long-presses on the History (or Grid home) rows behind them (#77).
+        // While a drag is on, every row counts, so the rows above show and take drops.
+        heightRows = if (reorder.isBusy) null else grid.usedRows,
         scrollOverflow = sizing.scrolling,
         slotKey = { shownKeys[it] },
     ) { index ->
