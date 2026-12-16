@@ -132,6 +132,62 @@ class HomeDragSource(
     /** Called after an item was dropped on the home page. */
     var onDropped: (HomeItem) -> Unit = {}
 
+    /**
+     * True while [item] is a dock favorite dragged up from the dock. The dock draws it under the finger, so the
+     * home page only shows where it would land.
+     */
+    var fromDock by mutableStateOf(false)
+        private set
+
+    /**
+     * A dock favorite is being dragged (window coordinates). While the finger is over a Home cell it could
+     * land in, the page shows that cell as the drop target; elsewhere the page shows nothing.
+     */
+    fun dockDragMoved(item: HomeItem, windowPoint: Offset) {
+        if (!fromDock) {
+            if (this.item != null) return
+            this.item = item
+            fromHome = true
+            fromDock = true
+        }
+        lastPoint = windowPoint
+        if (!dockDragOverHome()) {
+            target?.let { state ->
+                state.hideLifted = { false }
+                state.beginExternal(keyOf(item), windowPoint)
+                state.hideLifted = { fromDock }
+            }
+        }
+        target?.moveExternal(windowPoint)
+        if (!dockDragOverHome()) clearDockPreview()
+    }
+
+    /** True while the dragged dock favorite is over a Home cell it can land in. */
+    fun dockDragOverHome(): Boolean {
+        val state = target ?: return false
+        return fromDock && state.isExternalDrag && !state.isDraggingOutside && state.landingSlot() != null
+    }
+
+    private fun clearDockPreview() {
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = true) }
+    }
+
+    /**
+     * The dock favorite was let go. True when it landed on Home (placed by the page's own free-placement
+     * rules); otherwise the page is put back as it was.
+     */
+    fun dockDragEnded(cancel: Boolean): Boolean {
+        if (!fromDock) return false
+        val landed = dockDragOverHome() && !cancel
+        // Landed: Home keeps the previewed cell. Otherwise the page goes back as it was.
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = !landed) }
+        target?.let { it.hideLifted = { false } }
+        item = null
+        fromHome = false
+        fromDock = false
+        return landed
+    }
+
     /** The non-drag way in (the screen reader's Add to Home action on a result). */
     var onAdd: (HomeItem) -> Unit = {}
 
@@ -423,6 +479,7 @@ fun FreeArrangeHome(
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
+        state.hideLifted = { dragSource.fromDock }
         state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
         // Over the band at the top, or clearly off the page (past the sides, down on the dock): outside.
         // Something new can't land on a full page: anywhere is outside (the edge still carries it on).

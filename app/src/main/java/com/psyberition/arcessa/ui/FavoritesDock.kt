@@ -13,7 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +78,13 @@ fun FavoritesDock(
     rows: Int = 1,
     /** Positions in each row when [rows] is more than one: the grid size, or for Auto what fits. */
     perRow: Int = slots ?: slotItems.size,
+    /**
+     * Dock-to-Home drag (Grid home mode): told where the finger is (window coordinates) while a favorite is
+     * dragged, and asked when it is let go whether Home took it. Null: a release away from the dock snaps back.
+     */
+    dockToHome: DockToHomeDrag? = null,
+    /** The screen reader's "Move to Home" on a favorite (Grid home mode); null leaves it out. */
+    onMoveToHome: ((HomeItem) -> Unit)? = null,
 ) {
     val content = remember(slotItems) { DockSlots.content(slotItems) }
     if (content.isEmpty()) return
@@ -93,6 +103,24 @@ fun FavoritesDock(
     )
     reorder.free = FreeDockSlots
     reorder.allowSingle = true
+    val toHome by rememberUpdatedState(dockToHome)
+    val draggedItem = remember { arrayOfNulls<HomeItem>(1) }
+    reorder.onDragMoved = { window ->
+        val out = toHome
+        val key = reorder.liftedKey
+        val item = key?.let { byKey[it] } ?: draggedItem[0]
+        if (out != null && item != null) {
+            draggedItem[0] = item
+            out.moved(item, window)
+        }
+    }
+    reorder.outsideAccepted = { toHome?.overHome() == true }
+    reorder.onDragReleased = { cancel ->
+        val out = toHome
+        draggedItem[0] = null
+        val key = reorder.liftedKey
+        out != null && key != null && out.released(cancel, overDock = !reorder.isDraggingOutside)
+    }
     val shownKeys = reorder.shownKeys
     val columns = grid.columns
     val sizing = dockSizing(columns)
@@ -144,7 +172,8 @@ fun FavoritesDock(
                 moveActions = if (!reorder.canReorder) {
                     emptyList()
                 } else {
-                    dockMoveActions(reorder, key, index, columns, shownKeys.size, leftHanded)
+                    dockMoveActions(reorder, key, index, columns, shownKeys.size, leftHanded) +
+                        listOfNotNull(onMoveToHome?.let { move -> CustomAccessibilityAction("Move to Home") { move(item); true } })
                 },
             ),
         ) {
@@ -153,6 +182,21 @@ fun FavoritesDock(
             }
         }
     }
+}
+
+/**
+ * Where a favorite dragged out of the dock can go besides the dock: the Home grid. See [FavoritesDock].
+ */
+@Stable
+interface DockToHomeDrag {
+    /** The finger dragging [item] moved to [windowPoint]. */
+    fun moved(item: HomeItem, windowPoint: Offset)
+
+    /** Whether the finger is over a Home cell the favorite can land in. */
+    fun overHome(): Boolean
+
+    /** Let go ([cancel] when the gesture was cut short); [overDock] when the release is on the dock. True when Home took it. */
+    fun released(cancel: Boolean, overDock: Boolean): Boolean
 }
 
 /** The placeholder key of empty dock slot [index]; never a real key (those don't start with a NUL). */
