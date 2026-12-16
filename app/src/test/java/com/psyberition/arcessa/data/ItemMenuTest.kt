@@ -37,9 +37,9 @@ class ItemMenuTest {
         // Thumb on the right: thumb side is the right column, far side the left.
         assertEquals(
             listOf(
-                listOf(ItemMenuAction.Uninstall, ItemMenuAction.ExcludeFromHistory),
-                listOf(ItemMenuAction.Hide, ItemMenuAction.EditTags),
-                listOf(RF, ItemMenuAction.Rename),
+                listOf(ItemMenuAction.Uninstall, null),
+                listOf(ItemMenuAction.Hide, ItemMenuAction.ExcludeFromHistory),
+                listOf(RF, ItemMenuAction.EditTags),
                 listOf(RH, AI),
             ),
             layout(app(ItemMenuSource.Home), leftHanded = false),
@@ -51,9 +51,9 @@ class ItemMenuTest {
         // Thumb on the left: mirrored.
         assertEquals(
             listOf(
-                listOf(ItemMenuAction.ExcludeFromHistory, ItemMenuAction.Uninstall),
-                listOf(ItemMenuAction.EditTags, ItemMenuAction.Hide),
-                listOf(ItemMenuAction.Rename, RF),
+                listOf(null, ItemMenuAction.Uninstall),
+                listOf(ItemMenuAction.ExcludeFromHistory, ItemMenuAction.Hide),
+                listOf(ItemMenuAction.EditTags, RF),
                 listOf(AI, RH),
             ),
             layout(app(ItemMenuSource.Home), leftHanded = true),
@@ -124,5 +124,18 @@ class ItemMenuTest {
     @Test
     fun noMoveActions() {
         assertTrue(ItemMenu.actions(app(ItemMenuSource.Home)).none { it.name.startsWith("Move") })
+    }
+
+    @Test
+    fun noRenameAction() {
+        // Renaming is a tap on the menu title instead (#65).
+        assertTrue(ItemMenuAction.entries.none { it.name == "Rename" })
+        val contact = ItemMenuFacts(ItemMenuSource.Grid, homeActions = true, onHome = false, canFavorite = true, isFavorite = false, isApp = false, isContact = true, isShortcut = false, linked = true, canUninstall = false)
+        val shortcut = contact.copy(isContact = false, isShortcut = true)
+        for (source in ItemMenuSource.entries) {
+            assertTrue(ItemMenu.actions(app(source)).none { it.name == "Rename" })
+        }
+        assertTrue(ItemMenu.actions(contact).none { it.name == "Rename" })
+        assertTrue(ItemMenu.actions(shortcut).none { it.name == "Rename" })
     }
 }

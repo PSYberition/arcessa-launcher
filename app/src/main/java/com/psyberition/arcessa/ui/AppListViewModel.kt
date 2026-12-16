@@ -755,9 +755,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         repository.setItemName(key, typed, original)
     }
 
-    /** Brings back the default name of the item [key]. */
-    fun restoreItemName(key: String) = renameItem(key, "")
-
     /** The user's tags: every tag with the apps that carry it. */
     val tagBook: StateFlow<TagBook> = repository.tags.book
 
