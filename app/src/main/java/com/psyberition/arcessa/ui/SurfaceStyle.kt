@@ -15,6 +15,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
@@ -129,7 +130,16 @@ val LocalSurface = staticCompositionLocalOf { SurfaceStyle.Default.palette }
  * [SurfaceStyle.BORDER_ALPHA] when [border] is on, no outline when it is off, whatever the surface style.
  */
 fun SurfacePalette.withBorder(border: Boolean): SurfacePalette =
-    copy(border = if (border) content.copy(alpha = SurfaceStyle.BORDER_ALPHA) else null)
+    copy(
+        border = when {
+            !border -> null
+            // Opaque surfaces (Custom, For you) take a shade of their own fill, like Adaptive cards (#122).
+            fill.alpha >= OPAQUE_FILL_ALPHA -> Color(solidCardBorder(fill.toArgb()))
+            // See-through surfaces (Dark, Transparent) keep the text-colour outline, since what shows
+            // behind them is the wallpaper.
+            else -> content.copy(alpha = SurfaceStyle.BORDER_ALPHA)
+        },
+    )
 
 /** Paints the surface fill (and its outline, if the style has one) in [shape]. Clip to [shape] first. */
 fun Modifier.surfaceFill(palette: SurfacePalette, shape: Shape): Modifier =
