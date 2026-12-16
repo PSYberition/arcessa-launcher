@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: Cards (#119). Pix Material Expressive style: one even round-capped dark line plus a lighter second tone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M41.00,31.00 H67.00 A7.00,7.00 0 0,1 74.00,38.00 V64.00 A7.00,7.00 0 0,1 67.00,71.00 H41.00 A7.00,7.00 0 0,1 34.00,64.00 V38.00 A7.00,7.00 0 0,1 41.00,31.00 Z"
+        android:strokeColor="#6B3414"
+        android:strokeAlpha="0.42"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M37.00,37.00 H63.00 A7.00,7.00 0 0,1 70.00,44.00 V70.00 A7.00,7.00 0 0,1 63.00,77.00 H37.00 A7.00,7.00 0 0,1 30.00,70.00 V44.00 A7.00,7.00 0 0,1 37.00,37.00 Z"
+        android:strokeColor="#6B3414"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M39.00,45.00 H61.00 A3.00,3.00 0 0,1 64.00,48.00 V48.00 A3.00,3.00 0 0,1 61.00,51.00 H39.00 A3.00,3.00 0 0,1 36.00,48.00 V48.00 A3.00,3.00 0 0,1 39.00,45.00 Z"
+        android:fillColor="#6B3414"
+        android:fillAlpha="0.42" />
+</vector>

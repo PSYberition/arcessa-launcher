@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: Home (#119). Pix Material Expressive style: one even round-capped dark line plus a lighter second tone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M31,53 L54,32 L77,53"
+        android:strokeColor="#1F4D2A"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M37,49 V76 H71 V49"
+        android:strokeColor="#1F4D2A"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M52.00,60.00 H56.00 A3.50,3.50 0 0,1 59.50,63.50 V72.50 A3.50,3.50 0 0,1 56.00,76.00 H52.00 A3.50,3.50 0 0,1 48.50,72.50 V63.50 A3.50,3.50 0 0,1 52.00,60.00 Z"
+        android:fillColor="#1F4D2A"
+        android:fillAlpha="0.42" />
+</vector>

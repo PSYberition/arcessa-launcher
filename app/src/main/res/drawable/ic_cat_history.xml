@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: History (#119), shaped and tinted like an app icon. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/cat_history_bg" />
+    <foreground android:drawable="@drawable/ic_cat_history_foreground" />
+</adaptive-icon>
