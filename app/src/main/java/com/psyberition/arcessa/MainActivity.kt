@@ -118,7 +118,6 @@ import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.DockFullSnackbar
 import com.psyberition.arcessa.data.GridEnv
-import com.psyberition.arcessa.data.GridPicker
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
@@ -887,7 +886,14 @@ private fun SettingsScreen(
     // What fits one dock row, the dock's Auto and default columns: from the screen and the icon size only, never the chosen dock size.
     val configuration = LocalConfiguration.current
     val dockFitPerRow = remember(configuration, style.large) { viewModel.favoriteRowCapacity() }
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow) {
+    // The sizes drawn on screen, which a wheel leaving Auto starts from.
+    val homeShownColumns by viewModel.homeShownColumns.collectAsState()
+    val homeShownCapacity by viewModel.homeShownCapacity.collectAsState()
+    val homeShownRows = if (homeShownCapacity == Int.MAX_VALUE || homeShownColumns < 1) null else (homeShownCapacity / homeShownColumns).coerceAtLeast(1)
+    val dockShown = viewModel.dockShownSize
+    val dockShownColumns = dockShown?.first
+    val dockShownRows = dockShown?.second
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -896,6 +902,12 @@ private fun SettingsScreen(
             dockRowsAuto = dockRowsAuto,
             dockRowsMax = dockRowsMax,
             dockFitPerRow = dockFitPerRow,
+            homeShownColumns = homeShownColumns,
+            homeShownRows = homeShownRows,
+            dockShownColumns = dockShownColumns,
+            dockShownRows = dockShownRows,
+            largeIcons = style.large,
+            coloredCards = style.coloredCards,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()
@@ -1096,14 +1108,9 @@ private fun SettingsScreen(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
                 // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
-                val shown = viewModel.dockShownSize
-                val frozen = GridPicker.dockAutoOff(
-                    columnsWereAuto = gridSettings[GridSurface.Dock].columns == null,
-                    rowsWereAuto = dockRowsAuto,
-                    next = spec,
-                    shownRows = shown?.second,
-                    maxRows = dockRowsMax,
-                )
+                // The wheels start from the size on screen when they leave Auto (see GridWheels.settle), and a
+                // tapped number is the number picked, so the card's spec is saved as it is.
+                val frozen = spec
                 viewModel.setGridSpec(surface, frozen.copy(rows = null))
                 val rows = frozen.rows
                 if (rows == null) {
