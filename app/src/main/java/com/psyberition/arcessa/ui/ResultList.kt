@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,9 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -180,7 +177,6 @@ private fun ResultCard(
     val card = cardFill(icon)
     val cardColor = card.fill
     val labelColor = card.label
-    val haptics = LocalHapticFeedback.current
     // Large corners only on the outer corners of the block of cards (see [cardCorners]); the card fill
     // and the press highlight both follow this shape.
     val shape = remember(corners) { corners.toShape() }
@@ -205,15 +201,13 @@ private fun ResultCard(
                         onLongClick = { actions.onLongClick(item) },
                         carry = actions.carryToHome,
                     )
-            } ?: Modifier.combinedClickable(
-                interactionSource = press.interactionSource,
-                indication = LocalIndication.current,
-                onClick = { press.click { actions.onClick(item) } },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    actions.onLongClick(item)
-                },
-            ),
+            } ?: Modifier
+                .indication(press.interactionSource, LocalIndication.current)
+                .holdThenMenuOnRelease(
+                    interactionSource = press.interactionSource,
+                    onClick = { press.click { actions.onClick(item) } },
+                    onLongClick = { actions.onLongClick(item) },
+                ),
         )
         // Without a drawn name, the screen reader still reads it.
         .then(if (labels) Modifier else Modifier.semantics { contentDescription = item.label })
