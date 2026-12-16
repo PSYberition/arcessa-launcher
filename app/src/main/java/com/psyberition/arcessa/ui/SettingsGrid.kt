@@ -594,6 +594,7 @@ fun SettingsList(
         state = state,
         fullSpan = FullSpan,
         columns = columns.coerceIn(1, 2),
+        alwaysOverscroll = true,
     ) { entry, iconOnRight, corners ->
         when {
             entry.kind == SettingKind.Header -> SectionHeader(entry.title)
