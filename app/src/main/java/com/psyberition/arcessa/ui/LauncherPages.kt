@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -227,6 +228,16 @@ fun HistoryScreen(
     homeDrag.onToast = viewModel::toast
     // A drag that starts from the menu a long-press opened closes that menu (#92).
     homeDrag.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
+    // A Grid home item dragged down onto the dock: a move, like dock to Home (the Home cell empties).
+    val homeToDock = remember(viewModel) { HomeToDockTarget() }
+    homeToDock.onToast = viewModel::toast
+    homeToDock.onPlace = { slots, byKey, incoming ->
+        val links = viewModel.directory.value.links
+        val items = slots.map { k -> k?.let { key -> byKey[key] ?: incoming.takeIf { it.key == key } } }
+        viewModel.setFavoriteSlotsFromHome(items)
+        viewModel.removeFromHomeKeepingSlot(incoming)
+    }
+    homeDrag.homeToDock = if (freeArrange) homeToDock else null
     // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
     val dockToHome = remember(homeDrag, viewModel) {
         object : DockToHomeDrag {
@@ -364,6 +375,7 @@ fun HistoryScreen(
                     rows = if (dockDynamic) dockGrid.rows else dockRows,
                     perRow = if (dockDynamic) capacity else dockPerRow,
                     dynamic = dockDynamic,
+                    homeToDock = if (freeArrange) homeToDock else null,
                     onDragActive = { dockDragging.value = it },
                     actions = dockActions,
                     iconEpoch = iconEpoch,
@@ -431,7 +443,7 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                         },
                         undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
                         selectedKey = selectedKey,
-                        modifier = frost,
+                        modifier = frost.zIndex(if (homeDrag.homeItemDragging) 1f else 0f),
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,

@@ -19,6 +19,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import com.psyberition.arcessa.data.HomeToDock
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -93,7 +100,10 @@ fun FavoritesDock(
     dynamic: Boolean = false,
     /** Told whether a drag is on (from pickup until the drop has settled), so Home holds its size meanwhile (#91). */
     onDragActive: (Boolean) -> Unit = {},
+    /** Home items dragged onto the dock (Grid home mode); null leaves the dock as a target out. */
+    homeToDock: HomeToDockTarget? = null,
 ) {
+    val fromHome = homeToDock
     val content = remember(slotItems) { DockSlots.content(slotItems) }
     if (content.isEmpty()) return
     val leftHanded = LocalHandedness.current == Handedness.Left
@@ -138,7 +148,13 @@ fun FavoritesDock(
     }
     val busyNow = reorder.isBusy
     SideEffect { onDragActive(busyNow) }
-    val shownKeys = reorder.shownKeys
+    val incoming = fromHome?.hover
+    val incomingSlot = incoming?.slot
+    val incomingPreview = remember(incoming, incomingSlot, keys, dynamic, reorderEnabled) {
+        incoming?.let { HomeToDock.drop(keys.map { k -> k.takeUnless(::isDockEmptyKey) }, it.key, incomingSlot, reorderEnabled, dynamic, grid.slotCount) }
+    }
+    val previewKeys = (incomingPreview as? HomeToDock.Drop.Place)?.slots?.mapIndexed { i, k -> k ?: dockEmptyKey(i) }
+    val shownKeys = previewKeys ?: reorder.shownKeys
     val columns = grid.columns
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
@@ -168,7 +184,12 @@ fun FavoritesDock(
             .height(restHeight)
             .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .zIndex(if (reorder.isBusy) 1f else 0f)
-            .reorderContainer(reorder),
+            .reorderContainer(reorder)
+            .then(
+                if (fromHome == null) Modifier else Modifier
+                    .onGloballyPositioned { fromHome.bounds = it.boundsInWindow() }
+                    .onPlaced { fromHome.report(reorder, keys, grid.slotCount, reorderEnabled, dynamic, byKey) },
+            ),
         rowGap = CardSpacing,
         wrapHeight = true,
         // At rest the grid is only as tall as the rows drawn (up to the last filled one). Sized by every
@@ -182,9 +203,12 @@ fun FavoritesDock(
         slotKey = { shownKeys[it] },
     ) { index ->
         val key = shownKeys[index]
+        // While a Home item hovers the dock, its own slot holds its key (it is drawn by Home, under the finger).
         val item = byKey[key]
-        if (item == null) {
-            EmptySlot(reorder, index, showing = dragging, target = target == index)
+        val incomingHere = incoming != null && key == incoming.key
+        if (item == null || incomingHere) {
+            // The Home item's landing slot is shown as the outlined slot; Home draws the item under the finger.
+            EmptySlot(reorder, index, showing = dragging || incoming != null, target = target == index || incomingHere || (incomingSlot == index && incomingPreview !is HomeToDock.Drop.Place))
             return@SharedSlotGrid
         }
         val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
@@ -195,7 +219,7 @@ fun FavoritesDock(
             label = item.label,
             fill = fill.fill,
             border = fill.border,
-            overlay = if (target == index && !reorder.isLifted(key)) Modifier.border(2.dp, Color.White, shape) else Modifier,
+            overlay = if ((target == index && !reorder.isLifted(key)) || (incomingSlot == index && !incomingHere)) Modifier.border(2.dp, Color.White, shape) else Modifier,
             reorder = SlotReorder(
                 state = reorder,
                 key = key,
@@ -376,6 +400,77 @@ fun SearchAppsBar(
             onLongClick = onLongPress?.let { l -> { l(app) } },
         ) {
             icon?.let { Image(bitmap = it.image, contentDescription = null, modifier = Modifier.size(iconSize)) }
+        }
+    }
+}
+
+/** A Home item hovering over the dock: its key on Home, the item, and the dock slot under the finger (null: none). */
+class HomeHover(val key: String, val item: HomeItem, val slot: Int?)
+
+/**
+ * The dock as a drop target for Grid home items: Home tells it where the finger is ([hover]) and when it lets
+ * go ([release]); the dock works out the slot and the preview. See [HomeToDock].
+ */
+@Stable
+class HomeToDockTarget {
+    /** The dock's bounds on the window, once laid out. */
+    var bounds: androidx.compose.ui.geometry.Rect? = null
+
+    var hover by mutableStateOf<HomeHover?>(null)
+        internal set
+
+    internal var state: ReorderState<String>? = null
+    internal var keys: List<String> = emptyList()
+    internal var slotCount = 0
+    internal var canReorder = true
+    internal var dynamic = false
+    internal var byKey: Map<String, HomeItem> = emptyMap()
+
+    /** Saves the dock's slots after a Home item landed ([slots]: every slot, null where empty). */
+    var onPlace: (slots: List<String?>, byKey: Map<String, HomeItem>, incoming: HomeItem) -> Unit = { _, _, _ -> }
+
+    /** Tells the user why a drop on the dock didn't happen. */
+    var onToast: (String) -> Unit = {}
+
+    internal fun report(state: ReorderState<String>, keys: List<String>, slotCount: Int, canReorder: Boolean, dynamic: Boolean, byKey: Map<String, HomeItem>) {
+        this.state = state
+        this.keys = keys
+        this.slotCount = slotCount
+        this.canReorder = canReorder
+        this.dynamic = dynamic
+        this.byKey = byKey
+    }
+
+    fun contains(windowPoint: Offset): Boolean = bounds?.contains(windowPoint) == true
+
+    private fun slotAt(windowPoint: Offset): Int? {
+        val st = state ?: return null
+        val local = st.toWindow(Offset.Zero)?.let { windowPoint - it } ?: return null
+        return st.slotAtPoint(local)
+    }
+
+    /** The finger dragging Home item [item] ([key] on Home) moved to [windowPoint]. */
+    fun moved(key: String, item: HomeItem, windowPoint: Offset) {
+        hover = if (contains(windowPoint)) HomeHover(key, item, slotAt(windowPoint)) else null
+    }
+
+    fun clear() { hover = null }
+
+    /**
+     * Home item [item] was let go at [windowPoint] ([cancel] when the gesture was cut short). True when the dock
+     * took it, so it leaves Home; false when it didn't (cancelled, not over the dock, full, or already there in a
+     * sorted dock), and then it goes back to its Home cell.
+     */
+    fun release(key: String, item: HomeItem, windowPoint: Offset, cancel: Boolean): Boolean {
+        val over = !cancel && contains(windowPoint)
+        val slot = if (over) slotAt(windowPoint) else null
+        hover = null
+        if (!over) return false
+        val slots = keys.map { k -> k.takeUnless(::isDockEmptyKey) }
+        return when (val drop = HomeToDock.drop(slots, key, slot, canReorder, dynamic, slotCount)) {
+            is HomeToDock.Drop.Place -> { onPlace(drop.slots, byKey, item); true }
+            HomeToDock.Drop.AlreadyThere -> { onToast("ITEM is already in the dock".replace("ITEM", item.label)); false }
+            HomeToDock.Drop.Full -> { onToast("The dock is full. ITEM stays on Home".replace("ITEM", item.label)); false }
         }
     }
 }

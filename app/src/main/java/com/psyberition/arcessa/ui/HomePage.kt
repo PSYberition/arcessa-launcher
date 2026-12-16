@@ -210,6 +210,12 @@ class HomeDragSource(
         end(cancel)
     }
 
+    /** The dock as a drop target for Home items (Grid home); null when there is no dock to drop on. */
+    var homeToDock: HomeToDockTarget? = null
+
+    /** A Home item of its own is being dragged: Home is drawn above the dock so the card isn't hidden behind it. */
+    var homeItemDragging by mutableStateOf(false)
+
     /** The bar's button as the remove target while an item is dragged (#99). */
     val trash = RemoveTarget()
 
@@ -561,8 +567,24 @@ fun FreeArrangeHome(
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
         state.hideLifted = { dragSource.fromDock }
-        state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
-        // Over the bar's remove button (#99), or clearly off the page (past the sides, down on the dock): outside,
+        // Down past the page is the dock (Grid home): a Home item dropped there moves to the dock, never removed.
+        val dockTarget = dragSource.homeToDock
+        state.otherTarget = if (dockTarget == null) null else { window, release, cancel ->
+            val key = state.liftedKey
+            val item = key?.let { byKey[it] }
+            when {
+                key == null || item == null || state.isExternalDrag -> false
+                !release -> { dockTarget.moved(item.key, item, window); dockTarget.contains(window) }
+                else -> dockTarget.release(item.key, item, window, cancel)
+            }
+        }
+        state.onDropOutside = { key ->
+            // Belt and braces: over the dock never removes.
+            if (state.dragPoint?.let(state::toWindow)?.let { dockTarget?.contains(it) } != true) {
+                homeActions.onRemove(key, byKey[key]?.label.orEmpty())
+            }
+        }
+        // Over the bar's remove button (#99), or clearly off the page (past the sides): outside,
         // which removes a Home item and cancels one dragged in. Something new can't land on a full page:
         // anywhere is outside (the edge still carries it on).
         state.outsideTest = { p, size ->
@@ -605,13 +627,19 @@ fun FreeArrangeHome(
         val fullForNew = full && external && state.liftedKey !in byKey
         SideEffect {
             if (isCurrent) {
+                dragSource.homeItemDragging = dragging && !external
                 dragSource.trash.active = dragging
                 dragSource.trash.over = overTrash
                 dragSource.fullForNew = fullForNew
             }
         }
         DisposableEffect(isCurrent) {
-            onDispose { if (isCurrent) dragSource.trash.active = false }
+            onDispose {
+                if (isCurrent) {
+                    dragSource.trash.active = false
+                    dragSource.homeItemDragging = false
+                }
+            }
         }
 
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {

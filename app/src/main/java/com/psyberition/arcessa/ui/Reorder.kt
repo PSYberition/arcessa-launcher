@@ -149,6 +149,17 @@ class ReorderState<K : Any> internal constructor(
     /** The lifted slot isn't drawn here: it is drawn somewhere else while it is carried there. */
     var hideLifted: () -> Boolean = { false }
 
+    /**
+     * Asked while a slot dragged from this list moves and when it is put down, with the finger in window
+     * coordinates ([release] true on the drop, [cancel] when the gesture was cut short). True when another
+     * place under the finger takes it (a Home item over the dock): it is never "outside" there, so a drop
+     * there never removes it, and on a drop that place decides. Null (the default) for lists without one.
+     */
+    var otherTarget: ((windowPoint: Offset, release: Boolean, cancel: Boolean) -> Boolean)? = null
+
+    private fun overOtherTarget(point: Offset): Boolean =
+        otherTarget?.let { other -> toWindow(point)?.let { other(it, false, false) } } == true
+
     /** The slot a free drag would land in: [targetSlot], unless a drag from outside ended over a spot with no room. */
     fun landingSlot(): Int? = targetSlot
 
@@ -365,6 +376,9 @@ class ReorderState<K : Any> internal constructor(
         return rects
     }
 
+    /** The slot (by number) a point (container coordinates) is over or nearest to, if the slots are laid out. */
+    internal fun slotAtPoint(point: Offset): Int? = slotList()?.let { Reorder.slotAt(point.x, point.y, it) }
+
     /** The key of the slot under [point] (in container coordinates), if the point is really inside one. */
     internal fun keyAt(point: Offset): K? {
         val rects = slotList() ?: return null
@@ -415,6 +429,13 @@ class ReorderState<K : Any> internal constructor(
             point.x, point.y, 0f, 0f, container.size.width.toFloat(), container.size.height.toFloat(), cancelMarginPx,
         )
         val previous = order
+        if (!external && otherTarget != null && overOtherTarget(point)) {
+            // Over another place that takes it (the dock): this list's preview goes back to how it was.
+            if (order != original) order = original
+            targetSlot = null
+            outside = false
+            return
+        }
         free?.let { slots ->
             // Free placement: nothing moves while dragging; only the slot it would land in is marked.
             // Only the grid's own slots: a key new to the page trails past them in [shownKeys], and its slot
@@ -490,6 +511,20 @@ class ReorderState<K : Any> internal constructor(
             return
         }
         val key = lifted ?: return
+        val other = otherTarget
+        if (other != null && !external && toWindow(pointer)?.let { other(it, true, cancel) } == true) {
+            // Taken by the other place (moved to the dock): it leaves this list, its slot left empty.
+            lifted = null
+            order = null
+            outside = false
+            targetSlot = null
+            settleJob?.cancel()
+            settleKey = null
+            pending = without(key)
+            pendingBase = upstream
+            haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+            return
+        }
         val released = onDragReleased
         if (released != null && !external && released(cancel)) {
             // Taken somewhere else (a dock favorite dropped on Home): it leaves this list, its slot left empty.
