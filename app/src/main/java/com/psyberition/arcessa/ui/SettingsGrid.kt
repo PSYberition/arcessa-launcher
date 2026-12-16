@@ -118,6 +118,7 @@ object SettingId {
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
+    const val SurfaceBorder = "surface_border"
     const val DefaultSearch = "default_search"
     const val SearchApps = "search_apps"
     const val Tags = "tags"
@@ -183,6 +184,7 @@ fun buildSettingEntries(
     dockOrderLabel: String = DockSort.Custom.label,
     homeModeLabel: String = com.psyberition.arcessa.data.HomeMode.DEFAULT.label,
     gridEnv: GridEnv = GridEnv(),
+    surfaceBorder: Boolean = false,
 ): List<SettingEntry> {
     fun headerTitle(surface: GridSurface) = if (surface == GridSurface.Home) "Home" else surface.label
 
@@ -215,6 +217,9 @@ fun buildSettingEntries(
 
     fun gridOnly(headerId: String, surface: GridSurface) = category(headerId, surface, listOf(card(surface), nameTags(surface)))
 
+    /** Hidden apps has no grid size of its own (it follows the app drawer, or search results while searching), only its name tags. */
+    fun nameTagsOnly(headerId: String, surface: GridSurface) = category(headerId, surface, listOf(nameTags(surface)))
+
     return listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -244,6 +249,12 @@ fun buildSettingEntries(
         iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
+    SettingEntry(
+        SettingId.SurfaceBorder, "Border", SettingKind.Toggle,
+        description = "Outline around surfaces and cards, whatever the Surface style",
+        keywords = "appearance border outline stroke edge surface style transparent cards",
+        checked = surfaceBorder,
+    ),
     SettingEntry(
         SettingId.SurfaceStyle, "Surface style", SettingKind.Choice,
         subtitle = surfaceStyle.label,
@@ -288,12 +299,6 @@ fun buildSettingEntries(
         keywords = "dock favorites order sort sorting recent most used frequent custom arrange drag reorder",
         iconRes = R.drawable.ic_star,
     ),
-    SettingEntry(
-        SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,
-        description = "Hide dock items here",
-        keywords = "history favorites dock show include hide exclude",
-        checked = excludeFavorites,
-    ),
         ),
     ) + listOf(
     SettingEntry(
@@ -326,7 +331,7 @@ fun buildSettingEntries(
     SettingEntry("header_history", "History", SettingKind.Header),
     ) + gridOnly("header_results", GridSurface.Results) +
         gridOnly("header_drawer", GridSurface.Drawer) +
-        gridOnly("header_hidden_apps", GridSurface.HiddenApps) + listOf(
+        nameTagsOnly("header_hidden_apps", GridSurface.HiddenApps) + listOf(
     SettingEntry(
         SettingId.IconPack, "Icon pack", SettingKind.Choice,
         subtitle = iconPackLabel,
@@ -393,6 +398,12 @@ fun buildSettingEntries(
         description = "Create, rename and delete tags, and pick which apps have each one. Search finds an app by its tags",
         keywords = "tags tag label group organize categories edit apps find",
         iconRes = R.drawable.ic_label,
+    ),
+    SettingEntry(
+        SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,
+        description = "Hide dock items here",
+        keywords = "history favorites dock show include hide exclude",
+        checked = excludeFavorites,
     ),
     SettingEntry("header_search", "Search", SettingKind.Header),
 ) + listOf(

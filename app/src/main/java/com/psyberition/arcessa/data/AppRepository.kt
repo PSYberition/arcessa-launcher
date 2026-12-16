@@ -288,6 +288,24 @@ class AppRepository(
         prefs.edit().putString(PREF_SURFACE_STYLE, style.name).apply()
     }
 
+    /**
+     * "Border": an outline on surfaces and cards, independent of the surface style. Off by default. The first
+     * load writes the result of the one-time migration (see [SurfaceStyle.migrateBorder]), so it never runs again.
+     */
+    private fun loadSurfaceBorder(): Boolean {
+        val saved = if (prefs.contains(SurfaceStyle.PREF_BORDER)) prefs.getBoolean(SurfaceStyle.PREF_BORDER, false) else null
+        val border = SurfaceStyle.migrateBorder(saved, prefs.getString(PREF_SURFACE_STYLE, null))
+        if (saved == null) prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, border).apply()
+        return border
+    }
+    private val _surfaceBorder = MutableStateFlow(loadSurfaceBorder())
+    val surfaceBorder: StateFlow<Boolean> = _surfaceBorder.asStateFlow()
+
+    fun setSurfaceBorder(on: Boolean) {
+        _surfaceBorder.value = on
+        prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, on).apply()
+    }
+
     /** "Default search": key of the search app used when the magnifier finds no result (null = auto). */
     private val _defaultSearch = MutableStateFlow<String?>(prefs.getString(PREF_DEFAULT_SEARCH, null))
     val defaultSearch: StateFlow<String?> = _defaultSearch.asStateFlow()

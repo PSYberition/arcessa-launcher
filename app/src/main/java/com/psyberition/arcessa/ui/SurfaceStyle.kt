@@ -28,7 +28,7 @@ val SurfaceStyle.palette: SurfacePalette
     get() = when (this) {
         SurfaceStyle.Amoled -> DarkSurfaces.copy(fill = Color.Black)
         SurfaceStyle.Dark -> DarkSurfaces
-        SurfaceStyle.Transparent -> DarkSurfaces.copy(fill = Color.Transparent, border = Color.White.copy(alpha = 0.35f))
+        SurfaceStyle.Transparent -> DarkSurfaces.copy(fill = Color.Transparent)
         SurfaceStyle.Light -> LightSurfaces.copy(fill = Color.White.copy(alpha = 0.55f), contentShadow = LightShadow)
         SurfaceStyle.Flashbang -> LightSurfaces.copy(fill = Color.White)
         // For you is dynamic; see [rememberSurfacePalette]. Outside composition it falls back to Dark.
@@ -121,6 +121,13 @@ internal val SwitchInk = Color(0xFF1B1B20)
 
 /** The surface palette of the whole launcher. Provided once at the top (see MainActivity). */
 val LocalSurface = staticCompositionLocalOf { SurfaceStyle.Default.palette }
+
+/**
+ * This palette with the Border toggle applied: an outline in the surface's text colour at
+ * [SurfaceStyle.BORDER_ALPHA] when [border] is on, no outline when it is off, whatever the surface style.
+ */
+fun SurfacePalette.withBorder(border: Boolean): SurfacePalette =
+    copy(border = if (border) content.copy(alpha = SurfaceStyle.BORDER_ALPHA) else null)
 
 /** Paints the surface fill (and its outline, if the style has one) in [shape]. Clip to [shape] first. */
 fun Modifier.surfaceFill(palette: SurfacePalette, shape: Shape): Modifier =
