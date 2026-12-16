@@ -758,7 +758,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             repository.setAppName(app, typed)
             return
         }
-        val original = dir.contact(key)?.originalName ?: dir.shortcut(key)?.originalLabel ?: dir.custom(key)?.originalLabel ?: return
+        // Shortcuts and custom links can't be renamed (#106).
+        val original = dir.contact(key)?.originalName ?: return
         repository.setItemName(key, typed, original)
     }
 

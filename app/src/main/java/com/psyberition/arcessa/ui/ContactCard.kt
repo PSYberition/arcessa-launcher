@@ -296,7 +296,6 @@ fun ContactCardDialog(
                     LinkedShortcutRow(
                         key = key,
                         label = shortcut.label,
-                        original = dir.originalLabelOf(key) ?: shortcut.label,
                         appLabel = shortcut.appLabel,
                         openDescription = LinkedShortcuts.openDescription(shortcut, contact.name),
                         unlinkDescription = LinkedShortcuts.unlinkDescription(shortcut, contact.name),
@@ -428,7 +427,6 @@ private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Director
             LinkedChip(
                 key = key,
                 label = dir.labelOf(key).orEmpty(),
-                original = dir.originalLabelOf(key) ?: dir.labelOf(key).orEmpty(),
                 vm = vm,
                 onHome = customItem?.let { item ->
                     onHome to { if (onHome) vm.removeFromHome(item) else vm.addToHome(item) }
@@ -453,7 +451,6 @@ private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Director
 private fun LinkedShortcutRow(
     key: String,
     label: String,
-    original: String,
     appLabel: String,
     openDescription: String,
     unlinkDescription: String,
@@ -523,7 +520,6 @@ private fun LinkedShortcutRow(
 private fun LinkedChip(
     key: String,
     label: String,
-    original: String,
     vm: AppListViewModel,
     onOpen: () -> Unit,
     onUnlink: () -> Unit,

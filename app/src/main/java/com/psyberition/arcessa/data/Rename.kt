@@ -6,9 +6,12 @@ package com.psyberition.arcessa.data
  * live in the existing custom app names store, keyed by the item's link key (apps keep [AppEntry.key]).
  */
 object Rename {
-    /** Whether [key] can be renamed: apps, contacts, shortcuts and custom links (not settings pages). */
+    /**
+     * Whether a long-press menu title can rename [key]: apps and contacts (not settings pages).
+     * Shortcuts and custom links can't be renamed by any route (#106); a stored custom label is still shown.
+     */
     fun canRename(key: String): Boolean =
-        ItemKeys.isContact(key) || ItemKeys.isShortcut(key) || ItemKeys.isCustom(key) || key.startsWith(ItemKeys.APP) || !key.contains(':')
+        ItemKeys.isContact(key) || key.startsWith(ItemKeys.APP) || (!key.contains(':') && !ItemKeys.isShortcut(key) && !ItemKeys.isCustom(key))
 
     /** Whether the restore button shows: only while a custom name is in use. */
     fun showsRestore(shown: String, original: String): Boolean = shown != original
