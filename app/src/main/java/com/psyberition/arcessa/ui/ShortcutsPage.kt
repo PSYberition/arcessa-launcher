@@ -149,8 +149,9 @@ fun ShortcutsScreen(
     ) { frost, padding ->
         Box(Modifier.fillMaxSize()) {
             val listState = rememberLazyListState()
-            // The shared grid, packed, in one column like Settings. Each row is its own card (all corners
-            // large), as it always was, so the corners the grid works out are not used.
+            // The shared grid, packed, in one column like Settings. A collapsed app is its own card; an expanded
+            // app and its shortcuts form one grouped (segmented) list with the grouped-card corners of Settings.
+            val groupCorners = remember(lines) { shortcutGroupCorners(lines.map { line -> (line as? ShortcutLine.App)?.takeIf { it.expanded }?.group?.appKey ?: (line as? ShortcutLine.Item)?.appKey }) }
             SharedGrid(
                 items = lines,
                 key = { it.key },
@@ -162,6 +163,7 @@ fun ShortcutsScreen(
                     bottom = padding.calculateBottomPadding(),
                 ),
             ) { line, _, _ ->
+                    val corners = groupCorners[lines.indexOf(line)]
                     when (line) {
                         is ShortcutLine.App -> {
                             val appOn = choices.isAppOn(line.group.appKey)
@@ -175,6 +177,7 @@ fun ShortcutsScreen(
                                 expandable = line.group.items.isNotEmpty(),
                                 onToggle = { viewModel.setShortcutAppOn(line.group.appKey, it) },
                                 large = large,
+                                corners = corners,
                                 onExpand = {
                                     expandedKeys = if (line.group.appKey in expandedKeys) expandedKeys - line.group.appKey else expandedKeys + line.group.appKey
                                 },
@@ -194,6 +197,7 @@ fun ShortcutsScreen(
                                 expandable = false,
                                 nested = true,
                                 large = large,
+                                corners = corners,
                                 onToggle = { viewModel.setShortcutOn(line.entry.key, it) },
                                 onExpand = {},
                                 icon = { ShortcutIconOf(viewModel, line.entry, iconEpoch, scaled(ShortcutIconSize)) },
@@ -292,11 +296,12 @@ private fun ShortcutRow(
     icon: @Composable () -> Unit,
     nested: Boolean = false,
     large: Boolean = false,
+    corners: CardCorners = CardCorners.All,
 ) {
     val surface = LocalSurface.current
     val leftHanded = LocalHandedness.current == Handedness.Left
     val enabled = disabledReason == null
-    val shape = remember { CardCorners.All.toShape() }
+    val shape = remember(corners) { corners.toShape() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -387,3 +392,16 @@ private fun ShortcutRow(
 }
 
 private const val ShortcutDisabledAlpha = 0.4f
+
+/**
+ * The corners of each shortcut line (list order: first = bottom of the screen). Lines with the same
+ * non-null group key in a row form one grouped card: an expanded app with its shortcuts, which sit above
+ * it. Only the group's outer corners are large; everything else is its own card.
+ */
+internal fun shortcutGroupCorners(groups: List<String?>): List<CardCorners> = groups.indices.map { i ->
+    val key = groups[i]
+    // Higher indices are drawn above (the list fills from the bottom up).
+    val above = key != null && groups.getOrNull(i + 1) == key
+    val below = key != null && groups.getOrNull(i - 1) == key
+    cardCorners(above = above, below = below, left = false, right = false)
+}
