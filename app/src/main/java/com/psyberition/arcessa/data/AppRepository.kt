@@ -230,17 +230,6 @@ class AppRepository(
         prefs.edit().putString(PREF_DOCK_SORT, mode.id).apply()
     }
 
-    /** "Max history": how many entries the History page shows; null = as many as fit on the screen. */
-    private val _historyMax = MutableStateFlow(
-        if (prefs.contains(PREF_HISTORY_MAX)) prefs.getInt(PREF_HISTORY_MAX, 0).takeIf { it > 0 } else null,
-    )
-    val historyMax: StateFlow<Int?> = _historyMax.asStateFlow()
-
-    fun setHistoryMax(max: Int?) {
-        _historyMax.value = max
-        prefs.edit().apply { if (max == null) remove(PREF_HISTORY_MAX) else putInt(PREF_HISTORY_MAX, max) }.apply()
-    }
-
     /** "Exclude favorites": on by default, so dock favorites are hidden from the History page. */
     private val _excludeFavorites = MutableStateFlow(loadExcludeFavorites())
     val excludeFavorites: StateFlow<Boolean> = _excludeFavorites.asStateFlow()
@@ -901,7 +890,6 @@ class AppRepository(
 
     internal companion object {
         const val PREF_ICON_PACK = "icon_pack"
-        const val PREF_HISTORY_MAX = "history_max"
         const val ICON_CACHE_SIZE = 384
         const val PRERENDER_PARALLELISM = 4
         const val PREF_ICON_LARGE = "icon_large"

@@ -834,15 +834,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val leftHanded: StateFlow<Boolean> = repository.leftHanded
     fun setLeftHanded(on: Boolean) = repository.setLeftHanded(on)
 
-    val historyMax: StateFlow<Int?> = repository.historyMax
-    fun setHistoryMax(max: Int?) = repository.setHistoryMax(max)
-
-    private val _historyFit = MutableStateFlow<Int?>(null)
-
-    /** How many History entries fit the screen right now (what Max history's Default means); null until the home page has measured it. */
-    val historyFit: StateFlow<Int?> = _historyFit.asStateFlow()
-    fun reportHistoryFit(fit: Int) { _historyFit.value = fit }
-
     val addNewAppsToHistory: StateFlow<Boolean> = repository.addNewAppsToHistory
     fun setAddNewAppsToHistory(on: Boolean) = repository.setAddNewAppsToHistory(on)
 

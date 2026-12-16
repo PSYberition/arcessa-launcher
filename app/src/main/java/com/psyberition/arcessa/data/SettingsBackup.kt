@@ -53,7 +53,7 @@ object SettingsBackup {
             "grid_hidden_migrated", "name_tags_default", "name_tags_auto_migrated", "search_music_migration_073",
             "tutorial_seen_basics", "tutorial_seen_tag_editor",
         )
-        keys(Kind.I, "dock_rows", "history_max", SurfaceStyle.PREF_CUSTOM_COLOR, "card_custom_color")
+        keys(Kind.I, "dock_rows", SurfaceStyle.PREF_CUSTOM_COLOR, "card_custom_color")
         for (surface in GRID_SURFACES) {
             put("grid_columns_" + surface, Kind.I)
             put("grid_rows_" + surface, Kind.I)
@@ -311,9 +311,18 @@ object SettingsBackup {
      * foreign, or nested too deeply), [ReadResult.Empty] when it holds no settings at all (importing it
      * would only reset everything to defaults), otherwise [ReadResult.Ok].
      */
+    /**
+     * Settings that older versions saved and this one no longer has (#84: "history_max"). An import drops
+     * them like any unknown key, but a file that holds only retired settings still counts as a settings
+     * file, so it imports as a no-op instead of being refused as empty.
+     */
+    val RETIRED_MAIN_KEYS = setOf("history_max")
+
     fun check(text: String): ReadResult {
         val backup = decode(text) ?: return ReadResult.NotBackup
-        val any = backup.files.any { (file, values) -> values.keys.any { !isProtected(it) && expectedKind(file, it) != null } }
+        val any = backup.files.any { (file, values) ->
+            values.keys.any { !isProtected(it) && (expectedKind(file, it) != null || (file == MAIN && it in RETIRED_MAIN_KEYS)) }
+        }
         return if (any) ReadResult.Ok else ReadResult.Empty
     }
 

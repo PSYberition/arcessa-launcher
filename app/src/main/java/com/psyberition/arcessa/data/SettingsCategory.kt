@@ -4,12 +4,13 @@ import kotlin.math.floor
 
 /**
  * The Settings categories (1.6), in dock order. [letter] is the button's glyph until a category has
- * its own icon (General, Cards and System do; see the settings UI).
+ * its own icon (General, Cards, History and System do; see the settings UI).
  */
 enum class SettingsCategory(val id: String, val label: String) {
     General("general", "General"),
     Cards("cards", "Cards"),
     Home("home", "Home"),
+    History("history", "History"),
     Dock("dock", "Dock"),
     Search("search", "Search"),
     Drawer("drawer", "Drawer"),

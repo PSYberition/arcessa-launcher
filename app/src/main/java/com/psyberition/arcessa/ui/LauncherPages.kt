@@ -103,7 +103,6 @@ fun HistoryScreen(
 
     val searching = query.isNotBlank()
     val searchResults = remember(directory, query) { if (query.isBlank()) emptyList() else directory.results(query) }
-    val historyMax by viewModel.historyMax.collectAsState()
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     // Grid size and name tags (Settings > Grid size): the list shows history or search results, each with its own.
     val historySpec = grid[GridSurface.History]
@@ -304,12 +303,11 @@ fun HistoryScreen(
             spacingDp = CardSpacing.value,
             columns = historyColumns,
         )
-        LaunchedEffect(fit) { viewModel.reportHistoryFit(fit) }
-        val limit = History.limit(historyMax, fit)
-        val historyItems = remember(history.items, limit) { history.items.take(limit) }
+        // History always shows what fits on the screen.
+        val historyItems = remember(history.items, fit) { history.items.take(fit.coerceAtLeast(1)) }
         val items = if (searching) searchResults else historyItems
-        // The history scrolls only when it may hold more than fits; search results always scroll.
-        val scrollEnabled = searching || History.scrolls(limit, fit)
+        // History never holds more than fits, so only search results scroll.
+        val scrollEnabled = searching
 
         ListPageFrame(
             searchBarHeight = searchBarHeight,

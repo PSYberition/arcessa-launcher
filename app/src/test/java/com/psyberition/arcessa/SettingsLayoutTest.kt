@@ -25,13 +25,8 @@ class SettingsLayoutTest {
 
 
 
-    @Test fun maxHistoryShowsTheFitAmountUntilANumberIsSet() {
-        fun subtitle(max: Int?, fit: Int?) =
-            buildSettingEntries(true, "System icons", IconStyle(), app, historyMax = max, historyFit = fit)
-                .first { it.id == SettingId.HistoryMax }.subtitle
-        assertEquals("Fit to screen (12)", subtitle(null, 12))
-        assertEquals("Fit to screen", subtitle(null, null))
-        assertEquals("30", subtitle(30, 12))
+    @Test fun maxHistoryIsGone() {
+        assertTrue(entries().none { it.id == "history_max" || it.title == "Max" })
     }
 
     @Test fun dockOrderIsAChoiceThatDefaultsToCustomAndIsSearchable() {

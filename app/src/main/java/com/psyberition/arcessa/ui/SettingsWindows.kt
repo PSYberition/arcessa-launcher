@@ -144,6 +144,7 @@ private fun CategoryButton(category: SettingsCategory, selected: Boolean, width:
         val icon = when (category) {
             SettingsCategory.General -> R.drawable.ic_tune
             SettingsCategory.Cards -> R.drawable.ic_cards
+            SettingsCategory.History -> R.drawable.ic_history
             SettingsCategory.System -> R.drawable.ic_settings
             else -> null
         }
@@ -351,7 +352,7 @@ fun WallpaperWindow(onGallery: () -> Unit, onSystem: () -> Unit, onDismiss: () -
  * such as Check for updates and the auto-check toggle. Store builds say updates come through the store.
  */
 @Composable
-fun UpdatesWindow(app: AppInfo, rows: List<SettingEntry>, onRow: (String) -> Unit, onDismiss: () -> Unit) {
+fun UpdatesWindow(app: AppInfo, rows: List<SettingEntry>, onRow: (String) -> Unit, onStorePage: () -> Unit, onDismiss: () -> Unit) {
     SettingsDialogFrame(title = "Updates", onDismiss = onDismiss) {
         DialogNote("Version " + app.versionName + " (build " + app.versionCode + ")  ·  " + Distribution.NAME + " build")
         val actionable = rows.filter { it.kind != SettingKind.Header }
@@ -367,8 +368,32 @@ fun UpdatesWindow(app: AppInfo, rows: List<SettingEntry>, onRow: (String) -> Uni
                 }
             }
         }
+        // The store page this build came from or is updated through (#85).
+        val storePage = rememberStorePage()
+        ActionRow(R.drawable.ic_open_in_new, storePage.label, onClick = onStorePage)
     }
 }
+
+/** The store page this build links to (#85); the GitHub build asks the package manager who installed it. */
+@Composable
+private fun rememberStorePage(): com.psyberition.arcessa.data.StorePage {
+    val context = LocalContext.current
+    return remember(context) {
+        val installer = if (com.psyberition.arcessa.data.StoreLink.usesInstaller(Distribution.NAME)) installingPackage(context) else null
+        com.psyberition.arcessa.data.StoreLink.page(Distribution.NAME, installer)
+    }
+}
+
+/** The package that installed this app, or null when unknown (for example sideloaded by hand). */
+internal fun installingPackage(context: android.content.Context): String? = runCatching {
+    val pm = context.packageManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        pm.getInstallSourceInfo(context.packageName).installingPackageName
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getInstallerPackageName(context.packageName)
+    }
+}.getOrNull()
 
 /** System > Send feedback (#76): a bug report on GitHub or an email. Nothing is sent by the app itself. */
 @Composable

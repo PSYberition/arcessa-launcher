@@ -123,7 +123,6 @@ object SettingId {
     const val CardBackground = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
     const val DockOrder = "dock_order"
-    const val HistoryMax = "history_max"
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
@@ -200,12 +199,10 @@ fun buildSettingEntries(
     gridSettings: GridSettings = GridSettings(),
     leftHanded: Boolean = false,
     excludeFavorites: Boolean = true,
-    historyMax: Int? = null,
     surfaceStyle: SurfaceStyle = SurfaceStyle.Default,
     defaultSearchLabel: String = "Google",
     searchAppsSummary: String = "",
     updatesSummary: String = "Version ${app.versionName}",
-    historyFit: Int? = null,
     callDefaultLabel: String = ASK_LABEL,
     messageDefaultLabel: String = ASK_LABEL,
     tagsSummary: String = "None yet",
@@ -347,29 +344,26 @@ fun buildSettingEntries(
         ),
         grid(SettingsCategory.Home, GridSurface.Home, "Grid size"),
         nameTags(SettingsCategory.Home, GridSurface.Home),
-        grid(SettingsCategory.Home, GridSurface.History, "History grid"),
-        nameTags(SettingsCategory.Home, GridSurface.History, "History tags"),
+    ))
+
+    val history = category(SettingsCategory.History, listOf(
+        grid(SettingsCategory.History, GridSurface.History, "History grid"),
+        nameTags(SettingsCategory.History, GridSurface.History, "History tags"),
         SettingEntry(
-            SettingId.AddNewApps, "Add new apps", SettingKind.Toggle, category = SettingsCategory.Home,
+            SettingId.AddNewApps, "Add new apps", SettingKind.Toggle, category = SettingsCategory.History,
             description = "When you install an app, it is put at the front of your history so you can open it right away. Updating or reinstalling an app that is already installed does not count. Hidden apps and apps excluded from history are never added",
             keywords = "history new apps installed install recent recents add",
             checked = addNewAppsToHistory,
         ),
         SettingEntry(
-            SettingId.HistoryExcluded, "Excluded", SettingKind.Choice, category = SettingsCategory.Home,
+            SettingId.HistoryExcluded, "Excluded", SettingKind.Choice, category = SettingsCategory.History,
             subtitle = historyExcludedSummary,
             description = "These apps never return to history. Hiding an app also drops its history, and unhiding leaves this on if you set it",
             keywords = "history exclude excluded hide recent recents forget keep out",
             iconRes = R.drawable.ic_history,
         ),
         SettingEntry(
-            SettingId.HistoryMax, "Max", SettingKind.Choice, category = SettingsCategory.Home,
-            subtitle = historyMax?.toString() ?: historyFit?.let { "Fit to screen ($it)" } ?: "Fit to screen",
-            description = "The most items history keeps. Type a number from 1 to 100, or tap Default for what fits your screen. Scrolls only when more than fits",
-            keywords = "history maximum max entries recent limit count scroll length",
-        ),
-        SettingEntry(
-            SettingId.ResetHistory, "Reset", SettingKind.Action, category = SettingsCategory.Home,
+            SettingId.ResetHistory, "Reset", SettingKind.Action, category = SettingsCategory.History,
             description = "Clear recent items from history",
             keywords = "history reset clear recent recents",
             iconRes = R.drawable.ic_delete,
@@ -520,7 +514,7 @@ fun buildSettingEntries(
         ),
     ))
 
-    return general + cards + home + dock + search + drawer + defaults + system
+    return general + cards + home + history + dock + search + drawer + defaults + system
 }
 
 /** The rows of one category, for browsing (no search): its rows, item 1 first, then its header. */

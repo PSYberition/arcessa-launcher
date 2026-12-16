@@ -84,7 +84,6 @@ import com.psyberition.arcessa.ui.HiddenLockActions
 import com.psyberition.arcessa.ui.PinEntryDialog
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
-import com.psyberition.arcessa.ui.HistoryMaxDialog
 import com.psyberition.arcessa.ui.LauncherDefaultDialog
 import com.psyberition.arcessa.ui.ASK_LABEL
 import com.psyberition.arcessa.data.ContactAction
@@ -117,6 +116,8 @@ import com.psyberition.arcessa.data.SurfaceArea
 import com.psyberition.arcessa.data.SurfaceAreas
 import com.psyberition.arcessa.data.SurfaceChoices
 import com.psyberition.arcessa.update.Distribution
+import com.psyberition.arcessa.data.StoreLink
+import com.psyberition.arcessa.ui.installingPackage
 import com.psyberition.arcessa.update.AppUpdater
 import com.psyberition.arcessa.update.Updaters
 import com.psyberition.arcessa.ui.ProvideMotion
@@ -887,8 +888,6 @@ private fun SettingsScreen(
     val dockSort by viewModel.dockSort.collectAsState()
     val homeMode by viewModel.homeMode.collectAsState()
     val addNewAppsToHistory by viewModel.addNewAppsToHistory.collectAsState()
-    val historyMax by viewModel.historyMax.collectAsState()
-    val historyFit by viewModel.historyFit.collectAsState()
     val launcherDefaults by viewModel.launcherDefaults.collectAsState()
     val callDefaultLabel = remember(launcherDefaults.call) { launcherDefaults.call?.let(viewModel::packageLabel) ?: ASK_LABEL }
     val messageDefaultLabel = remember(launcherDefaults.message) { launcherDefaults.message?.let(viewModel::packageLabel) ?: ASK_LABEL }
@@ -952,13 +951,13 @@ private fun SettingsScreen(
     val updatesSummary = "Version " + app.versionName + "  ·  " + Distribution.NAME
     val starredSearch = defaultSearchTarget?.label
     val searchAppsLine = searchAppsSummary + (if (starredSearch != null) "  ·  ★ " + starredSearch else "")
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaces, defaultSearchLabel, searchAppsLine, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode, drawerExcludeFavorites, dockDynamic) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, surfaces, defaultSearchLabel, searchAppsLine, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode, drawerExcludeFavorites, dockDynamic) {
         buildSettingEntries(
             isDefaultLauncher = isDefaultLauncher, iconPackLabel = iconPackLabel, style = style, app = app,
             contactsEnabled = contactsOn, shortcutsEnabled = shortcutsOn, shortcutsAccess = shortcutsAccess, shortcutsSummary = shortcutsSummary,
             deviceSettingsEnabled = deviceSettingsOn, forcePortrait = forcePortrait, gridSettings = gridSettings, leftHanded = leftHanded,
-            excludeFavorites = excludeFavorites, historyMax = historyMax, surfaceStyle = surfaceStyle, defaultSearchLabel = defaultSearchLabel,
-            searchAppsSummary = searchAppsLine, updatesSummary = updatesSummary, historyFit = historyFit,
+            excludeFavorites = excludeFavorites, surfaceStyle = surfaceStyle, defaultSearchLabel = defaultSearchLabel,
+            searchAppsSummary = searchAppsLine, updatesSummary = updatesSummary,
             callDefaultLabel = callDefaultLabel, messageDefaultLabel = messageDefaultLabel, tagsSummary = tagsSummary,
             hiddenAppsSummary = hiddenSummary, historyExcludedSummary = excludedSummary,
             forcePortraitUnavailableReason = forcePortraitUnavailable, addNewAppsToHistory = addNewAppsToHistory,
@@ -1001,15 +1000,6 @@ private fun SettingsScreen(
             selected = iconPack,
             onSelect = {
                 viewModel.setIconPack(it)
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        SettingsDialog.HistoryMax -> HistoryMaxDialog(
-            current = historyMax,
-            fit = historyFit,
-            onSave = {
-                viewModel.setHistoryMax(it)
                 dialog = null
             },
             onDismiss = { dialog = null },
@@ -1236,7 +1226,6 @@ private fun SettingsScreen(
                 SettingId.DefaultLauncher -> onSetDefault()
                 SettingId.IconPack -> dialog = SettingsDialog.IconPack
                 SettingId.IconShape -> dialog = SettingsDialog.IconShape
-                SettingId.HistoryMax -> dialog = SettingsDialog.HistoryMax
                 SettingId.DefaultCall -> dialog = SettingsDialog.DefaultCall
                 SettingId.DefaultMessage -> dialog = SettingsDialog.DefaultMessage
                 SettingId.SurfaceStyle -> windowId = id
@@ -1359,7 +1348,24 @@ private fun SettingsScreen(
             onSystem = { windowId = null; handlers.onClick(SettingId.ChangeWallpaper) },
             onDismiss = closeWindow,
         )
-        openWindow == SettingId.Updates -> UpdatesWindow(app, updateRows, onRow = { updater.onSettingClick(it) }, onDismiss = closeWindow)
+        openWindow == SettingId.Updates -> UpdatesWindow(
+            app, updateRows,
+            onRow = { updater.onSettingClick(it) },
+            onStorePage = {
+                val installer = if (StoreLink.usesInstaller(Distribution.NAME)) installingPackage(context) else null
+                val page = StoreLink.page(Distribution.NAME, installer)
+                val opened = StoreLink.urls(page).any { url ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        true
+                    } catch (_: ActivityNotFoundException) {
+                        false
+                    }
+                }
+                if (!opened) toast(page.failureToast)
+            },
+            onDismiss = closeWindow,
+        )
         openWindow == SettingId.About -> AboutWindow(app, onDismiss = closeWindow)
         openWindow == SettingId.SendFeedback -> FeedbackWindow(
             onBug = {
