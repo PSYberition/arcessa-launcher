@@ -153,6 +153,10 @@ fun HistoryScreen(
         else -> 0.dp
     }
 
+    // The dock's height while a drag is on, when its empty rows show too (#91).
+    val dockFullRows = DockGrid.fullRows(dockDynamic, dockGrid.rows, dockUsedRows)
+    val dockFullHeight = if (!searching && dockItems.isNotEmpty()) dockHeight(dockIconSize, dockSpec.labels, dockFullRows) else dockHeight
+
     // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
     // search bar has the focus (also what brings the history up over the Free arrange home page).
     // Coming back to the launcher closes it again, in every mode.
@@ -384,7 +388,16 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,
                         leftHanded = leftHanded,
-                        contentPadding = padding,
+                        // Home keeps clear of the dock's full area, the empty rows it shows while a drag is on
+                        // included, so the dock never covers a Home cell (#91).
+                        contentPadding = if (dockFullHeight > dockHeight) {
+                            PaddingValues(
+                                top = padding.calculateTopPadding(),
+                                bottom = padding.calculateBottomPadding() + (dockFullHeight - dockHeight),
+                            )
+                        } else {
+                            padding
+                        },
                         undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
                         selectedKey = selectedKey,
                         modifier = frost,

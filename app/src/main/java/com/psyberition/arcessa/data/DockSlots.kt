@@ -143,6 +143,13 @@ data class DockGrid(val columns: Int, val rows: Int, val slotCount: Int, val use
          * The slot count a Dynamic dock's rows are sized by (#87): while a drag is on ([busy], from pickup until
          * the drop has settled) the count [atRest] it had before pickup, otherwise the [shown] slots.
          */
+        /**
+         * The rows the dock takes at most (#91): while a drag is on it shows every row of its grid, empty ones
+         * too, so the Home grid above keeps clear of [rows], the grid's rows. A Dynamic dock has no empty rows,
+         * so its most is what it draws ([usedRows]).
+         */
+        fun fullRows(dynamic: Boolean, rows: Int, usedRows: Int): Int = if (dynamic) usedRows else rows
+
         fun dynamicSizingCount(shown: Int, atRest: Int, busy: Boolean): Int = if (busy) atRest else shown
     }
 }
