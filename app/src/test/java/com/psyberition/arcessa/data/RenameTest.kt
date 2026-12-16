@@ -43,4 +43,12 @@ class RenameTest {
         assertTrue(Rename.canRename(ItemKeys.custom("x1")))
         assertFalse(Rename.canRename("devset:wifi"))
     }
+
+    @Test
+    fun openTitleFollowsTheLiveName() {
+        // After a rename the open menu title shows the new name and offers restore.
+        assertEquals(Rename.TitleState("Calc66", true), Rename.titleState("Calc66", "Calculator"))
+        // After a restore it shows the default again and hides restore.
+        assertEquals(Rename.TitleState("Calculator", false), Rename.titleState("Calculator", "Calculator"))
+    }
 }

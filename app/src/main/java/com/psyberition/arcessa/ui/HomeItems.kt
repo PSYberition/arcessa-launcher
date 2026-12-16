@@ -152,6 +152,14 @@ class Directory(
         apps.firstOrNull { it.key == key }?.originalLabel ?: contactsByKey[key]?.originalName
             ?: shortcutsByKey[key]?.originalLabel ?: custom(key)?.originalLabel
 
+    /**
+     * The name [key] shows right now (#65), looked up by key so an open menu follows a rename or
+     * restore; [fallback] when the item can't be found. Apps are keyed by [AppEntry.key] here, as in
+     * [originalLabelOf].
+     */
+    fun currentLabelOf(key: String, fallback: String): String =
+        apps.firstOrNull { it.key == key }?.label ?: labelOf(key) ?: fallback
+
     /** The contact card item for [contact], with its link state resolved. */
     fun contactItem(contact: ContactEntry): ContactItem {
         val kids = links.childrenOf(contact.key).filterNot(::isConcealed)

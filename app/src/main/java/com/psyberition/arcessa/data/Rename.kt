@@ -24,4 +24,10 @@ object Rename {
 
     /** Whether the restore button goes on the physical left: the side away from the thumb, like the unlink X. */
     fun restoreOnLeft(leftHanded: Boolean): Boolean = HandOrder.destructiveOnLeft(leftHanded)
+
+    /** What an open rename title shows: the live [label] and whether the restore button is shown. */
+    data class TitleState(val label: String, val showRestore: Boolean)
+
+    /** The title state for a live [label] whose default is [original]. */
+    fun titleState(label: String, original: String) = TitleState(label, showsRestore(label, original))
 }

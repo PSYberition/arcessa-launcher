@@ -368,7 +368,8 @@ private fun ItemMenuDialog(
             // Tap the title to rename the item in place (#65); replaces the Rename card.
             // Its restore button sits on the side away from the thumb.
             InlineRenameName(
-                name = item.label,
+                // The live name from the directory, not the snapshot taken when the menu opened.
+                name = dir.currentLabelOf(renameKey, item.label),
                 original = original,
                 onCommit = { vm.renameItem(renameKey, it) },
                 style = dialogTitleStyle(),
@@ -377,7 +378,7 @@ private fun ItemMenuDialog(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
             )
         } else {
-            DialogTitle(item.label, alignEnd = true)
+            DialogTitle(dir.currentLabelOf(renameKey, item.label), alignEnd = true)
         }
         MenuCardGrid(ordered, tint, leftHanded, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
     }
