@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -41,6 +42,13 @@ enum class IconShape(val label: String) {
 }
 
 /**
+ * The shape a contact picture (photo or letter fallback) is cut to under [style]: the icon shape
+ * setting itself, the same one app icons get. Force shape only decides whether non-adaptive app
+ * icons are shaped at all, and Colored cards only fills the card, so neither changes it.
+ */
+fun contactMaskShape(style: IconStyle): IconShape = style.shape
+
+/**
  * The saved name of the former "Full card" shape (0.3.1 to 0.6.0). It became the separate
  * "Colored cards" toggle, so a saved value is migrated to that toggle with the System shape.
  */
@@ -54,8 +62,11 @@ data class IconStyle(
     val large: Boolean = false,
     val shape: IconShape = IconShape.System,
     val force: Boolean = false,
-    val coloredCards: Boolean = false,
-)
+    val cardBackground: CardBackground = CardBackground.Surface,
+) {
+    /** Adaptive cards: the former "Colored cards" look, which draws System-shape icons as the glyph alone. */
+    val coloredCards: Boolean get() = cardBackground.glyphOnlyIcons
+}
 
 /** Builds the outline of [shape] in a [size] x [size] box. [seed] picks the random teardrop's corner. */
 fun iconShapePath(shape: IconShape, size: Float, seed: Int = 0): Path {
@@ -151,6 +162,35 @@ class IconShaper(private val resources: Resources) {
         )
     }
 
+    /**
+     * A contact's picture (photo or letter fallback) as a square [Bitmap], cut to the icon shape in
+     * [style] exactly like an app icon: a chosen shape uses [iconShapePath]; the System shape uses the
+     * device's own adaptive-icon mask. The picture fills the shape edge to edge (no adaptive overscan),
+     * and "Colored cards" doesn't change the picture itself (contacts fill their card separately).
+     * [sizePx] defaults to the picture's own size.
+     */
+    fun renderContact(picture: Bitmap, style: IconStyle, seed: Int, sizePx: Int = min(picture.width, picture.height)): Bitmap {
+        val square = if (picture.width == sizePx && picture.height == sizePx) picture
+        else Bitmap.createScaledBitmap(picture, sizePx, sizePx, true)
+        val out = createBitmap(sizePx, sizePx)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        val path = if (contactMaskShape(style) == IconShape.System) systemMaskPath(sizePx)
+        else iconShapePath(style.shape, sizePx.toFloat(), seed)
+        Canvas(out).drawPath(path, paint)
+        if (square !== picture) square.recycle()
+        return out
+    }
+
+    /** The device's adaptive-icon mask, scaled from its 100 x 100 definition to [sizePx]. */
+    private fun systemMaskPath(sizePx: Int): Path {
+        val mask = Path(AdaptiveIconDrawable(null, null).iconMask)
+        val scale = sizePx / SYSTEM_MASK_SIZE
+        mask.transform(Matrix().apply { setScale(scale, scale) })
+        return mask
+    }
+
     /** Cuts the flattened adaptive icon out with the anti-aliased outline of [shape]. */
     private fun maskToShape(layers: AdaptiveIconDrawable, sizePx: Int, shape: IconShape, seed: Int): Bitmap {
         val flat = flatten(layers, sizePx, background = true)
@@ -240,6 +280,9 @@ class IconShaper(private val resources: Resources) {
     companion object {
         private const val PROBE = 24
         private const val LAYER_OVERSCAN = 0.25f
+
+        /** The coordinate space of [AdaptiveIconDrawable.getIconMask]. */
+        private const val SYSTEM_MASK_SIZE = 100f
 
         /** Near-black label colour on light "Colored cards" backgrounds. */
         val DARK_LABEL: Int = Color.rgb(17, 17, 17)

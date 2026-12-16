@@ -1,0 +1,106 @@
+package com.psyberition.arcessa.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MinimalHomeTest {
+    @Test fun minimalIsAThirdModeAndOffStaysTheDefault() {
+        assertEquals(listOf(HomeMode.Minimal, HomeMode.History, HomeMode.Grid), HomeMode.entries)
+        assertEquals(HomeMode.History, HomeMode.DEFAULT)
+        assertEquals(HomeMode.Minimal, HomeMode.fromId("minimal"))
+        assertEquals(HomeMode.Minimal, HomeMode.fromId(HomeMode.Minimal.id))
+        assertEquals(listOf("minimal", "off", "free_arrange"), HomeMode.entries.map { it.id })
+    }
+
+    @Test fun modeNamesInSettingsAreOffFreeArrangeMinimal() {
+        assertEquals(listOf("Minimal", "History", "Grid"), HomeMode.entries.map { it.label })
+        assertTrue(HomeMode.Minimal.summary.contains("dock"))
+    }
+
+    @Test fun historyIsHiddenUntilRevealedOrTheSearchBarIsFocused() {
+        assertFalse(MinimalHome.historyShown(revealed = false, searchFocused = false))
+        assertTrue(MinimalHome.historyShown(revealed = true, searchFocused = false))
+        assertTrue(MinimalHome.historyShown(revealed = false, searchFocused = true))
+        assertTrue(MinimalHome.historyShown(revealed = true, searchFocused = true))
+    }
+
+    @Test fun onlyALongEnoughSwipeUpReveals() {
+        assertTrue(MinimalHome.revealsOnSwipe(-MinimalHome.SWIPE_UP_DP))
+        assertTrue(MinimalHome.revealsOnSwipe(-300f))
+        assertFalse(MinimalHome.revealsOnSwipe(-MinimalHome.SWIPE_UP_DP + 1f))
+        assertFalse(MinimalHome.revealsOnSwipe(0f))
+        assertFalse(MinimalHome.revealsOnSwipe(200f)) // down never reveals
+    }
+
+    @Test fun onlyALongEnoughPullDownHides() {
+        assertTrue(MinimalHome.hidesOnPull(MinimalHome.PULL_DOWN_DP))
+        assertFalse(MinimalHome.hidesOnPull(MinimalHome.PULL_DOWN_DP - 1f))
+        assertFalse(MinimalHome.hidesOnPull(-100f)) // up never hides
+        // Hiding asks for a bit more than revealing so a scroll that ends at the top is not a close.
+        assertTrue(MinimalHome.PULL_DOWN_DP > MinimalHome.SWIPE_UP_DP)
+    }
+
+    @Test fun aPullHidesOnlyWhenTheListDidNotTakePartInTheDrag() {
+        // A history that does not scroll: a long drag down hides it.
+        val still = MinimalHome.PullToHide().apply { start() }
+        assertFalse(still.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        assertTrue(still.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        // The list scrolls during the same drag (even before it ever reached its end): never a hide.
+        val scrolling = MinimalHome.PullToHide().apply { start() }
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP / 2))
+        scrolling.listTookPart()
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP * 3))
+        assertFalse(scrolling.onDrag(MinimalHome.PULL_DOWN_DP * 3))
+        // The next drag starts clean.
+        scrolling.start()
+        assertTrue(scrolling.onDrag(MinimalHome.PULL_DOWN_DP))
+        // Short pulls and upward drags never hide.
+        val short = MinimalHome.PullToHide().apply { start() }
+        assertFalse(short.onDrag(MinimalHome.PULL_DOWN_DP - 1f))
+        assertFalse(short.onDrag(-200f))
+    }
+
+    @Test fun backClearsTheQueryFirstThenClosesTheHistory() {
+        assertTrue(MinimalHome.revealedAfterBack(queryNotEmpty = true, revealed = true))
+        assertFalse(MinimalHome.revealedAfterBack(queryNotEmpty = false, revealed = true))
+        assertFalse(MinimalHome.revealedAfterBack(queryNotEmpty = false, revealed = false))
+    }
+
+    @Test fun screenReaderLabelsNameTheActions() {
+        assertEquals("Show history", MinimalHome.SHOW_ACTION)
+        assertEquals("Hide history", MinimalHome.HIDE_ACTION)
+        assertTrue(MinimalHome.HOME_DESCRIPTION.contains("History is hidden"))
+    }
+
+    @Test fun leavingTheLauncherResetsHomeOutOfSight() {
+        // #39: launching an app (the launcher stops) collapses the history at once, with no animation.
+        assertTrue(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = false))
+        val reset = MinimalHome.onStop
+        assertFalse(MinimalHome.historyShown(reset.revealed, reset.searchFocused))
+        assertFalse(reset.animateHide)
+        assertEquals("", reset.query)
+        // A rotation, or a trip to App info or the uninstall prompt, keeps things as they are.
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = true, toSystemScreen = false))
+        assertFalse(MinimalHome.resetsOnStop(changingConfigurations = false, toSystemScreen = true))
+    }
+
+    @Test fun stopResetsRunRightInOnStopUntilUnregistered() {
+        val resets = MinimalHome.StopResets()
+        val ran = ArrayList<String>()
+        val a = Any()
+        val b = Any()
+        resets.register(a) { ran += "query" }
+        resets.register(b) { ran += "history" }
+        // Nothing happens until the launcher stops; then every screen's reset has run by the time run() returns.
+        assertTrue(ran.isEmpty())
+        resets.run()
+        assertEquals(listOf("query", "history"), ran)
+        // A screen that left the composition is not reset any more, and registering again replaces its reset.
+        resets.unregister(a)
+        resets.register(b) { ran += "history2" }
+        resets.run()
+        assertEquals(listOf("query", "history", "history2"), ran)
+    }
+}

@@ -96,6 +96,13 @@ object HiddenAppsLock {
     }
 
     /**
+     * Hidden apps page > Unhide all removes the lock along with the hidden list, so with a lock set it
+     * has to pass that lock first, even though the page is already open. With None the confirm is enough.
+     */
+    fun unhideAllNeedsLock(mode: HiddenLockMode, deviceSecure: Boolean, pinSet: Boolean): Boolean =
+        lockActive(mode, deviceSecure, pinSet)
+
+    /**
      * Settings > Factory reset: with a hidden-apps lock set (Device or Custom PIN) the reset has to pass
      * that lock first, so it can't be used to get rid of the lock and the hidden list. With None it stays
      * as it was.

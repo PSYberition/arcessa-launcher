@@ -9,6 +9,7 @@ import com.psyberition.arcessa.ui.rowCorners
 import com.psyberition.arcessa.ui.SearchBarPart
 import com.psyberition.arcessa.ui.searchBarCorners
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CardCornersTest {

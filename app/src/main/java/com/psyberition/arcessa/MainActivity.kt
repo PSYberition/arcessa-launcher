@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
@@ -31,7 +32,9 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -43,11 +46,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import com.psyberition.arcessa.ui.gridIconSize
+import com.psyberition.arcessa.ui.dockHeight
+import com.psyberition.arcessa.ui.TagBannerHeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
+import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.Wallpapers
 import kotlinx.coroutines.launch
@@ -69,11 +77,11 @@ import com.psyberition.arcessa.ui.HiddenAppsScreen
 import com.psyberition.arcessa.ui.HiddenAppsAuthenticator
 import com.psyberition.arcessa.ui.isDeviceSecure
 import com.psyberition.arcessa.data.HiddenAppsLock
+import com.psyberition.arcessa.data.ShortcutChoices
 import com.psyberition.arcessa.data.HiddenLockMode
 import androidx.biometric.BiometricManager
 import com.psyberition.arcessa.ui.HiddenLockActions
 import com.psyberition.arcessa.ui.PinEntryDialog
-import com.psyberition.arcessa.ui.UnhideAllDialog
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
 import com.psyberition.arcessa.ui.HistoryMaxDialog
@@ -99,10 +107,21 @@ import com.psyberition.arcessa.ui.IconPackDialog
 import com.psyberition.arcessa.ui.IconShapeDialog
 import com.psyberition.arcessa.ui.ArcessaTheme
 import com.psyberition.arcessa.ui.LocalSurface
+import com.psyberition.arcessa.ui.LocalCardBackground
+import com.psyberition.arcessa.ui.CardBackgroundChoice
+import com.psyberition.arcessa.ui.CardBackgroundDialog
 import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
+import com.psyberition.arcessa.ui.DockOrderDialog
+import com.psyberition.arcessa.ui.HomeModeDialog
+import com.psyberition.arcessa.ui.DockFullSnackbar
+import com.psyberition.arcessa.data.GridEnv
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.MinimalHome
+import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.ui.HomeItem
 import com.psyberition.arcessa.ui.HomeOverlays
 import com.psyberition.arcessa.ui.ContactItem
@@ -125,7 +144,7 @@ import com.psyberition.arcessa.ui.rememberIconPacks
 import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
 
-private enum class Page { Home, Drawer, Settings, Credits, Hidden }
+private enum class Page { Home, Drawer, Settings, Credits, Hidden, Shortcuts }
 
 /** A PIN prompt waiting for the user: [message] says why, [onResult] gets true once the PIN (or the device lock) was right. */
 private class PinRequest(val message: String, val onResult: (Boolean) -> Unit)
@@ -145,11 +164,33 @@ class MainActivity : FragmentActivity() {
     /** Bumped whenever the launcher comes back to the foreground or Home is pressed again. */
     private val homeResetCount = mutableIntStateOf(0)
 
+    /** Run in onStop for anything but a system screen: home is reset right then, out of sight (#39). */
+    private val stopResets = MinimalHome.StopResets()
+
     /** Bumped on every resume, so screens can refresh state such as "is the default launcher". */
     private val resumeTick = mutableIntStateOf(0)
 
     /** Set before sending the user to a system screen, so coming back doesn't jump to the app list. */
     private var skipNextHomeReset = false
+
+    private var hiddenListSecure = false
+
+    /**
+     * Keeps the Hidden apps list out of the Recents thumbnail while it is showing. Android 13+ has a
+     * switch for just Recents (normal screenshots keep working); older versions only have FLAG_SECURE,
+     * which also blocks screenshots, so it is set for that page only.
+     */
+    private fun setHiddenListSecure(secure: Boolean) {
+        if (secure == hiddenListSecure) return
+        hiddenListSecure = secure
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!secure)
+        } else if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 
     /** Bumped when the launcher leaves the foreground, so the hidden-apps list locks again. */
     private val backgroundCount = mutableIntStateOf(0)
@@ -172,6 +213,11 @@ class MainActivity : FragmentActivity() {
             // Locked right here, not only from the composition: nothing may show the list for a frame on return.
             viewModel.hiddenAppsUnlocked = false
             backgroundCount.intValue++
+        }
+        // An app was launched or the launcher left the foreground: collapse the history, drop the search
+        // focus, keyboard and query now, so coming back shows Home as it is, with nothing animating away.
+        if (MinimalHome.resetsOnStop(isChangingConfigurations, skipNextHomeReset || viewModel.isLeavingForSystemScreen())) {
+            stopResets.run()
         }
     }
 
@@ -356,10 +402,13 @@ class MainActivity : FragmentActivity() {
             ArcessaTheme {
               ProvideMotion {
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
+                val cardIconStyle by viewModel.iconStyle.collectAsState()
+                val customCardColor by viewModel.customCardColor.collectAsState()
                 val leftHanded by viewModel.leftHanded.collectAsState()
                 CompositionLocalProvider(
                     LocalSurface provides rememberSurfacePalette(surfaceStyle),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
+                    LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor),
                 ) {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
@@ -481,6 +530,10 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(page) {
                     if (page != Page.Hidden) setHiddenUnlocked(false)
                 }
+                // The hidden list stays out of the Recents preview (and, before Android 13, screenshots)
+                // while it is on screen. Every other page leaves normal screenshots alone.
+                val listOnScreen = page == Page.Hidden && hiddenVisible
+                SideEffect { setHiddenListSecure(listOnScreen) }
                 var query by rememberSaveable { mutableStateOf("") }
                 // Choosing a tag to edit (from Settings or an app's tag dialog) opens the app drawer in edit mode.
                 val editingTag by viewModel.editingTag.collectAsState()
@@ -489,6 +542,15 @@ class MainActivity : FragmentActivity() {
                         page = Page.Drawer
                         query = ""
                     }
+                }
+                // Reset in onStop itself (not from an effect), so the first frame back is already reset.
+                DisposableEffect(Unit) {
+                    stopResets.register(this) {
+                        query = MinimalHome.onStop.query
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                    onDispose { stopResets.unregister(this) }
                 }
                 LaunchedEffect(resetCount) {
                     if (resetCount > 0) {
@@ -512,9 +574,9 @@ class MainActivity : FragmentActivity() {
                         query = query,
                         onQueryChange = { query = it },
                         resetTick = resetCount,
+                        stopResets = stopResets,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onOpenDrawer = {
                             focusManager.clearFocus(force = true)
@@ -531,7 +593,6 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onBack = { page = Page.Home },
                         onOpenSettings = {
@@ -563,6 +624,12 @@ class MainActivity : FragmentActivity() {
                                 setHiddenUnlocked(true)
                             },
                             setUpDeviceLock = ::openDeviceLockSetup,
+                            unhideAll = {
+                                // The lock goes with the hidden list; a lock that is set was verified first.
+                                viewModel.unhideAllApps()
+                                setHiddenUnlocked(true)
+                            },
+                            needsLockForUnhideAll = HiddenAppsLock.unhideAllNeedsLock(hiddenLockMode, deviceSecure, hiddenPinSet),
                         ),
                         onBack = {
                             setHiddenUnlocked(false)
@@ -580,21 +647,9 @@ class MainActivity : FragmentActivity() {
                             onOpenCredits = { page = Page.Credits },
                             onSetDefault = ::openDefaultLauncherSettings,
                             onToggleContacts = ::toggleContacts,
-                            onToggleShortcuts = ::toggleShortcuts,
+                            onOpenShortcuts = { page = Page.Shortcuts },
                             onLeaveForSystemScreen = { skipNextHomeReset = true },
                             onOpenHidden = openHidden,
-                            lockSet = hiddenLockActive,
-                            onUnhideAll = {
-                                val unhide = {
-                                    viewModel.unhideAllApps()
-                                    setHiddenUnlocked(false)
-                                }
-                                if (hiddenLockActive) {
-                                    verifyHiddenLock("Confirm it's you to unhide all apps") { ok -> if (ok) unhide() }
-                                } else {
-                                    unhide()
-                                }
-                            },
                             // A hidden-apps lock (Device or Custom PIN) has to be passed first, also when the
                             // row was reached through Settings search. With None, nothing changes.
                             verifyHiddenLock = ::verifyHiddenLock,
@@ -608,6 +663,12 @@ class MainActivity : FragmentActivity() {
                             updater = updater,
                         )
                     }
+                    Page.Shortcuts -> com.psyberition.arcessa.ui.ShortcutsScreen(
+                        viewModel = viewModel,
+                        searchBarHeight = barHeight,
+                        onToggleGlobal = ::toggleShortcuts,
+                        onBack = { page = Page.Settings },
+                    )
                     Page.Credits -> {
                         BackHandler { page = Page.Settings }
                         CreditsPage(
@@ -624,6 +685,20 @@ class MainActivity : FragmentActivity() {
                 updater.Prompt(
                     bottomClearance = promptBottomInset + SearchBarBottomMargin + barHeight + promptDockReserve,
                 )
+                // A favorite that didn't fit the full dock: the snackbar goes straight to the Dock grid size card.
+                val dockFullPrompt by viewModel.dockFullPrompt.collectAsState()
+                DockFullSnackbar(
+                    prompt = dockFullPrompt,
+                    bottomClearance = promptBottomInset + SearchBarBottomMargin + barHeight + promptDockReserve,
+                    onAction = {
+                        viewModel.dismissDockFullPrompt()
+                        viewModel.openSettingsAt(SettingId.gridCard(GridSurface.Dock))
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                        page = Page.Settings
+                    },
+                    onDismiss = viewModel::dismissDockFullPrompt,
+                )
                 val tutorial by viewModel.tutorial.collectAsState()
                 LaunchedEffect(Unit) { viewModel.showTutorialIfUnseen(com.psyberition.arcessa.data.TutorialStore.BASICS) }
                 val contactsOn by viewModel.contactsEnabled.collectAsState()
@@ -635,6 +710,24 @@ class MainActivity : FragmentActivity() {
                 } else null
                 val tutorialFavorites by viewModel.favorites.collectAsState()
                 val tutorialIconPack by viewModel.iconPack.collectAsState()
+                // The low controls a tutorial step can explain: the search bar, plus the favorites dock on
+                // Home or the tag banner while editing a tag. Measured from the bottom of the safe area.
+                val tutorialGrid by viewModel.gridSettings.collectAsState()
+                val tutorialDockRowsChosen by viewModel.dockRows.collectAsState()
+                val tutorialDockRowsAuto by viewModel.dockRowsAuto.collectAsState()
+                val tutorialDockRowsMax by viewModel.dockRowsMax.collectAsState()
+                val tutorialDockRows = DockRows.effective(tutorialDockRowsChosen, tutorialDockRowsAuto, tutorialDockRowsMax)
+                val tutorialFavoritesList by viewModel.favorites.collectAsState()
+                val tutorialDockSpec = tutorialGrid[com.psyberition.arcessa.data.GridSurface.Dock]
+                val tutorialIconSize = if (iconStyle.large) CardIconSizeLarge else CardIconSize
+                val tutorialDockIcon = com.psyberition.arcessa.data.GridSize.clamp(
+                    tutorialDockSpec.columns, LocalConfiguration.current.smallestScreenWidthDp,
+                )?.let { gridIconSize(tutorialIconSize, it) } ?: tutorialIconSize
+                val tutorialDock = if (page == Page.Home && tutorialFavoritesList.isNotEmpty()) {
+                    dockHeight(tutorialDockIcon, tutorialDockSpec.labels, tutorialDockRows) + DockGap
+                } else 0.dp
+                val tutorialBanner = if (editingTag != null) TagBannerHeight + DockGap else 0.dp
+                val tutorialBottomControls = SearchBarBottomMargin + barHeight + maxOf(tutorialDock, tutorialBanner)
                 tutorial?.let { id ->
                     com.psyberition.arcessa.ui.TutorialOverlay(
                         id = id,
@@ -652,6 +745,7 @@ class MainActivity : FragmentActivity() {
                         favoritesCount = tutorialFavorites.size,
                         iconPacksAvailable = !tutorialPacks.isNullOrEmpty(),
                         iconPackLabel = tutorialIconPack?.let { IconPacks.label(this@MainActivity, it) },
+                        bottomControlsHeight = tutorialBottomControls,
                     )
                     if (tutorialPicker == com.psyberition.arcessa.ui.TutorialAction.Favorites) {
                         val directory by viewModel.directory.collectAsState()
@@ -699,11 +793,9 @@ private fun SettingsScreen(
     onOpenCredits: () -> Unit,
     onSetDefault: () -> Unit,
     onToggleContacts: () -> Unit,
-    onToggleShortcuts: () -> Unit,
+    onOpenShortcuts: () -> Unit,
     onLeaveForSystemScreen: () -> Unit,
     onOpenHidden: () -> Unit,
-    lockSet: Boolean,
-    onUnhideAll: () -> Unit,
     /** Asks for the hidden-apps lock that applies now; the result is true when it was passed (or none applies). */
     verifyHiddenLock: (subtitle: String, onResult: (Boolean) -> Unit) -> Unit,
     hiddenLockMode: HiddenLockMode,
@@ -718,9 +810,16 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val updateRows = updater.settingRows()
     val style by viewModel.iconStyle.collectAsState()
+    val customCardColor by viewModel.customCardColor.collectAsState()
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val shortcutsAccess by viewModel.shortcutsAccess.collectAsState()
+    val allShortcuts by viewModel.allShortcuts.collectAsState()
+    val shortcutChoices by viewModel.shortcutChoices.collectAsState()
+    val shortcutsSummary = remember(shortcutsOn, shortcutsAccess, allShortcuts, shortcutChoices) {
+        val (appsOff, shortcutsOff) = shortcutChoices.offCounts(allShortcuts.map { it.key })
+        ShortcutChoices.summary(shortcutsOn, shortcutsAccess, appsOff, shortcutsOff)
+    }
     val deviceSettingsOn by viewModel.deviceSettingsEnabled.collectAsState()
     val iconPack by viewModel.iconPack.collectAsState()
     val iconPackLabel = remember(iconPack) { iconPack?.let { IconPacks.label(context, it) } ?: "System icons" }
@@ -766,6 +865,8 @@ private fun SettingsScreen(
     val packs = rememberIconPacks(resumeTick, viewModel::cachedIconPacks) { viewModel.installedIconPacks() }
 
     val excludeFavorites by viewModel.excludeFavorites.collectAsState()
+    val dockSort by viewModel.dockSort.collectAsState()
+    val homeMode by viewModel.homeMode.collectAsState()
     val addNewAppsToHistory by viewModel.addNewAppsToHistory.collectAsState()
     val historyMax by viewModel.historyMax.collectAsState()
     val historyFit by viewModel.historyFit.collectAsState()
@@ -774,7 +875,41 @@ private fun SettingsScreen(
     val messageDefaultLabel = remember(launcherDefaults.message) { launcherDefaults.message?.let(viewModel::packageLabel) ?: ASK_LABEL }
     var defaultChoices by remember { mutableStateOf<List<ActionOption>?>(null) }
     val forcePortrait by viewModel.forcePortrait.collectAsState()
-    val singleColumn by viewModel.singleColumn.collectAsState()
+    val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
+    val gridSettings by viewModel.gridSettings.collectAsState()
+    val dockRows by viewModel.dockRows.collectAsState()
+    val dockRowsMax by viewModel.dockRowsMax.collectAsState()
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
+    // Settings is one column on every screen; it no longer follows the App drawer.
+    val settingsColumns = ScreenSpecs.listColumns(GridSurface.Settings, gridSettings[GridSurface.Settings], autoSingleColumn, smallestWidth)
+    val dockRowsAuto by viewModel.dockRowsAuto.collectAsState()
+    // What fits one dock row, the dock's Auto and default columns: from the screen and the icon size only, never the chosen dock size.
+    val configuration = LocalConfiguration.current
+    val dockFitPerRow = remember(configuration, style.large) { viewModel.favoriteRowCapacity() }
+    // The sizes drawn on screen, which a wheel leaving Auto starts from.
+    val homeShownColumns by viewModel.homeShownColumns.collectAsState()
+    val homeShownCapacity by viewModel.homeShownCapacity.collectAsState()
+    val homeShownRows = if (homeShownCapacity == Int.MAX_VALUE || homeShownColumns < 1) null else (homeShownCapacity / homeShownColumns).coerceAtLeast(1)
+    val dockShown = viewModel.dockShownSize
+    val dockShownColumns = dockShown?.first
+    val dockShownRows = dockShown?.second
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
+        GridEnv(
+            maxColumns = viewModel.maxGridColumns(),
+            smallestWidthDp = smallestWidth,
+            autoSingleColumn = autoSingleColumn,
+            dockRows = dockRows,
+            dockRowsAuto = dockRowsAuto,
+            dockRowsMax = dockRowsMax,
+            dockFitPerRow = dockFitPerRow,
+            homeShownColumns = homeShownColumns,
+            homeShownRows = homeShownRows,
+            dockShownColumns = dockShownColumns,
+            dockShownRows = dockShownRows,
+            largeIcons = style.large,
+            coloredCards = style.coloredCards,
+        )
+    }
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
@@ -789,13 +924,16 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar, forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
         buildSettingEntries(
-            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, deviceSettingsOn, compactSearchBar,
-            forcePortrait, singleColumn, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
+            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar,
+            forcePortrait, gridSettings, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
+            dockSort.label,
+            homeMode.label,
+            gridEnv,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -807,6 +945,14 @@ private fun SettingsScreen(
     // The search-options dialog is its own window and handles Back itself.
     BackHandler(onBack = onBack)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
+    // Opened from a prompt (the dock is full): scroll to the row it names, then forget it.
+    val settingsFocus by viewModel.settingsFocus.collectAsState()
+    LaunchedEffect(settingsFocus, visible) {
+        val target = settingsFocus ?: return@LaunchedEffect
+        val index = visible.indexOfFirst { it.id == target }
+        if (index >= 0) gridState.scrollToItem(index)
+        if (index >= 0 || query.isNotBlank()) viewModel.consumeSettingsFocus()
+    }
 
     when (dialog) {
         SettingsDialog.IconPack -> IconPackDialog(
@@ -861,6 +1007,29 @@ private fun SettingsScreen(
             },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.CardBackground -> CardBackgroundDialog(
+            selected = style.cardBackground,
+            customColor = customCardColor,
+            onSelect = { viewModel.setCardBackground(it) },
+            onCustomColor = { viewModel.setCustomCardColor(it) },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.DockOrder -> DockOrderDialog(
+            selected = dockSort,
+            onSelect = {
+                viewModel.setDockSort(it)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.HomeMode -> HomeModeDialog(
+            selected = homeMode,
+            onSelect = {
+                viewModel.setHomeMode(it)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.ResetHistory -> ResetHistoryDialog(
             onConfirm = {
                 viewModel.clearHistory()
@@ -903,15 +1072,6 @@ private fun SettingsScreen(
             onToggle = { app, on -> viewModel.setHistoryExcluded(app, on) },
             onDismiss = { dialog = null },
         )
-        SettingsDialog.UnhideAll -> UnhideAllDialog(
-            count = directory.hiddenCount,
-            lockSet = lockSet,
-            onConfirm = {
-                dialog = null
-                onUnhideAll()
-            },
-            onDismiss = { dialog = null },
-        )
         SettingsDialog.Tags -> TagManagerDialog(
             book = tagBook,
             onCreate = viewModel::createTag,
@@ -945,6 +1105,24 @@ private fun SettingsScreen(
     }
 
     val handlers = SettingsHandlers(
+        onGrid = { surface, spec ->
+            if (surface == GridSurface.Dock) {
+                // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
+                // The wheels start from the size on screen when they leave Auto (see GridWheels.settle), and a
+                // tapped number is the number picked, so the card's spec is saved as it is.
+                val frozen = spec
+                viewModel.setGridSpec(surface, frozen.copy(rows = null))
+                val rows = frozen.rows
+                if (rows == null) {
+                    viewModel.setDockRowsAuto(true)
+                } else {
+                    viewModel.setDockRows(rows)
+                    viewModel.setDockRowsAuto(false)
+                }
+            } else {
+                viewModel.setGridSpec(surface, spec)
+            }
+        },
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
@@ -976,11 +1154,10 @@ private fun SettingsScreen(
                 SettingId.Tags -> dialog = SettingsDialog.Tags
                 SettingId.LargeIcons -> viewModel.setLargeIcons(!style.large)
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
-                SettingId.ColoredCards -> viewModel.setColoredCards(!style.coloredCards)
+                SettingId.CardBackground -> dialog = SettingsDialog.CardBackground
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
-                SettingId.SingleColumn -> viewModel.setSingleColumn(!singleColumn)
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
                 SettingId.ChangeWallpaper -> {
                     onLeaveForSystemScreen()
@@ -999,18 +1176,24 @@ private fun SettingsScreen(
                     }
                 }
                 SettingId.ExcludeFavorites -> viewModel.setExcludeFavorites(!excludeFavorites)
+                SettingId.DockOrder -> dialog = SettingsDialog.DockOrder
+                SettingId.HomeMode -> dialog = SettingsDialog.HomeMode
                 SettingId.AddNewApps -> viewModel.setAddNewAppsToHistory(!addNewAppsToHistory)
                 SettingId.HistoryExcluded -> dialog = SettingsDialog.HistoryExcluded
                 SettingId.HiddenApps -> onOpenHidden()
-                SettingId.UnhideAll ->
-                    if (directory.hiddenCount == 0) Toast.makeText(context, "No hidden apps", Toast.LENGTH_SHORT).show()
-                    else dialog = SettingsDialog.UnhideAll
                 SettingId.ResetHistory -> dialog = SettingsDialog.ResetHistory
                 SettingId.Contacts -> onToggleContacts()
-                SettingId.Shortcuts -> onToggleShortcuts()
+                SettingId.Shortcuts -> onOpenShortcuts()
                 SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
                 SettingId.About -> onOpenCredits()
-                else -> updater.onSettingClick(id)
+                else -> {
+                    val tagsSurface = SettingId.nameTagsSurface(id)
+                    if (tagsSurface != null) {
+                        viewModel.setGridSpec(tagsSurface, gridSettings[tagsSurface].copy(labels = !gridSettings[tagsSurface].labels))
+                    } else {
+                        updater.onSettingClick(id)
+                    }
+                }
             }
         },
     )
@@ -1041,7 +1224,7 @@ private fun SettingsScreen(
             state = gridState,
             modifier = frost,
             contentPadding = padding,
-            singleColumn = singleColumn,
+            columns = settingsColumns,
         )
     }
 }

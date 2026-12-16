@@ -7,8 +7,11 @@ import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.CustomLink
 import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.DeviceSettings
+import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.ItemKeys
 import com.psyberition.arcessa.data.LinkState
 import com.psyberition.arcessa.data.ShortcutEntry
@@ -66,6 +69,20 @@ class DeviceSettingItem(val setting: DeviceSetting) : HomeItem {
     override val historyKey get() = setting.key
     override fun equals(other: Any?) = other is DeviceSettingItem && other.setting.key == setting.key
     override fun hashCode() = setting.key.hashCode()
+}
+
+/**
+ * A custom link standing on its own, on the home page. It is made and kept under a contact (see
+ * [CustomLink]); this is only how it is drawn and opened once placed on Home.
+ */
+@Immutable
+class CustomLinkItem(val link: CustomLink) : HomeItem {
+    override val key get() = ItemKeys.custom(link.id)
+    override val label get() = link.label
+    override val iconKey get() = key
+    override val historyKey get() = key
+    override fun equals(other: Any?) = other is CustomLinkItem && other.link == link
+    override fun hashCode() = link.hashCode()
 }
 
 /**
@@ -157,7 +174,38 @@ class Directory(
 
     /** The favorites dock: [stored] keys in dock order, resolved like [history]. Hidden apps stay stored. */
     fun favorites(stored: List<String>): List<HomeItem> =
-        itemsFor(AppVisibility.dockKeys(Favorites.normalize(stored, links), hiddenAppKeys, concealedPackages))
+        itemsFor(AppVisibility.dockKeys(DockSlots.keys(Favorites.normalize(stored, links)), hiddenAppKeys, concealedPackages))
+
+    /**
+     * The favorites dock slot by slot (slot 0 is the thumb corner): null is an empty slot. A hidden app (or a
+     * shortcut of a fully hidden package) and what can't be found right now look empty but keep their slot, so
+     * they come back in place; the dock never packs.
+     */
+    fun favoriteSlots(stored: List<String>): List<HomeItem?> {
+        val keys = Favorites.normalize(stored, links)
+        val visible = AppVisibility.dockKeys(DockSlots.keys(keys), hiddenAppKeys, concealedPackages).toHashSet()
+        return keys.map { key -> if (key == DockSlots.EMPTY || key !in visible) null else favoriteItem(key) }
+    }
+
+    /** The item the dock shows for [key], or null when it can't be shown now. */
+    fun favoriteItem(key: String): HomeItem? = itemsFor(listOf(key)).firstOrNull()
+
+    /**
+     * One page of the Grid home, slot by slot (slot 0 is the thumb corner): null is an empty slot. Hidden
+     * apps (and shortcuts of fully hidden packages) show as empty but keep their slot, so they come back
+     * in place when unhidden; so does what can't be found right now. Device settings stay openable while
+     * their search is off.
+     */
+    fun home(stored: HomePages, page: Int = HomeLayout.FIRST_PAGE): List<HomeItem?> =
+        HomeLayout.slotKeys(stored, links, hiddenAppKeys, concealedPackages, page).map { key -> key?.let(::homeItem) }
+
+    /** The item [key] on the home grid is now, or null when it can't be shown. */
+    fun homeItem(key: String): HomeItem? = when {
+        ItemKeys.isDeviceSetting(key) ->
+            (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
+        ItemKeys.isCustom(key) -> custom(key)?.let(::CustomLinkItem)
+        else -> itemsFor(listOf(key)).firstOrNull()
+    }
 
     private fun itemsFor(keys: List<String>): List<HomeItem> =
         keys.mapNotNull { key ->

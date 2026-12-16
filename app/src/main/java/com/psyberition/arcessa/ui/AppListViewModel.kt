@@ -1,4 +1,9 @@
 package com.psyberition.arcessa.ui
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.HomeSeed
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import android.app.Application
@@ -18,6 +23,7 @@ import com.psyberition.arcessa.data.ContactAction
 import com.psyberition.arcessa.data.ContactActionOptions
 import com.psyberition.arcessa.data.LauncherDefaultApps
 import com.psyberition.arcessa.data.LauncherDefaultsStore
+import com.psyberition.arcessa.data.LinkedShortcut
 import com.psyberition.arcessa.data.ShortcutFolding
 import kotlinx.coroutines.withContext
 import com.psyberition.arcessa.data.ContactAddresses
@@ -26,11 +32,29 @@ import com.psyberition.arcessa.data.DemoMode
 import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.Favorites
+import com.psyberition.arcessa.data.DockOrder
+import com.psyberition.arcessa.data.DockGrid
+import com.psyberition.arcessa.data.DockSlots
+import com.psyberition.arcessa.data.GridResize
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.FavoritesStore
+import com.psyberition.arcessa.data.Reorder
+import com.psyberition.arcessa.data.LaunchCounts
+import com.psyberition.arcessa.data.LaunchCountsStore
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.HiddenLockStore
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HistoryStore
+import com.psyberition.arcessa.data.DeviceSettings
+import com.psyberition.arcessa.data.CustomLink
+import com.psyberition.arcessa.data.DockFullPrompt
+import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.HomePages
+import com.psyberition.arcessa.data.HomeSlot
+import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.HomeStore
 import com.psyberition.arcessa.data.IconShape
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.ItemKeys
@@ -40,6 +64,7 @@ import com.psyberition.arcessa.data.PhotoSource
 import com.psyberition.arcessa.data.PictureChoice
 import com.psyberition.arcessa.data.RenderedIcon
 import com.psyberition.arcessa.data.SearchRepository
+import com.psyberition.arcessa.data.ShortcutChoices
 import com.psyberition.arcessa.data.ShortcutEntry
 import com.psyberition.arcessa.data.TagBook
 import com.psyberition.arcessa.data.TutorialStore
@@ -56,6 +81,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** The history page's cards, and whether they are final (saved history and apps both loaded). */
@@ -68,7 +94,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     private val search = SearchRepository(application, viewModelScope, repository.apps)
 
     private val historyStore = HistoryStore(application, viewModelScope)
-    private val favoriteStore = FavoritesStore(application)
+    private val favoriteStore = FavoritesStore(application, capacity = {
+        // Read by the one-time order migration, while the view model is still being built.
+        Favorites.capacity(
+            widthDp = application.resources.configuration.screenWidthDp.toFloat(),
+            iconDp = (if (repository.iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
+        )
+    })
+    private val homeStore = HomeStore(application)
+    private val launchCounts = LaunchCountsStore(application)
     private val visibility = AppVisibilityStore(application)
     private val hiddenLock = HiddenLockStore(application)
     private val tutorials = TutorialStore(application)
@@ -105,6 +139,12 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val contactsEnabled: StateFlow<Boolean> = search.contactsEnabled
     val shortcutsEnabled: StateFlow<Boolean> = search.shortcutsEnabled
     val shortcutsAccess: StateFlow<Boolean> = search.shortcutsAccess
+
+    /** Every shortcut that was read, including the ones switched off (the Shortcuts page lists them all). */
+    val allShortcuts: StateFlow<List<ShortcutEntry>> = search.allShortcuts
+
+    /** What the user switched off on the Shortcuts page. */
+    val shortcutChoices: StateFlow<ShortcutChoices> = search.shortcutChoices
     val deviceSettingsEnabled: StateFlow<Boolean> = search.deviceSettingsEnabled
 
     /** [AppEntry.key] values the user has hidden. */
@@ -131,16 +171,192 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         HistoryState(items = dir.history(stored, favorites, showFavorites = !excludeFavorites), ready = loaded && dir.apps.isNotEmpty())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, HistoryState(emptyList(), false))
 
-    /** The favorites dock's items in order, built off the main thread whenever something changes. */
-    val favorites: StateFlow<List<HomeItem>> = combine(directory, favoriteStore.entries) { dir, stored ->
-        dir.favorites(stored)
+    /** How the dock's favorites are ordered (Settings > Dock order). */
+    val dockSort: StateFlow<DockSort> = repository.dockSort
+    fun setDockSort(mode: DockSort) = repository.setDockSort(mode)
+
+    /**
+     * The favorites dock's items, first slot first, built off the main thread whenever something
+     * changes. In Custom that is the user's saved order; Recent and Most used only arrange a copy of it,
+     * so Custom comes back untouched. The dock draws the list from the thumb's side (see [DockOrder.visual]).
+     */
+    val dockSlots: StateFlow<List<HomeItem?>> = combine(
+        directory, favoriteStore.entries, historyStore.entries, launchCounts.counts, dockSort,
+    ) { dir, stored, recent, counts, mode ->
+        val links = dir.links
+        // The first time apps are loaded after the update, today's packed order is stored as the same-looking slots.
+        val slots = if (!favoriteStore.slotsMigrated && dir.apps.isNotEmpty()) migrateFavoriteSlots(dir, stored) else stored
+        if (mode == DockSort.Custom) {
+            dir.favoriteSlots(slots)
+        } else {
+            // A sorted dock is a view of the filled slots, packed from the thumb's corner; the slots themselves stay as they are.
+            val custom = DockSlots.keys(Favorites.normalize(slots, links))
+            dir.favorites(DockOrder.sort(custom, mode, History.visibleKeys(recent, links), LaunchCounts.merged(counts, links)))
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** How many favorites the dock holds on this screen at the current icon size. */
-    fun favoriteCapacity(): Int = Favorites.capacity(
+    /** The favorites the dock shows, in slot order (without the empty slots): the dock's items as a plain list. */
+    val favorites: StateFlow<List<HomeItem>> = dockSlots
+        .map { slots -> slots.filterNotNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Today's packed dock as slots that look the same: what it shows fills slots 0, 1, 2... as it was drawn, and
+     * what it doesn't show (hidden apps, items that can't be found) follows. Contacts and shortcuts that aren't
+     * loaded yet count as shown, as they will be, but only while their source is on (and its permission or
+     * access is there): with it off or revoked they were never shown and took no slot.
+     */
+    private fun migrateFavoriteSlots(dir: Directory, stored: List<String>): List<String> {
+        val contactsLoading = HomeLayout.sourceLoading(search.contactsEnabled.value, search.hasContactsPermission(), dir.contacts.isNotEmpty())
+        val shortcutsLoading = HomeLayout.sourceLoading(search.shortcutsEnabled.value, search.shortcutsAccess.value, dir.shortcuts.isNotEmpty())
+        val shown: (String) -> Boolean = { key ->
+            AppVisibility.dockKeys(listOf(key), dir.hiddenAppKeys, dir.concealedPackages).isNotEmpty() &&
+                HomeLayout.tookSlotBeforeFreePlacement(
+                    resolves = dir.favoriteItem(key) != null,
+                    isContact = ItemKeys.isContact(key),
+                    isShortcut = ItemKeys.isShortcut(key),
+                    contactsLoading = contactsLoading,
+                    shortcutsLoading = shortcutsLoading,
+                )
+        }
+        val migrated = DockSlots.fromPacked(stored, dir.links, shown)
+        favoriteStore.migrateSlots { migrated }
+        return migrated
+    }
+
+    /** How many favorites one dock row holds on this screen at the current icon size. */
+    fun favoriteRowCapacity(): Int = Favorites.capacity(
         widthDp = getApplication<Application>().resources.configuration.screenWidthDp.toFloat(),
         iconDp = (if (iconStyle.value.large) CardIconSizeLarge else CardIconSize).value,
     )
+
+    /**
+     * How many favorites the dock holds on this screen: its columns for each row it has right now. A fixed
+     * axis uses its set value (a fixed 4-column dock holds 4 a row, even if 5 fit); only an Auto axis uses
+     * what fits (columns) or what the screen allows (rows).
+     */
+    fun favoriteCapacity(): Int = DockRows.capacity(
+        dockColumns(repository.gridSettings.value[GridSurface.Dock]),
+        dockRowsNow(),
+    )
+
+    /** The dock's rows as chosen in Settings > Grid size (the screen may allow fewer; see [dockRowsMax]). */
+    val dockRows: StateFlow<Int> = repository.dockRows
+    fun setDockRows(rows: Int) {
+        val spec = repository.gridSettings.value[GridSurface.Dock]
+        val oldRows = dockRowsNow()
+        val prev = dockSaved()
+        repository.setDockRows(rows)
+        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), dockRowsNow(), spec, prev)
+    }
+
+    /** The dock's rows right now: the screen's most on Auto ([DockRows.effective]), otherwise the chosen rows within it. */
+    private fun dockRowsNow(): Int = DockRows.effective(repository.dockRows.value, repository.dockRowsAuto.value, _dockRowsMax.value)
+
+    /** The dock's saved rows choice and Auto flag, for undoing a size change. */
+    private class DockSaved(val rows: Int, val auto: Boolean)
+    private fun dockSaved() = DockSaved(repository.dockRows.value, repository.dockRowsAuto.value)
+
+    /** The columns a dock row has with [spec]: the chosen grid size, or for Auto what fits one row. */
+    private fun dockColumns(spec: GridSpec): Int = DockRows.columns(
+        GridSize.clamp(spec.columns, getApplication<Application>().resources.configuration.smallestScreenWidthDp),
+        favoriteRowCapacity(),
+    )
+
+    /** What the dock was before a size change, kept for a moment so two changes made together undo as one. */
+    private class DockSizeBase(val stored: List<String>, val spec: GridSpec, val saved: DockSaved, val at: Long)
+
+    private var dockSizeBase: DockSizeBase? = null
+
+    /**
+     * The dock changed from [oldColumns] x [oldRows] to [newColumns] x [newRows] (the new size is already
+     * saved): favorites that no longer fit move at once to the next free slot (see [DockSlots.resize]), and a
+     * notice with Undo puts back the size and the positions. [prevSpec] and [prevRows] are what was saved before.
+     */
+    private fun resizeDock(oldColumns: Int, oldRows: Int, newColumns: Int, newRows: Int, prevSpec: GridSpec, prevSaved: DockSaved) {
+        val now = System.nanoTime()
+        val base = dockSizeBase?.takeIf { now - it.at < SIZE_BASE_WINDOW_NS }?.let { DockSizeBase(it.stored, it.spec, it.saved, now) }
+            ?: DockSizeBase(favoriteStore.entries.value, prevSpec, prevSaved, now)
+        dockSizeBase = base
+        if (!favoriteStore.slotsMigrated || (oldColumns == newColumns && oldRows == newRows)) return
+        val links = directory.value.links
+        favoriteStore.change { DockSlots.resize(Favorites.normalize(it, links), oldColumns, newColumns, newRows, links) }
+        val moved = GridResize.moved(listOf(Favorites.normalize(base.stored, links)), listOf(favoriteStore.entries.value))
+        if (moved == 0) return
+        showSizeNotice(GridResize.message(if (moved == 1) "favorite" else "favorites", moved)) {
+            // The raw setters: putting the size back must not move anything again.
+            favoriteStore.change { base.stored }
+            repository.setGridSpec(GridSurface.Dock, base.spec)
+            repository.setDockRows(base.saved.rows)
+            repository.setDockRowsAuto(base.saved.auto)
+        }
+    }
+
+    /** A size change that moved things, offered for undo until [id] is dismissed (see [undoSizeChange]). */
+    class SizeNotice(val message: String, val id: Long, val undo: () -> Unit)
+
+    private val _sizeNotice = MutableStateFlow<SizeNotice?>(null)
+    val sizeNotice: StateFlow<SizeNotice?> = _sizeNotice.asStateFlow()
+
+    private fun showSizeNotice(message: String, undo: () -> Unit) {
+        _sizeNotice.value = SizeNotice(message, System.nanoTime(), undo)
+    }
+
+    fun undoSizeChange() {
+        val notice = _sizeNotice.value ?: return
+        _sizeNotice.value = null
+        dockSizeBase = null
+        notice.undo()
+    }
+
+    fun dismissSizeNotice(id: Long) {
+        if (_sizeNotice.value?.id == id) _sizeNotice.value = null
+    }
+
+    /** Whether the dock's rows are on Auto (as many as the screen allows). */
+    val dockRowsAuto: StateFlow<Boolean> = repository.dockRowsAuto
+    fun setDockRowsAuto(auto: Boolean) {
+        val spec = repository.gridSettings.value[GridSurface.Dock]
+        val oldRows = dockRowsNow()
+        val prev = dockSaved()
+        repository.setDockRowsAuto(auto)
+        // Auto rows uses as many rows as fit; what no longer fits follows the resize rule.
+        resizeDock(dockColumns(spec), oldRows, dockColumns(spec), dockRowsNow(), spec, prev)
+    }
+
+    private val _dockRowsMax = MutableStateFlow(
+        DockRows.maxRows(getApplication<Application>().resources.configuration.screenHeightDp.toFloat(), CardIconSize.value + 24f),
+    )
+
+    /** The most dock rows this screen allows, as the home page last measured it. */
+    val dockRowsMax: StateFlow<Int> = _dockRowsMax.asStateFlow()
+    private val _dockRowsShown = MutableStateFlow(1)
+
+    private val _dockColumnsShown = MutableStateFlow(1)
+
+    /** How many dock positions a row has right now, which is what Auto columns means for the dock. */
+    val dockPerRow: StateFlow<Int> = _dockColumnsShown.asStateFlow()
+
+    private val _dockColumnsDrawn = MutableStateFlow<Int?>(null)
+    private val _dockRowsDrawn = MutableStateFlow<Int?>(null)
+
+    /** The dock's size as drawn right now (columns, rows), which is what turning an Auto switch off keeps. */
+    val dockShownSize: Pair<Int, Int>?
+        get() {
+            val c = _dockColumnsDrawn.value ?: return null
+            val r = _dockRowsDrawn.value ?: return null
+            return c to r
+        }
+
+    /** The home page measured the dock: at most [max] rows fit and it has [rows] of them, with [perRow] positions a row. */
+    fun reportDockRows(max: Int, rows: Int, perRow: Int, drawnColumns: Int = perRow, drawnRows: Int = rows) {
+        _dockRowsMax.value = max
+        _dockRowsShown.value = rows
+        _dockColumnsShown.value = perRow.coerceAtLeast(1)
+        _dockColumnsDrawn.value = drawnColumns.coerceAtLeast(1)
+        _dockRowsDrawn.value = drawnRows.coerceAtLeast(1)
+    }
+
 
     /** Whether [item] is in the dock (a linked item counts as its contact). */
     fun isFavorite(item: HomeItem, stored: List<String>): Boolean =
@@ -148,26 +364,374 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     val favoriteKeys: StateFlow<List<String>> = favoriteStore.entries
 
+    private val _dockFullPrompt = MutableStateFlow<DockFullPrompt?>(null)
+
+    /** Set when a favorite could not be added because the dock is full; the screen shows a snackbar that leads to the dock's grid size. */
+    val dockFullPrompt: StateFlow<DockFullPrompt?> = _dockFullPrompt.asStateFlow()
+    fun dismissDockFullPrompt() { _dockFullPrompt.value = null }
+
+    private val _settingsFocus = MutableStateFlow<String?>(null)
+
+    /** The settings row Settings should scroll to when it opens (see [openSettingsAt]); cleared once it has. */
+    val settingsFocus: StateFlow<String?> = _settingsFocus.asStateFlow()
+    fun openSettingsAt(id: String) { _settingsFocus.value = id }
+    fun consumeSettingsFocus() { _settingsFocus.value = null }
+
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
-        if (favorites.value.size >= capacity) {
-            toast("Favorites are full ($capacity). Remove one first.")
+        // Only truly empty slots are room: a hidden or unloaded favorite holds its slot, and a #empty gap is room.
+        if (!DockSlots.hasRoom(favoriteStore.entries.value, directory.value.links, capacity)) {
+            _dockFullPrompt.value = DockFullPrompt(capacity, System.nanoTime())
             return
         }
         favoriteStore.change { Favorites.add(it, item.historyKey, directory.value.links) }
     }
 
+    /**
+     * The screen reader's "Move to Home" on a dock favorite (Grid home mode): onto Home by the Add to Home
+     * rules, then out of the dock, its slot left empty. Stays in the dock when Home can't take it, unless it
+     * is on Home already.
+     */
+    fun moveFavoriteToHome(item: HomeItem) {
+        val onHome = isOnHome(item)
+        if (!onHome) {
+            if (!canAddToHome(item)) return
+            addToHome(item)
+        }
+        removeFavorite(item)
+        if (onHome) toast("Moved ${item.label} to Home")
+    }
+
     fun removeFavorite(item: HomeItem) =
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
-    /** Moves [item] one place left ([delta] -1) or right (+1) in the dock. */
-    fun moveFavorite(item: HomeItem, delta: Int) {
+    /**
+     * The dock's slots after a drag or a Move action: [slots] is every slot of the grid on screen (slot 0 in the
+     * thumb corner), null where empty. A drop onto an occupied slot swaps; nothing else moves. Favorites not on
+     * screen, such as hidden ones, keep their slots when they are free (see [DockSlots.apply]).
+     * Only the Custom order is ever changed this way.
+     */
+    fun setFavoriteSlots(slots: List<HomeItem?>) {
+        if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
-        val visible = favorites.value.map { History.canonicalKey(it.historyKey, links) }
-        val from = visible.indexOf(History.canonicalKey(item.historyKey, links))
-        val to = from + delta
-        if (from < 0 || to !in visible.indices) return
-        favoriteStore.change { Favorites.swap(Favorites.normalize(it, links), visible[from], visible[to]) }
+        val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
+        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
+    }
+
+    // ---- Home page (Settings > Home mode) ----
+
+    /** What the area above the dock shows while nothing is typed. */
+    val homeMode: StateFlow<HomeMode> = repository.homeMode
+    fun setHomeMode(mode: HomeMode) = repository.setHomeMode(mode)
+
+    /** The stored home page keys, per page in slot order (hidden apps included). */
+    val homeKeys: StateFlow<HomePages> = homeStore.entries
+
+    /**
+     * The Grid home pages, one list per page, slot by slot (slot 0 first, null = empty), built off the main
+     * thread. The first time apps are loaded after the update, today's packed pages are stored as the
+     * same-looking slots (see [HomeLayout.packedToSlots]).
+     */
+    val homePages: StateFlow<List<List<HomeItem?>>> = combine(directory, homeStore.entries) { dir, stored ->
+        val pages = if (!homeStore.cellsMigrated && dir.apps.isNotEmpty()) migrateHomeCells(dir, stored) else stored
+        pages.indices.map { dir.home(pages, it) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, listOf(emptyList()))
+
+    // The home page on screen, as the pager last settled.
+    private val _homePage = MutableStateFlow(HomeLayout.FIRST_PAGE)
+
+    private val _homePageRequest = MutableStateFlow<Int?>(null)
+
+    /** A page the home pager should go to (after adding, moving or restoring a page), until handled. */
+    val homePageRequest: StateFlow<Int?> = _homePageRequest.asStateFlow()
+
+    fun requestHomePage(page: Int) { _homePageRequest.value = page }
+
+    fun homePageRequestHandled() { _homePageRequest.value = null }
+
+    /** The pager settled on [page]: empty pages after it are cleaned up (it may have just been made). */
+    fun reportHomePage(page: Int) {
+        _homePage.value = page
+        homeStore.change { HomeLayout.trimEmptyTail(it, keep = page) }
+    }
+
+    /**
+     * How many slots of each page's grid on screen are taken. A hidden app or an item not loaded yet looks
+     * empty but holds its slot, so only truly empty slots count as room (see [HomeLayout.usedCounts]).
+     */
+    private fun homeShownCounts(): List<Int> =
+        HomeLayout.usedCounts(homeStore.entries.value, directory.value.links, _homeCapacity.value)
+
+    /**
+     * Today's packed pages as slots that look the same: what each page shows now fills slots 0, 1, 2...
+     * as before, and what it doesn't show (hidden apps, items that can't be found) follows. Contacts and
+     * shortcuts that aren't loaded yet count as shown, as they will be, but only while their source is on
+     * (and its permission or access is there): with it off or revoked they were never shown and took no slot.
+     */
+    private fun migrateHomeCells(dir: Directory, stored: HomePages): HomePages {
+        val contactsLoading = HomeLayout.sourceLoading(search.contactsEnabled.value, search.hasContactsPermission(), dir.contacts.isNotEmpty())
+        val shortcutsLoading = HomeLayout.sourceLoading(search.shortcutsEnabled.value, search.shortcutsAccess.value, dir.shortcuts.isNotEmpty())
+        val shown: (String) -> Boolean = { key ->
+            val visible = HomeLayout.slotKeys(listOf(listOf(key)), dir.links, dir.hiddenAppKeys, dir.concealedPackages).firstOrNull()
+            visible != null && HomeLayout.tookSlotBeforeFreePlacement(
+                resolves = dir.homeItem(visible) != null,
+                isContact = ItemKeys.isContact(visible),
+                isShortcut = ItemKeys.isShortcut(visible),
+                contactsLoading = contactsLoading,
+                shortcutsLoading = shortcutsLoading,
+            )
+        }
+        val migrated = HomeLayout.packedToSlots(HomeLayout.normalize(stored, dir.links), shown)
+        homeStore.migrateCells { migrated }
+        return migrated
+    }
+
+    /**
+     * A new install's first Grid page, once apps are loaded: one row of the device's default apps and then
+     * the other apps A to Z, without the dock's favorites (see [HomeSeed]), so Grid never opens empty.
+     */
+    private fun seedHomeIfNew(dir: Directory) {
+        if (dir.apps.isEmpty() || !repository.homeSeedPending()) return
+        if (homeStore.entries.value.any { page -> page.any { it != HomeLayout.EMPTY } }) {
+            repository.homeSeedDone()
+            return
+        }
+        val visible = dir.apps.filter { app ->
+            AppVisibility.dockKeys(listOf(app.linkKey), dir.hiddenAppKeys, dir.concealedPackages).isNotEmpty()
+        }
+        val byPackage = visible.groupBy { it.componentName.packageName }
+        val defaults = defaultAppPackages().mapNotNull { pkg -> byPackage[pkg]?.firstOrNull()?.linkKey }
+        val others = visible.sortedBy { it.label.lowercase() }.map { it.linkKey }
+        val columns = repository.gridSettings.value[GridSurface.Home].columns ?: GridSize.firstRunHome(0).columns ?: 4
+        val seed = HomeSeed.pick(dock = Favorites.normalize(favoriteStore.entries.value, dir.links), defaults = defaults, apps = others, count = columns)
+        if (seed.isNotEmpty()) homeStore.change { listOf(seed) }
+        repository.homeSeedDone()
+    }
+
+    /** The packages of the device's default phone, messages, browser and camera apps, in that order. */
+    private fun defaultAppPackages(): List<String> {
+        val pm = getApplication<Application>().packageManager
+        val intents = listOf(
+            android.content.Intent(android.content.Intent.ACTION_DIAL),
+            android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")),
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://")),
+            android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),
+        )
+        return intents.mapNotNull { intent ->
+            runCatching { pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
+                .getOrNull()?.takeUnless { it == "android" }
+        }.distinct()
+    }
+
+    private companion object {
+        /** How long after a size change in Settings the grid's next size report still counts as its result. */
+        const val HOME_RESIZE_WINDOW_NS = 10_000_000_000L
+
+        /** Two dock size changes this close together (columns, then rows, from one picker) undo as one. */
+        const val SIZE_BASE_WINDOW_NS = 3_000_000_000L
+    }
+
+    private val _homeCapacity = MutableStateFlow(Int.MAX_VALUE)
+
+    private val _homeColumns = MutableStateFlow(1)
+
+    /** How many slots the home grid has on screen (Int.MAX_VALUE until it measured itself). */
+    val homeShownCapacity: StateFlow<Int> = _homeCapacity.asStateFlow()
+
+    /** How many columns the home grid has on screen right now. */
+    val homeShownColumns: StateFlow<Int> = _homeColumns.asStateFlow()
+
+    /** How many slots, and how many columns, the home grid has on screen right now (it measures itself). */
+    fun reportHomeCapacity(capacity: Int, columns: Int) {
+        val before = pendingHomeResize
+        pendingHomeResize = null
+        _homeCapacity.value = capacity
+        _homeColumns.value = columns.coerceAtLeast(1)
+        // The user just changed the home grid's size: keep each item's cell where it still exists and move
+        // only what no longer fits to the next free slot or page, so nothing is hidden by the change.
+        if (before != null && System.nanoTime() - before.at < HOME_RESIZE_WINDOW_NS && (before.columns != columns.coerceAtLeast(1) || before.capacity != capacity)) {
+            val links = directory.value.links
+            val pagesBefore = homeStore.entries.value
+            homeStore.change { HomeLayout.resize(it, before.columns, columns, capacity, links) }
+            val moved = GridResize.moved(HomeLayout.normalize(pagesBefore, links), homeStore.entries.value)
+            if (moved > 0) {
+                showSizeNotice(GridResize.message(if (moved == 1) "item" else "items", moved)) {
+                    // The raw setter: putting the size back must not move anything again.
+                    homeStore.change { pagesBefore }
+                    repository.setGridSpec(GridSurface.Home, before.spec)
+                }
+            }
+        }
+    }
+
+    /** The home grid's size before a change in Settings, until the grid reports its new size (see [reportHomeCapacity]). */
+    private class HomeResize(val columns: Int, val capacity: Int, val at: Long, val spec: GridSpec)
+
+    private var pendingHomeResize: HomeResize? = null
+
+    /** Where [item] is on the home grid: its page and slot, or null when it isn't there. */
+    private fun homeSlotOf(item: HomeItem): HomeSlot? {
+        val links = directory.value.links
+        val pages = HomeLayout.normalize(homeStore.entries.value, links)
+        val page = HomeLayout.pageOf(pages, item.historyKey, links) ?: return null
+        val slot = pages[page].indexOf(HomeLayout.canonicalKey(item.historyKey, links))
+        return if (slot < 0) null else HomeSlot(page, slot)
+    }
+
+    /** The last item taken off the home page, offered for undo until [id] is dismissed. */
+    data class HomeRemoval(
+        val key: String,
+        val label: String,
+        val slot: HomeSlot,
+        val id: Long,
+        /** Set when a whole page was removed: the keys it held, put back as page [HomeSlot.page] on undo. */
+        val pageKeys: List<String>? = null,
+    )
+
+    private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
+    val homeRemoval: StateFlow<HomeRemoval?> = _homeRemoval.asStateFlow()
+
+    /** Whether [item] (or the contact it is linked to) is on the home page. */
+    fun isOnHome(item: HomeItem, stored: HomePages = homeStore.entries.value): Boolean =
+        HomeLayout.contains(stored, item.historyKey, directory.value.links)
+
+    /** Whether [item] can go on the home page now; says why not when it is full. Already there counts as yes. */
+    fun canAddToHome(item: HomeItem): Boolean {
+        if (isOnHome(item)) return true
+        if (HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, _homePage.value) == null) {
+            toast("Home is full. Remove something first.")
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Puts [item] on the home page (menus and the screen reader's Add to Home): after the last slot of
+     * the page on screen, or when that is full the first page with room, or a new page at the end.
+     */
+    fun addToHome(item: HomeItem) {
+        if (isOnHome(item)) {
+            toast("Already on Home")
+            return
+        }
+        val current = _homePage.value
+        val page = HomeLayout.pageWithRoom(homeShownCounts(), _homeCapacity.value, current)
+        if (page == null) {
+            toast("Home is full. Remove something first.")
+            return
+        }
+        homeStore.change { HomeLayout.add(it, item.historyKey, directory.value.links, page = page) }
+        if (page != current) toast("Added to Home page ${page + 1}")
+    }
+
+    fun removeFromHome(item: HomeItem) = removeFromHome(item.historyKey, item.label)
+
+    /** Takes [key] off the home page and offers to undo it. */
+    fun removeFromHome(key: String, label: String) {
+        val links = directory.value.links
+        var slot: HomeSlot? = null
+        homeStore.change { stored ->
+            val (next, at) = HomeLayout.remove(stored, key, links)
+            slot = at
+            next
+        }
+        slot?.let { _homeRemoval.value = HomeRemoval(HomeLayout.canonicalKey(key, links), label, it, System.nanoTime()) }
+    }
+
+    fun undoHomeRemoval() {
+        val removal = _homeRemoval.value ?: return
+        _homeRemoval.value = null
+        val links = directory.value.links
+        val pageKeys = removal.pageKeys
+        if (pageKeys != null) {
+            homeStore.change { HomeLayout.insertPage(it, removal.slot.page, pageKeys, links) }
+            requestHomePage(removal.slot.page)
+        } else {
+            homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, links) }
+        }
+    }
+
+    fun dismissHomeRemoval(id: Long) {
+        if (_homeRemoval.value?.id == id) _homeRemoval.value = null
+    }
+
+    /**
+     * Page [page]'s slots after a drag, a drop from search or from another page, or a Move action:
+     * [slots] is every slot on screen there, slot 0 first, null when empty (see [HomeLayout.applySlots]).
+     */
+    fun setHomeOrder(page: Int, slots: List<String?>) {
+        val capacity = _homeCapacity.value.takeIf { it != Int.MAX_VALUE }
+        homeStore.change { HomeLayout.applySlots(it, slots, directory.value.links, page, capacity) }
+    }
+
+    /**
+     * Moves [key] to the end of page [to] (the screen reader's Move to next/previous page, and the menu).
+     * A page past the last is made. Says so when that page is full or there can't be another page.
+     */
+    fun moveHomeItemToPage(key: String, label: String, to: Int): Boolean {
+        val counts = homeShownCounts()
+        when {
+            to < 0 -> return false
+            to >= HomeLayout.MAX_PAGES -> { toast("Home has the most pages (${HomeLayout.MAX_PAGES})"); return false }
+            to < counts.size && counts[to] >= _homeCapacity.value -> { toast("Page ${to + 1} is full"); return false }
+        }
+        homeStore.change { HomeLayout.moveToPage(it, key, directory.value.links, to) }
+        toast("Moved $label to page ${to + 1}")
+        return true
+    }
+
+    /** The number of home pages stored now (at least one). */
+    fun homePageCount(): Int = homeStore.entries.value.size.coerceAtLeast(1)
+
+    /** Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES]. */
+    fun addHomePage(at: Int? = null): Int? {
+        val before = homeStore.entries.value.size
+        if (before >= HomeLayout.MAX_PAGES) {
+            toast("Home has the most pages (${HomeLayout.MAX_PAGES})")
+            return null
+        }
+        homeStore.change { HomeLayout.addPage(it, at) }
+        return (at ?: before).coerceIn(0, before)
+    }
+
+    /** Removes home page [page], offering Undo when it held anything. */
+    fun removeHomePage(page: Int) {
+        var keys: List<String> = emptyList()
+        homeStore.change { stored ->
+            val (next, removed) = HomeLayout.removePage(stored, page)
+            keys = removed
+            next
+        }
+        if (keys.any { it != HomeLayout.EMPTY }) {
+            _homeRemoval.value = HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys)
+        }
+        requestHomePage((page - 1).coerceAtLeast(0))
+    }
+
+    /** Moves home page [from] to position [to], and the pager with it. */
+    fun moveHomePage(from: Int, to: Int) {
+        homeStore.change { HomeLayout.movePage(it, from, to) }
+        requestHomePage(to.coerceIn(0, homePageCount() - 1))
+    }
+
+    /** Drops what is gone for good (uninstalled apps, removed shortcuts, deleted contacts) from the home page. */
+    private fun pruneHome(dir: Directory) {
+        if (dir.apps.isEmpty()) return
+        val pm = getApplication<Application>().packageManager
+        val catalog = HomeLayout.Catalog(
+            appKeys = dir.apps.mapTo(HashSet()) { it.linkKey },
+            installedPackages = dir.apps.mapTo(HashSet()) { it.componentName.packageName },
+            // Every shortcut that exists, not only the ones shown: turning one off must never remove it from the home page.
+            shortcutKeys = search.allShortcuts.value.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
+            contactKeys = dir.contacts.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { it.key },
+            deviceSettingKeys = DeviceSettings.catalog.mapTo(HashSet()) { it.key },
+            customKeys = dir.links.custom.keys.takeIf { it.isNotEmpty() }?.mapTo(HashSet()) { ItemKeys.custom(it) },
+            stillInstalled = { pkg -> runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess },
+            // Apps of a work profile or Private Space vanish from the list while it is paused or locked; they are not gone.
+            mainUser = android.os.Process.myUserHandle().hashCode().toString(),
+        )
+        val current = homeStore.entries.value
+        if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
     }
 
     /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
@@ -212,7 +776,12 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun setLargeIcons(large: Boolean) = repository.setLargeIcons(large)
     fun setIconShape(shape: IconShape) = repository.setIconShape(shape)
     fun setForceShape(force: Boolean) = repository.setForceShape(force)
-    fun setColoredCards(on: Boolean) = repository.setColoredCards(on)
+    fun setCardBackground(mode: com.psyberition.arcessa.data.CardBackground) = repository.setCardBackground(mode)
+
+    /** The colour of every card when the card background is Custom. */
+    val customCardColor = repository.customCardColor
+
+    fun setCustomCardColor(color: Int) = repository.setCustomCardColor(color)
 
     val compactSearchBar: StateFlow<Boolean> = repository.compactSearchBar
     fun setCompactSearchBar(on: Boolean) = repository.setCompactSearchBar(on)
@@ -220,8 +789,24 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     val forcePortrait: StateFlow<Boolean> = repository.forcePortrait
     fun setForcePortrait(on: Boolean) = repository.setForcePortrait(on)
 
-    val singleColumn: StateFlow<Boolean> = repository.singleColumn
-    fun setSingleColumn(on: Boolean) = repository.setSingleColumn(on)
+    /** The card lists' Auto columns: true when the screen-size default is one column. */
+    val autoSingleColumn: StateFlow<Boolean> = repository.autoSingleColumn
+    val gridSettings: StateFlow<GridSettings> = repository.gridSettings
+    fun setGridSpec(surface: GridSurface, spec: GridSpec) {
+        if (surface == GridSurface.Home && _homeCapacity.value != Int.MAX_VALUE && spec != repository.gridSettings.value[surface]) {
+            pendingHomeResize = HomeResize(_homeColumns.value, _homeCapacity.value, System.nanoTime(), repository.gridSettings.value[surface])
+        }
+        val prevSpec = repository.gridSettings.value[surface]
+        val prevSaved = dockSaved()
+        repository.setGridSpec(surface, spec)
+        if (surface == GridSurface.Dock && spec.columns != prevSpec.columns) {
+            val rows = dockRowsNow()
+            resizeDock(dockColumns(prevSpec), rows, dockColumns(spec), rows, prevSpec, prevSaved)
+        }
+    }
+
+    /** The most columns any surface may have on this screen. */
+    fun maxGridColumns(): Int = GridSize.maxColumns(getApplication<Application>().resources.configuration.smallestScreenWidthDp)
     fun refreshSingleColumnDefault() = repository.refreshSingleColumnDefault()
     fun refreshLargeIconsDefault() = repository.refreshLargeIconsDefault()
 
@@ -263,7 +848,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Time left, in ms, before a PIN can be tried again (0 when it can). */
     fun hiddenPinWaitMs(): Long = hiddenLock.pinWaitMs()
 
-    /** Settings > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
+    /** Hidden apps page > Unhide all: shows every hidden app again and removes the hidden-apps lock, which protected that list. */
     fun unhideAllApps() {
         visibility.clearHidden()
         hiddenLock.setNone()
@@ -297,7 +882,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Empties the launch history. Favorites, tags and custom names are untouched. */
-    fun clearHistory() = historyStore.clear()
+    fun clearHistory() {
+        historyStore.clear()
+        // The launch counts behind Most used go with it.
+        launchCounts.clear()
+    }
 
     /** Re-queries apps, re-reads the icon pack and redraws all icons. */
     fun reloadAll() {
@@ -314,6 +903,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun hasContactsPermission() = search.hasContactsPermission()
     fun setContactsEnabled(enabled: Boolean) = search.setContactsEnabled(enabled)
     fun setShortcutsEnabled(enabled: Boolean) = search.setShortcutsEnabled(enabled)
+    fun setShortcutAppOn(appKey: String, on: Boolean) = search.setShortcutAppOn(appKey, on)
+    fun setShortcutOn(shortcutKey: String, on: Boolean) = search.setShortcutOn(shortcutKey, on)
+    fun setBrowsingShortcuts(on: Boolean) = search.setBrowsingShortcuts(on)
+
+    /** The picture of [shortcut] for the Shortcuts page, which also lists the ones that are off (the directory lacks those). */
+    fun cachedShortcutIcon(shortcut: ShortcutEntry): RenderedIcon? = repository.cachedIconByKey(cacheKey(shortcut.key))
+
+    suspend fun loadShortcutIcon(shortcut: ShortcutEntry): RenderedIcon? =
+        repository.loadShaped(shortcut.key, shortcut.packageName.hashCode()) { search.shortcutIcon(shortcut) }
+
+    /** The launcher icon of an app on the Shortcuts page, by package and user. */
+    suspend fun loadShortcutAppIcon(packageName: String, user: android.os.UserHandle): RenderedIcon? {
+        val app = apps.value.firstOrNull { it.componentName.packageName == packageName && it.user == user } ?: return null
+        return repository.loadIcon(app)
+    }
+
+    fun cachedShortcutAppIcon(packageName: String, user: android.os.UserHandle): RenderedIcon? =
+        apps.value.firstOrNull { it.componentName.packageName == packageName && it.user == user }
+            ?.let { cachedIcon(it.linkKey) }
     fun setDeviceSettingsEnabled(enabled: Boolean) = search.setDeviceSettingsEnabled(enabled)
 
     /** Call when the launcher returns to the front: re-reads shortcuts (the home role may have changed). */
@@ -353,6 +961,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        viewModelScope.launch(Dispatchers.Default) { directory.collect(::pruneHome) }
+        viewModelScope.launch(Dispatchers.Default) { directory.collect(::seedHomeIfNew) }
         // "Add new apps to history": put each newly installed app at the front of the history, through
         // the same rules as a launch, so hidden and excluded apps stay out.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -377,6 +987,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (!search.startDeviceSetting(setting)) toast("Couldn't open ${setting.label}")
     }
 
+    /** Opens a custom link that sits on the home page by itself (not from its contact's card). */
+    fun launchCustomLink(link: CustomLink) = openLinkedItem(ItemKeys.custom(link.id))
+
     fun launchShortcut(entry: ShortcutEntry) {
         if (search.startShortcut(entry)) recordLaunch(entry.key) else toast("Couldn't open ${entry.label}")
     }
@@ -394,9 +1007,13 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val concealed = AppVisibility.fullyHiddenPackages(dir.apps.map { it.componentName.packageName to it.key }, hidden)
         if (!AppVisibility.recordsHistory(canonical, hidden, visibility.historyExcluded.value, concealed)) return
         historyStore.record(key, links)
+        launchCounts.record(key, links)
     }
 
-    fun removeFromHistory(key: String) = historyStore.remove(key, directory.value.links)
+    fun removeFromHistory(key: String) {
+        historyStore.remove(key, directory.value.links)
+        launchCounts.remove(key, directory.value.links)
+    }
 
     fun isAppHidden(app: AppEntry): Boolean = app.key in visibility.hidden.value
 
@@ -427,6 +1044,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             dir.apps.map { it.componentName.packageName to it.key },
             hidden,
         )
+        launchCounts.remove(app.linkKey, dir.links)
+        // Like history, the shortcuts of a fully hidden package lose their counts too.
+        if (fullyHidden) launchCounts.removeShortcutsOf(pkg)
         historyStore.edit(
             transform = {
                 if (hiding) AppVisibility.purgeOnHide(it, app.linkKey, pkg, fullyHidden, dir.links)
@@ -496,6 +1116,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * True once after a menu action sent the user to a system screen (the uninstall prompt, App info),
      * so the resume that follows keeps the current page and scroll position instead of going home.
      */
+    /** Whether the launcher is leaving for a system screen (App info, uninstall), without clearing it. */
+    fun isLeavingForSystemScreen(): Boolean = returningFromSystemScreen
+
     fun consumeReturningFromSystemScreen(): Boolean = returningFromSystemScreen.also { returningFromSystemScreen = false }
 
     private var returningFromSystemScreen = false
@@ -553,6 +1176,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             .map { ActionShortcut(it.key, it.label, it.packageName, it.appLabel) }
         return ContactActionOptions.build(systemOption(action), shortcuts)
     }
+
+    /** The dialer and SMS app Android uses, per action, for the contact card's duplicate check ([LinkedShortcuts]). */
+    suspend fun systemPackages(): Map<ContactAction, String> = withContext(Dispatchers.IO) {
+        ContactAction.values().associateWith { systemOption(it).packageName }
+    }
+
+    /** The shortcut [key] as the contact card's Linked section sees it, or null when it is not a shortcut. */
+    fun linkedShortcut(dir: Directory, key: String): LinkedShortcut? =
+        dir.shortcut(key)?.let { LinkedShortcut(it.key, it.label, it.packageName, it.appLabel, it.categories) }
 
     /** Opens the shortcut [shortcutKey] for [contact] (a chosen Call or Message app) and records the contact in the history. */
     fun launchContactShortcut(contact: ContactEntry, shortcutKey: String): Boolean {
@@ -685,15 +1317,17 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun contactDetails(contact: ContactEntry): ContactDetails = search.contactDetails(contact)
 
-    suspend fun contactBigAvatar(contact: ContactEntry) = search.contactBigAvatar(contact)
+    suspend fun contactBigAvatar(contact: ContactEntry) =
+        repository.shapeContactPicture(contact.key, search.contactBigAvatar(contact))
 
     /** The photo the user picked per contact (see [PhotoPicks]). */
     val photoPicks: StateFlow<PhotoPicks> = search.photoPicks
 
     suspend fun contactPhotoOptions(contact: ContactEntry) = search.contactPhotoOptions(contact)
-    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int) = search.contactDefaultAvatar(contact, sizePx)
+    suspend fun contactDefaultAvatar(contact: ContactEntry, sizePx: Int) =
+        repository.shapeContactPicture(contact.key, search.contactDefaultAvatar(contact, sizePx))
     suspend fun contactSourceAvatar(contact: ContactEntry, source: PhotoSource, sizePx: Int) =
-        search.contactSourceAvatar(contact, source, sizePx)
+        repository.shapeContactPicture(contact.key, search.contactSourceAvatar(contact, source, sizePx))
 
     /** Applies a choice from the picture dialog and reloads the contact's picture everywhere it shows. */
     fun choosePicture(contact: ContactEntry, choice: PictureChoice) {

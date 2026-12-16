@@ -1,4 +1,11 @@
 package com.psyberition.arcessa.ui
+import com.psyberition.arcessa.data.DockSort
+import com.psyberition.arcessa.data.GridCardState
+import com.psyberition.arcessa.data.GridCards
+import com.psyberition.arcessa.data.GridEnv
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import androidx.compose.animation.animateColorAsState
@@ -49,11 +56,12 @@ import androidx.compose.ui.unit.sp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.data.SettingAvailability
+import com.psyberition.arcessa.data.ShortcutChoices
 
 /** The Launcher defaults value when no app is saved: the card asks whenever there is a choice. */
 const val ASK_LABEL = "Ask when there's a choice"
 
-enum class SettingKind { Header, Action, Toggle, Choice, About }
+enum class SettingKind { Header, Action, Toggle, Choice, About, GridSize }
 
 /**
  * One row of the settings list. [keywords] are extra words the settings search matches.
@@ -81,6 +89,8 @@ data class SettingEntry(
     val iconRes: Int? = null,
     val checked: Boolean = false,
     val unavailableReason: String? = null,
+    /** What a [SettingKind.GridSize] card shows and offers; null for every other row. */
+    val grid: GridCardState? = null,
 ) {
     val unavailable: Boolean get() = unavailableReason != null
 }
@@ -97,13 +107,14 @@ object SettingId {
     const val DeviceSettings = "search_device_settings"
     const val ResetHistory = "reset_history"
     const val CompactSearchBar = "compact_search_bar"
-    const val ColoredCards = "colored_cards"
+    /** Card background (the former "Colored cards" toggle); the id stays so saved references keep working. */
+    const val CardBackground = "colored_cards"
     const val ExcludeFavorites = "exclude_favorites"
+    const val DockOrder = "dock_order"
     const val HistoryMax = "history_max"
     const val HistoryExcluded = "history_excluded"
     const val AddNewApps = "add_new_apps_to_history"
     const val HiddenApps = "hidden_apps"
-    const val UnhideAll = "unhide_all"
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
@@ -111,8 +122,17 @@ object SettingId {
     const val SearchApps = "search_apps"
     const val Tags = "tags"
     const val ForcePortrait = "force_portrait"
-    const val SingleColumn = "single_column"
+
+    /** The grid size card of a surface, in its category. */
+    fun gridCard(surface: GridSurface): String = "grid_card_" + surface.id
+
+    /** The name tags switch of a surface, in its category. */
+    fun nameTags(surface: GridSurface): String = "name_tags_" + surface.id
+
+    /** The surface whose name tags switch is [id], or null when [id] is not one. */
+    fun nameTagsSurface(id: String): GridSurface? = GridSurface.entries.firstOrNull { nameTags(it) == id }
     const val LeftHanded = "left_handed"
+    const val HomeMode = "home_mode"
     const val ChangeWallpaper = "change_wallpaper"
     const val PickWallpaper = "pick_wallpaper"
     const val About = "about"
@@ -123,10 +143,12 @@ object SettingId {
 @Stable
 class SettingsHandlers(
     val onClick: (id: String) -> Unit,
+    /** A grid size card changed its surface's size (columns and rows, null = Auto). */
+    val onGrid: (GridSurface, GridSpec) -> Unit = { _, _ -> },
 )
 
 /**
- * The settings in display order: first = bottom-right (see [BottomUpGrid]). Section headers come
+ * The settings in display order: first = bottom-right (see [SharedGrid]). Section headers come
  * after the rows they title, so they appear above them on screen. The Icons section is its own
  * group so it can later move under an Appearance category.
  */
@@ -138,10 +160,11 @@ fun buildSettingEntries(
     contactsEnabled: Boolean = false,
     shortcutsEnabled: Boolean = false,
     shortcutsAccess: Boolean = true,
+    shortcutsSummary: String? = null,
     deviceSettingsEnabled: Boolean = false,
     compactSearchBar: Boolean = false,
     forcePortrait: Boolean = true,
-    singleColumn: Boolean = false,
+    gridSettings: GridSettings = GridSettings(),
     leftHanded: Boolean = false,
     excludeFavorites: Boolean = true,
     historyMax: Int? = null,
@@ -157,7 +180,42 @@ fun buildSettingEntries(
     historyExcludedSummary: String = "None",
     forcePortraitUnavailableReason: String? = null,
     addNewAppsToHistory: Boolean = true,
-): List<SettingEntry> = listOf(
+    dockOrderLabel: String = DockSort.Custom.label,
+    homeModeLabel: String = com.psyberition.arcessa.data.HomeMode.DEFAULT.label,
+    gridEnv: GridEnv = GridEnv(),
+): List<SettingEntry> {
+    fun headerTitle(surface: GridSurface) = if (surface == GridSurface.Home) "Home" else surface.label
+
+    fun card(surface: GridSurface): SettingEntry {
+        val label = surface.label
+        val description = when (surface) {
+            GridSurface.Home -> "The columns and rows of each home page in Grid mode. Auto columns follow the screen and Auto rows take what fits. The ringed stop on each wheel is the default"
+            GridSurface.Dock -> "How many favorites sit in a row and how many rows the dock has. Auto columns fill the width, and Auto rows add a row as the dock fills, up to what the screen allows. The ringed stop on each wheel is the default. Left-handed and Card background apply to the dock too: they are under General and Icons"
+            else -> "The columns of the " + label.lowercase() + " list. Auto picks one or two by screen size. The ringed stop on each wheel is the default"
+        }
+        return SettingEntry(
+            SettingId.gridCard(surface), label + " grid size", SettingKind.GridSize,
+            description = description,
+            keywords = "grid size columns rows auto default layout " + label.lowercase(),
+            iconRes = R.drawable.ic_apps,
+            grid = GridCards.state(surface, gridSettings, gridEnv),
+        )
+    }
+
+    fun nameTags(surface: GridSurface): SettingEntry = SettingEntry(
+        SettingId.nameTags(surface), surface.label + " name tags", SettingKind.Toggle,
+        description = "Show each name with its icon. Off shows icons only, and names stay in the long-press menu",
+        keywords = "name tags labels names icons only " + surface.label.lowercase(),
+        checked = gridSettings[surface].labels,
+    )
+
+    /** A category: its rows listed top to bottom as they appear on screen, then its header (the list runs bottom-up). */
+    fun category(headerId: String, surface: GridSurface, rowsTopToBottom: List<SettingEntry>): List<SettingEntry> =
+        rowsTopToBottom.asReversed() + SettingEntry(headerId, headerTitle(surface), SettingKind.Header)
+
+    fun gridOnly(headerId: String, surface: GridSurface) = category(headerId, surface, listOf(card(surface), nameTags(surface)))
+
+    return listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
         description = "Smaller search bar (52dp)",
@@ -172,12 +230,6 @@ fun buildSettingEntries(
         unavailableReason = forcePortraitUnavailableReason,
     ),
     SettingEntry(
-        SettingId.SingleColumn, "Single column", SettingKind.Toggle,
-        description = "One card per row, everywhere",
-        keywords = "apps drawer list grid columns layout",
-        checked = singleColumn,
-    ),
-    SettingEntry(
         SettingId.LeftHanded, "Left-handed", SettingKind.Toggle,
         description = "Mirror the layout to the left",
         keywords = "left handed right handed hand mirror alignment side layout",
@@ -186,15 +238,9 @@ fun buildSettingEntries(
     SettingEntry(
         SettingId.HiddenApps, "Hidden apps", SettingKind.Choice,
         subtitle = hiddenAppsSummary,
-        description = "Left out of the drawer, search and history. Open this list to launch or unhide them. The lock icon on the list sets a Device lock or a Custom PIN",
-        keywords = "hidden hide apps drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
+        description = "Left out of the drawer, search and history. Open this list to launch or unhide them, or unhide them all. The lock icon on the list sets a Device lock or a Custom PIN",
+        keywords = "hidden hide apps unhide all show reset forgot drawer secret invisible lock pin screen lock biometric fingerprint face pattern password secure protect",
         aliases = "hidden lock pin",
-        iconRes = R.drawable.ic_visibility_off,
-    ),
-    SettingEntry(
-        SettingId.UnhideAll, "Unhide all apps", SettingKind.Action,
-        description = "Show every hidden app again. This also removes the hidden apps lock, and asks for it first if one is set",
-        keywords = "hidden hide apps unhide all show reset forgot pin lock",
         iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
@@ -217,17 +263,44 @@ fun buildSettingEntries(
         iconRes = R.drawable.ic_open_in_new,
     ),
     SettingEntry("header_wallpaper", "Wallpaper", SettingKind.Header),
+    ) + category(
+        "header_home", GridSurface.Home,
+        listOf(
     SettingEntry(
-        SettingId.ResetHistory, "Reset history", SettingKind.Action,
-        description = "Clear recent items",
-        keywords = "history reset clear recent recents",
-        iconRes = R.drawable.ic_delete,
+        SettingId.HomeMode, "Home mode", SettingKind.Choice,
+        subtitle = homeModeLabel,
+        description = "What sits above the search bar while you aren't typing. Off shows your history. Free arrange is a home page you set up yourself: search for something, then press, hold and drag it up there",
+        keywords = "home screen page mode free arrange arrangement layout grid icons drag place pin desktop classic history",
+        iconRes = R.drawable.ic_home,
+    ),
+            card(GridSurface.Home),
+            nameTags(GridSurface.Home),
+        ),
+    ) + category(
+        "header_dock", GridSurface.Dock,
+        listOf(
+            card(GridSurface.Dock),
+            nameTags(GridSurface.Dock),
+    SettingEntry(
+        SettingId.DockOrder, "Dock order", SettingKind.Choice,
+        subtitle = dockOrderLabel,
+        description = "Custom keeps the order you drag your favorites into. Recent puts the last opened first, and Most used the ones you open most. The first one is always the one nearest your thumb. Counts stay on this device, and Custom comes back as you left it",
+        keywords = "dock favorites order sort sorting recent most used frequent custom arrange drag reorder",
+        iconRes = R.drawable.ic_star,
     ),
     SettingEntry(
         SettingId.ExcludeFavorites, "Exclude favorites", SettingKind.Toggle,
         description = "Hide dock items here",
         keywords = "history favorites dock show include hide exclude",
         checked = excludeFavorites,
+    ),
+        ),
+    ) + listOf(
+    SettingEntry(
+        SettingId.ResetHistory, "Reset history", SettingKind.Action,
+        description = "Clear recent items",
+        keywords = "history reset clear recent recents",
+        iconRes = R.drawable.ic_delete,
     ),
     SettingEntry(
         SettingId.HistoryMax, "Max history", SettingKind.Choice,
@@ -248,7 +321,12 @@ fun buildSettingEntries(
         keywords = "history new apps installed install recent recents add",
         checked = addNewAppsToHistory,
     ),
+    nameTags(GridSurface.History),
+    card(GridSurface.History),
     SettingEntry("header_history", "History", SettingKind.Header),
+    ) + gridOnly("header_results", GridSurface.Results) +
+        gridOnly("header_drawer", GridSurface.Drawer) +
+        gridOnly("header_hidden_apps", GridSurface.HiddenApps) + listOf(
     SettingEntry(
         SettingId.IconPack, "Icon pack", SettingKind.Choice,
         subtitle = iconPackLabel,
@@ -266,10 +344,10 @@ fun buildSettingEntries(
         keywords = "icons mask circle square squircle rounded teardrop random",
     ),
     SettingEntry(
-        SettingId.ColoredCards, "Colored cards", SettingKind.Toggle,
-        description = "Cards in the icon's background color",
-        keywords = "icons colored colour full card background pix",
-        checked = style.coloredCards,
+        SettingId.CardBackground, "Card background", SettingKind.Choice,
+        subtitle = style.cardBackground.label,
+        description = "What the cards of the grid, history and dock are filled with: the Surface style, Adaptive (each card's own color) or one Custom color",
+        keywords = "icons colored colour coloured full card background pix adaptive custom surface style cards",
     ),
     SettingEntry(
         SettingId.ForceShape, "Force shape", SettingKind.Toggle,
@@ -285,11 +363,11 @@ fun buildSettingEntries(
         checked = contactsEnabled,
     ),
     SettingEntry(
-        SettingId.Shortcuts, "App shortcuts", SettingKind.Toggle,
-        subtitle = if (shortcutsEnabled && !shortcutsAccess) "Needs default launcher" else null,
-        description = "Chats and actions inside apps",
-        keywords = "search shortcuts discord dm chats actions link",
-        checked = shortcutsEnabled,
+        SettingId.Shortcuts, "App shortcuts", SettingKind.Choice,
+        subtitle = shortcutsSummary ?: ShortcutChoices.summary(shortcutsEnabled, shortcutsAccess, 0, 0),
+        description = "Chats and actions inside apps. Open this page to turn shortcuts on or off, and to switch off single apps or single shortcuts. Off hides them everywhere without deleting links, favorites or home items",
+        keywords = "search shortcuts discord dm chats actions link per app page switch hide",
+        iconRes = R.drawable.ic_link,
     ),
     SettingEntry(
         SettingId.DeviceSettings, "Device settings", SettingKind.Toggle,
@@ -371,7 +449,8 @@ fun buildSettingEntries(
         iconRes = R.drawable.ic_home,
     ),
     SettingEntry("header_system", "System", SettingKind.Header),
-)
+    )
+}
 
 /** Keeps the settings matching every word of [query] in title, subtitle, description or keywords. No headers when searching. */
 fun filterSettings(all: List<SettingEntry>, query: String): List<SettingEntry> {
@@ -394,7 +473,7 @@ fun filterSettings(all: List<SettingEntry>, query: String): List<SettingEntry> {
 private val FullSpan: (SettingEntry) -> Boolean = { it.kind == SettingKind.Header }
 private val GlyphSlot = CardIconSize
 
-/** The settings list: the same bottom-up two-column grid and card layout as the apps page. */
+/** The settings list: the shared grid, packed, in one column (its [com.psyberition.arcessa.data.ScreenSpecs.settings]). */
 @Composable
 fun SettingsList(
     entries: List<SettingEntry>,
@@ -402,20 +481,29 @@ fun SettingsList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     state: LazyListState = rememberLazyListState(),
-    singleColumn: Boolean = false,
+    /** Settings is fixed at one column ([com.psyberition.arcessa.data.ScreenSpecs.settings]); 2 is kept for tests and previews. */
+    columns: Int = 1,
 ) {
     var infoId by remember { mutableStateOf<String?>(null) }
-    BottomUpGrid(
+    SharedGrid(
         items = entries,
         key = { it.id },
         modifier = modifier,
         contentPadding = contentPadding,
         state = state,
         fullSpan = FullSpan,
-        singleColumn = singleColumn,
+        columns = columns.coerceIn(1, 2),
     ) { entry, iconOnRight, corners ->
         when {
             entry.kind == SettingKind.Header -> SectionHeader(entry.title)
+            entry.kind == SettingKind.GridSize && entry.grid != null -> GridSizeCard(
+                entry = entry,
+                state = entry.grid,
+                iconOnRight = iconOnRight,
+                corners = corners,
+                onChange = { spec -> handlers.onGrid(entry.grid.surface, spec) },
+                onInfo = { infoId = entry.id },
+            )
             else -> SettingCard(entry, iconOnRight, corners, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) })
         }
     }
@@ -495,7 +583,7 @@ internal fun infoButtonOnLeft(glyphOnRight: Boolean): Boolean = glyphOnRight
 
 /** The small outlined info icon that opens a setting's description. */
 @Composable
-private fun InfoButton(title: String, onClick: () -> Unit) {
+internal fun InfoButton(title: String, onClick: () -> Unit) {
     Box(
         Modifier
             .size(width = 32.dp, height = 44.dp)

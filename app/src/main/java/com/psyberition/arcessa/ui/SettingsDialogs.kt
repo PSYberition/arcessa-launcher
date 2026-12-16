@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,16 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import com.psyberition.arcessa.data.GridSettings
+import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.GridSize
+import com.psyberition.arcessa.data.GridSpec
+import com.psyberition.arcessa.data.GridSurface
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.drawable.toBitmap
@@ -51,6 +62,7 @@ import com.psyberition.arcessa.data.AppEntry
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.IconPackInfo
 import com.psyberition.arcessa.data.IconShape
+import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
 import com.psyberition.arcessa.data.WallpaperTarget
 import com.psyberition.arcessa.data.filterByLabel
@@ -60,10 +72,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, UnhideAll }
+enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
-private val DialogOptionIconSize = 32.dp
+internal val DialogOptionIconSize = 32.dp
 
 /** Picks the icon pack. Choosing an option applies it and closes the dialog. */
 @Composable
@@ -353,6 +365,71 @@ fun SurfaceStyleDialog(
     }
 }
 
+/** Dock order: Custom, Recent or Most used. */
+@Composable
+fun DockOrderDialog(
+    selected: DockSort,
+    onSelect: (DockSort) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SettingsDialogFrame(title = "Dock order", onDismiss = onDismiss) {
+        for (mode in DockSort.entries) {
+            DialogOptionRow(
+                label = mode.label,
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                subtitle = mode.summary,
+            ) {
+                Image(
+                    painter = painterResource(
+                        when (mode) {
+                            DockSort.Custom -> R.drawable.ic_edit
+                            DockSort.Recent -> R.drawable.ic_history
+                            DockSort.MostUsed -> R.drawable.ic_star
+                        },
+                    ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(LocalSurface.current.content),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Settings > Home mode: what the area above the search bar shows while nothing is typed. */
+@Composable
+fun HomeModeDialog(
+    selected: com.psyberition.arcessa.data.HomeMode,
+    onSelect: (com.psyberition.arcessa.data.HomeMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SettingsDialogFrame(title = "Home mode", onDismiss = onDismiss) {
+        for (mode in com.psyberition.arcessa.data.HomeMode.entries) {
+            DialogOptionRow(
+                label = mode.label,
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                subtitle = mode.summary,
+            ) {
+                Image(
+                    painter = painterResource(
+                        when (mode) {
+                            com.psyberition.arcessa.data.HomeMode.History -> R.drawable.ic_history
+                            com.psyberition.arcessa.data.HomeMode.Grid -> R.drawable.ic_home
+                            com.psyberition.arcessa.data.HomeMode.Minimal -> R.drawable.ic_search
+                        },
+                    ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(LocalSurface.current.content),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+}
+
+/** "Columns" with a minus and a plus button: Auto, then 1 up to [maxColumns]. */
 /** Small swatch of a surface style. */
 @Composable
 private fun SurfacePreview(style: SurfaceStyle) {

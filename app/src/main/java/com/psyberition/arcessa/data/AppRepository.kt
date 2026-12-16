@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,6 +73,12 @@ class AppRepository(
 
     private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
 
+    /** Whether this is a new install's first launch: read before anything is written (see [HomeModeMigration]). */
+    private val newInstall: Boolean = run {
+        val info = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0) }.getOrNull()
+        info != null && HomeModeMigration.isNewInstall(prefs.all.isEmpty(), info.firstInstallTime, info.lastUpdateTime)
+    }
+
     /** Selected icon pack package, or null for system icons. */
     private val _iconPack = MutableStateFlow(prefs.getString(PREF_ICON_PACK, null))
     val iconPack: StateFlow<String?> = _iconPack.asStateFlow()
@@ -101,35 +108,64 @@ class AppRepository(
     }
 
     /**
-     * "Single column": shows every card list as one column instead of the two-column grid. Until the
-     * user flips it, the default follows the screen size and font size (on when smallest width / font scale
-     * is below 400). The key is
-     * only written by [setSingleColumn], so a missing key means never set.
+     * The screen-size default of the card lists' columns (Auto under Settings, on its own grid size card): one
+     * column when smallest width / font scale is below 400, two otherwise (see [SingleColumn]).
      */
-    private var singleColumnChoice: Boolean? = SingleColumn.storedChoice(
-        prefs.contains(PREF_SINGLE_COLUMN),
-        prefs.getBoolean(PREF_SINGLE_COLUMN, false),
-    )
-    private val _singleColumn = MutableStateFlow(resolveSingleColumn())
-    val singleColumn: StateFlow<Boolean> = _singleColumn.asStateFlow()
+    private val _autoSingleColumn = MutableStateFlow(resolveAutoSingleColumn())
+    val autoSingleColumn: StateFlow<Boolean> = _autoSingleColumn.asStateFlow()
 
-    private fun resolveSingleColumn(): Boolean =
+    private fun resolveAutoSingleColumn(): Boolean =
         appContext.resources.configuration.let {
-            SingleColumn.resolve(singleColumnChoice, it.smallestScreenWidthDp, it.fontScale)
+            SingleColumn.resolve(null, it.smallestScreenWidthDp, it.fontScale)
         }
 
-    fun setSingleColumn(on: Boolean) {
-        singleColumnChoice = on
-        _singleColumn.value = on
-        prefs.edit().putBoolean(PREF_SINGLE_COLUMN, on).apply()
+    /**
+     * Re-applies the screen-size and font-size default after a configuration change (for example the
+     * system display or font size). Surfaces with a chosen number of columns are not affected.
+     */
+    fun refreshSingleColumnDefault() {
+        _autoSingleColumn.value = resolveAutoSingleColumn()
     }
 
     /**
-     * Re-applies the screen-size and font-size default after a configuration change (for example the system
-     * display or font size). Does nothing once the user has chosen.
+     * Grid size and name tags for each surface (Settings, on its own grid size card). The first launch after the
+     * update turns the old "Single column" choice (only written when the user flipped it, so a
+     * missing key means never set) into the matching grid sizes, so no layout changes.
      */
-    fun refreshSingleColumnDefault() {
-        if (singleColumnChoice == null) _singleColumn.value = resolveSingleColumn()
+    private val gridStore = GridSettingsStore(PrefsGridStore(prefs))
+    private val _gridSettings = MutableStateFlow(
+        gridStore.load(
+            SingleColumn.storedChoice(prefs.contains(PREF_SINGLE_COLUMN), prefs.getBoolean(PREF_SINGLE_COLUMN, false)),
+        ),
+    )
+    val gridSettings: StateFlow<GridSettings> = _gridSettings.asStateFlow()
+
+    fun setGridSpec(surface: GridSurface, spec: GridSpec) {
+        _gridSettings.update { it.with(surface, spec) }
+        gridStore.save(surface, spec)
+    }
+
+    /**
+     * "Rows" of the dock (Settings > Dock): how many rows the user chose, [DockRows.DEFAULT]
+     * (one, the dock as it always was) until changed. The screen may allow fewer right now (see
+     * [DockRows.maxRows]); the choice is kept as made, so it comes back on a taller screen.
+     */
+    private val _dockRows = MutableStateFlow(prefs.getInt(DockRows.PREF, DockRows.DEFAULT).coerceIn(1, DockRows.MAX))
+    val dockRows: StateFlow<Int> = _dockRows.asStateFlow()
+
+    /** Whether the dock's rows are on Auto (Settings > Dock > Grid size); the chosen rows above are kept as they were. */
+    private val _dockRowsAuto = MutableStateFlow(prefs.getBoolean(DockRows.PREF_AUTO, false))
+    val dockRowsAuto: StateFlow<Boolean> = _dockRowsAuto.asStateFlow()
+
+    fun setDockRowsAuto(auto: Boolean) {
+        _dockRowsAuto.value = auto
+        prefs.edit().putBoolean(DockRows.PREF_AUTO, auto).apply()
+    }
+
+    fun setDockRows(rows: Int) {
+        val value = rows.coerceIn(1, DockRows.MAX)
+        _dockRows.value = value
+        prefs.edit().putInt(DockRows.PREF, value).apply()
     }
 
     /**
@@ -154,6 +190,54 @@ class AppRepository(
     fun setLeftHanded(on: Boolean) {
         _leftHanded.value = on
         prefs.edit().putBoolean(PREF_LEFT_HANDED, on).apply()
+    }
+
+    /**
+     * "Home mode": what the area above the dock shows while nothing is typed. The first launch after the
+     * update saves the mode each user has (History when never chosen), and a new install starts in Grid
+     * with a grid size for its screen and a seeded first page (see [HomeModeMigration]).
+     */
+    private val _homeMode = MutableStateFlow(migrateHomeMode())
+
+    private fun migrateHomeMode(): HomeMode {
+        val plan = HomeModeMigration.plan(
+            migrated = prefs.getBoolean(HomeModeMigration.PREF_MIGRATED, false),
+            savedId = prefs.getString(PREF_HOME_MODE, null),
+            newInstall = newInstall,
+        )
+        if (plan.firstRun) {
+            val spec = GridSize.firstRunHome(appContext.resources.configuration.smallestScreenWidthDp)
+            setGridSpec(GridSurface.Home, spec)
+        }
+        if (!prefs.getBoolean(HomeModeMigration.PREF_MIGRATED, false)) {
+            prefs.edit().apply {
+                plan.write?.let { putString(PREF_HOME_MODE, it.id) }
+                if (plan.firstRun) putBoolean(HomeModeMigration.PREF_SEED_PENDING, true)
+                putBoolean(HomeModeMigration.PREF_MIGRATED, true)
+            }.apply()
+        }
+        return HomeMode.fromId(prefs.getString(PREF_HOME_MODE, null))
+    }
+
+    /** Whether a new install's first Grid page still has to be seeded. */
+    fun homeSeedPending(): Boolean = prefs.getBoolean(HomeModeMigration.PREF_SEED_PENDING, false)
+
+    /** The first Grid page was seeded (or there was nothing to seed it with that time). */
+    fun homeSeedDone() = prefs.edit().remove(HomeModeMigration.PREF_SEED_PENDING).apply()
+    val homeMode: StateFlow<HomeMode> = _homeMode.asStateFlow()
+
+    fun setHomeMode(mode: HomeMode) {
+        _homeMode.value = mode
+        prefs.edit().putString(PREF_HOME_MODE, mode.id).apply()
+    }
+
+    /** "Dock order": how the dock's favorites are ordered. Custom (the user's own order) by default. */
+    private val _dockSort = MutableStateFlow(DockSort.fromId(prefs.getString(PREF_DOCK_SORT, null)))
+    val dockSort: StateFlow<DockSort> = _dockSort.asStateFlow()
+
+    fun setDockSort(mode: DockSort) {
+        _dockSort.value = mode
+        prefs.edit().putString(PREF_DOCK_SORT, mode.id).apply()
     }
 
     /** "Max history": how many entries the History page shows; null = as many as fit on the screen. */
@@ -372,7 +456,18 @@ class AppRepository(
 
     fun setForceShape(force: Boolean) = updateStyle { it.copy(force = force) }
 
-    fun setColoredCards(on: Boolean) = updateStyle { it.copy(coloredCards = on) }
+    fun setCardBackground(mode: CardBackground) = updateStyle { it.copy(cardBackground = mode) }
+
+    private val _customCardColor = MutableStateFlow(prefs.getInt(CardBackground.PREF_CUSTOM_COLOR, CardBackground.DEFAULT_CUSTOM_COLOR))
+
+    /** The colour of every card when the card background is Custom. */
+    val customCardColor: StateFlow<Int> = _customCardColor.asStateFlow()
+
+    fun setCustomCardColor(color: Int) {
+        val opaque = color or (0xFF shl 24)
+        _customCardColor.value = opaque
+        prefs.edit().putInt(CardBackground.PREF_CUSTOM_COLOR, opaque).apply()
+    }
 
     /**
      * Reads the saved icon options. A saved "Full card" shape (0.3.1 to 0.6.0) becomes Colored cards
@@ -388,12 +483,20 @@ class AppRepository(
             ),
             shape = savedShape?.let { name -> IconShape.entries.firstOrNull { it.name == name } } ?: IconShape.System,
             force = prefs.getBoolean(PREF_ICON_FORCE, false),
-            coloredCards = prefs.getBoolean(PREF_COLORED_CARDS, false) || legacyFullCard,
+            cardBackground = CardBackground.resolve(
+                prefs.getString(CardBackground.PREF, null),
+                prefs.getBoolean(PREF_COLORED_CARDS, false),
+                legacyFullCard,
+            ),
         )
-        if (legacyFullCard) {
+        // Card background: write the migrated choice once, so later changes to the old toggle can't alter it.
+        val migrateCardBackground = CardBackground.entries.none { it.name == prefs.getString(CardBackground.PREF, null) }
+        if (legacyFullCard || migrateCardBackground) {
             prefs.edit()
-                .putString(PREF_ICON_SHAPE, style.shape.name)
-                .putBoolean(PREF_COLORED_CARDS, true)
+                .apply {
+                    if (legacyFullCard) putString(PREF_ICON_SHAPE, style.shape.name).putBoolean(PREF_COLORED_CARDS, true)
+                    if (migrateCardBackground) putString(CardBackground.PREF, style.cardBackground.name)
+                }
                 .apply()
         }
         return style
@@ -406,6 +509,8 @@ class AppRepository(
             .putBoolean(PREF_ICON_LARGE, style.large)
             .putString(PREF_ICON_SHAPE, style.shape.name)
             .putBoolean(PREF_ICON_FORCE, style.force)
+            .putString(CardBackground.PREF, style.cardBackground.name)
+            // Kept in step for older versions reading the former toggle.
             .putBoolean(PREF_COLORED_CARDS, style.coloredCards)
             .apply()
         _iconStyle.value = style
@@ -569,19 +674,28 @@ class AppRepository(
             iconCache.get(key) ?: run {
                 val cfg = config
                 val icon = runCatching {
-                    val avatar = avatar(cfg.sizePx)
+                    // Cut to the icon shape like an app icon; the random teardrop keeps one corner per contact.
+                    val shaped = shaper.renderContact(avatar(cfg.sizePx), cfg.style, key.hashCode(), cfg.sizePx)
                     val fill = if (!cfg.style.coloredCards) null else contactCardFill(
                         photo(contact)?.let { own ->
                             val small = Bitmap.createScaledBitmap(own, 96, 96, true)
                             ContactCardColors.fromPhoto(small).also { if (small !== own) small.recycle() }
                         },
                     )
-                    RenderedIcon(avatar, contactFill = fill)
+                    RenderedIcon(shaped, contactFill = fill)
                 }.getOrNull()
                 if (icon != null && cfg === config) cfg.cache.put(key, icon)
                 icon
             }
         }
+    }
+
+    /**
+     * A contact picture shown outside the grids (the contact card, the picture chooser), cut to the
+     * current icon shape like the contact's grid icon. Keeps the picture's own size.
+     */
+    suspend fun shapeContactPicture(key: String, picture: Bitmap): Bitmap = withContext(Dispatchers.IO) {
+        runCatching { shaper.renderContact(picture, config.style, key.hashCode()) }.getOrDefault(picture)
     }
 
     /** Caches an unshaped bitmap (contact photo, badge) under [key]. [bitmap] runs on the IO dispatcher. */
@@ -696,7 +810,23 @@ class AppRepository(
         }
     }
 
-    private companion object {
+    /** [GridStore] over the launcher's SharedPreferences. */
+    private class PrefsGridStore(private val prefs: android.content.SharedPreferences) : GridStore {
+        override fun contains(key: String) = prefs.contains(key)
+        override fun getInt(key: String) = prefs.getInt(key, 0)
+        override fun getBoolean(key: String, default: Boolean) = prefs.getBoolean(key, default)
+        override fun edit(block: GridStoreEditor.() -> Unit) {
+            val editor = prefs.edit()
+            object : GridStoreEditor {
+                override fun putInt(key: String, value: Int) { editor.putInt(key, value) }
+                override fun putBoolean(key: String, value: Boolean) { editor.putBoolean(key, value) }
+                override fun remove(key: String) { editor.remove(key) }
+            }.block()
+            editor.apply()
+        }
+    }
+
+    internal companion object {
         const val PREF_ICON_PACK = "icon_pack"
         const val PREF_HISTORY_MAX = "history_max"
         const val ICON_CACHE_SIZE = 384
@@ -709,6 +839,8 @@ class AppRepository(
         const val PREF_FORCE_PORTRAIT = "force_portrait"
         const val PREF_SINGLE_COLUMN = "single_column"
         const val PREF_LEFT_HANDED = "left_handed"
+        const val PREF_DOCK_SORT = "dock_sort"
+        const val PREF_HOME_MODE = "home_mode"
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"

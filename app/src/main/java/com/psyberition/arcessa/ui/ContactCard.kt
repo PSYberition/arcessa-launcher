@@ -58,6 +58,16 @@ import com.psyberition.arcessa.data.ActionOption
 import com.psyberition.arcessa.data.ActionStep
 import com.psyberition.arcessa.data.ContactAction
 import com.psyberition.arcessa.data.ContactActionOptions
+import com.psyberition.arcessa.data.LinkedShortcut
+import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.LinkedShortcuts
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The mini contact card: a big picture and name, a call and a message button per number, the
@@ -86,12 +96,15 @@ fun ContactCardDialog(
     val canChoosePicture = linked.isNotEmpty() || ContactPhotos.hasChoice(photoOptions)
 
     // The contact's own numbers, emails and addresses, plus those of contacts linked to it, without repeats.
-    val details by produceState(ContactDetails(emptyList(), emptyList()), contact.key, linked) {
+    val loadedDetails by produceState<ContactDetails?>(null, contact.key, linked) {
         val all = listOf(contact) + linked.mapNotNull { dir.contact(it) }
         val parts = ArrayList<ContactDetails>()
         for (c in all) parts += vm.contactDetails(c)
         value = mergeContactDetails(parts)
     }
+    val details = loadedDetails ?: ContactDetails(emptyList(), emptyList())
+    // The dialer and SMS app, to tell which linked shortcuts the Call and Message buttons already cover.
+    val systemPackages by produceState<Map<ContactAction, String>?>(null) { value = vm.systemPackages() }
 
     // Direct calling: ACTION_CALL when CALL_PHONE is granted; otherwise ask once, and fall back to
     // the dialer if it's denied. The number waiting for the permission result.
@@ -171,7 +184,8 @@ fun ContactCardDialog(
             Box {
                 Box(
                     Modifier
-                        .clip(if (choice == null) CircleShape else RoundedCornerShape(24.dp))
+                        // A contact picture already carries the icon shape; a linked item's icon keeps its rounded box.
+                        .then(if (choice == null) Modifier else Modifier.clip(RoundedCornerShape(24.dp)))
                         .then(if (canChoosePicture) Modifier.clickable(onClickLabel = "Choose picture", onClick = onChoosePhoto) else Modifier),
                 ) {
                     BigPicture(contact, choice, pick, vm)
@@ -239,7 +253,13 @@ fun ContactCardDialog(
                 )
             }
 
-            if (linked.isNotEmpty()) {
+            val system = systemPackages
+            // Wait for the numbers and the system apps, so nothing shows up and then disappears again.
+            if (linked.isNotEmpty() && loadedDetails != null && system != null) {
+                val split = remember(linked, system, details.phones.isNotEmpty(), dir) {
+                    LinkedShortcuts.split(linked, { vm.linkedShortcut(dir, it) }, system, hasButtons = details.phones.isNotEmpty())
+                }
+                var showCovered by remember(contact.key) { mutableStateOf(false) }
                 Spacer(Modifier.size(14.dp))
                 val handedness = LocalHandedness.current
                 Text(
@@ -250,23 +270,46 @@ fun ContactCardDialog(
                     textAlign = handedness.textAlign,
                 )
                 Spacer(Modifier.size(6.dp))
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, handedness.horizontalAlignment),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (key in linked) {
-                        LinkedChip(
-                            key = key,
-                            label = dir.labelOf(key).orEmpty(),
-                            vm = vm,
-                            onOpen = {
-                                vm.openLinked(key, contact.key)
-                                onDismiss()
-                            },
-                            onUnlink = { vm.unlink(key) },
+                for (key in split.rows) {
+                    val shortcut = vm.linkedShortcut(dir, key) ?: continue
+                    LinkedShortcutRow(
+                        key = key,
+                        label = shortcut.label,
+                        appLabel = shortcut.appLabel,
+                        openDescription = LinkedShortcuts.openDescription(shortcut, contact.name),
+                        unlinkDescription = LinkedShortcuts.unlinkDescription(shortcut, contact.name),
+                        vm = vm,
+                        onOpen = {
+                            vm.openLinked(key, contact.key)
+                            onDismiss()
+                        },
+                        onUnlink = { vm.unlink(key) },
+                    )
+                }
+                if (split.chips.isNotEmpty()) {
+                    LinkedChips(split.chips, contact, dir, vm, onDismiss)
+                }
+                if (split.covered.isNotEmpty()) {
+                    val count = split.covered.size
+                    val title = if (count == 1) "1 shortcut is covered by Call and Message" else "$count shortcuts are covered by Call and Message"
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClickLabel = if (showCovered) "Hide covered shortcuts" else "Show covered shortcuts") { showCovered = !showCovered }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (handedness == Handedness.Right) Arrangement.End else Arrangement.Start,
+                    ) {
+                        Text(
+                            if (showCovered) "$title: hide" else "$title: show",
+                            color = LocalSurface.current.contentMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = handedness.textAlign,
                         )
                     }
+                    if (showCovered) LinkedChips(split.covered, contact, dir, vm, onDismiss)
                 }
             }
 
@@ -295,7 +338,7 @@ private fun BigPicture(contact: ContactEntry, choice: String?, pick: PhotoSource
     }
     val shown = bitmap
     if (shown != null) {
-        Image(shown, contentDescription = contact.name, modifier = Modifier.size(96.dp).clip(CircleShape))
+        Image(shown, contentDescription = contact.name, modifier = Modifier.size(96.dp))
     } else {
         Spacer(Modifier.size(96.dp))
     }
@@ -344,33 +387,194 @@ private fun ContactLine(
     }
 }
 
+/** Linked items as small chips (tap to open, x to unlink): apps, contacts, custom links, other shortcuts. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LinkedChip(key: String, label: String, vm: AppListViewModel, onOpen: () -> Unit, onUnlink: () -> Unit) {
+private fun LinkedChips(keys: List<String>, contact: ContactEntry, dir: Directory, vm: AppListViewModel, onDismiss: () -> Unit) {
+    val handedness = LocalHandedness.current
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, handedness.horizontalAlignment),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val freeArrange = vm.homeMode.collectAsState().value == com.psyberition.arcessa.data.HomeMode.Grid
+        val homeKeys by vm.homeKeys.collectAsState()
+        for (key in keys) {
+            // A custom link can stand on the home page by itself (Free arrange): the chip gets a Home button.
+            val customItem = if (freeArrange) dir.custom(key)?.let(::CustomLinkItem) else null
+            val onHome = customItem != null && vm.isOnHome(customItem, homeKeys)
+            LinkedChip(
+                key = key,
+                label = dir.labelOf(key).orEmpty(),
+                vm = vm,
+                onHome = customItem?.let { item ->
+                    onHome to { if (onHome) vm.removeFromHome(item) else vm.addToHome(item) }
+                },
+                onOpen = {
+                    vm.openLinked(key, contact.key)
+                    onDismiss()
+                },
+                onUnlink = { vm.unlink(key) },
+            )
+        }
+    }
+}
+
+/**
+ * A per-person calling or messaging shortcut (a Discord DM, a chat of another app) as a full row like
+ * [ContactLine]: the shortcut's icon, its name and the app's name, at least 48dp tall. Unlink is its
+ * own 48dp button on the side away from the thumb, so it never shrinks the row. Right-handed: unlink on
+ * the left edge, icon on the right (thumb) edge; left-handed: mirrored.
+ */
+@Composable
+private fun LinkedShortcutRow(
+    key: String,
+    label: String,
+    appLabel: String,
+    openDescription: String,
+    unlinkDescription: String,
+    vm: AppListViewModel,
+    onOpen: () -> Unit,
+    onUnlink: () -> Unit,
+) {
+    val unlinkFirst = isUnlinkFirst()
+    @Composable
+    fun Unlink() = RoundIconButton(
+        R.drawable.ic_close, unlinkDescription, onUnlink,
+        modifier = Modifier.semantics { traversalIndex = 1f }, size = 48.dp, iconSize = 20.dp,
+    )
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (unlinkFirst) {
+            Unlink()
+            Spacer(Modifier.width(8.dp))
+        }
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(LocalSurface.current.control)
+                .clickable(onClickLabel = openDescription, onClick = onOpen)
+                // One announcement for the whole row: the person and the app, not the two texts apart.
+                .clearAndSetSemantics { contentDescription = openDescription; traversalIndex = 0f }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!unlinkFirst) {
+                KeyIcon(key, vm, 36.dp, fallbackRes = R.drawable.ic_link)
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    color = LocalSurface.current.content,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    appLabel,
+                    color = LocalSurface.current.contentMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (unlinkFirst) {
+                Spacer(Modifier.width(12.dp))
+                KeyIcon(key, vm, 36.dp, fallbackRes = R.drawable.ic_link)
+            }
+        }
+        if (!unlinkFirst) {
+            Spacer(Modifier.width(8.dp))
+            Unlink()
+        }
+    }
+}
+
+@Composable
+private fun LinkedChip(
+    key: String,
+    label: String,
+    vm: AppListViewModel,
+    onOpen: () -> Unit,
+    onUnlink: () -> Unit,
+    /** For a custom link while Home can hold it: whether it is on Home now, and the toggle. */
+    onHome: Pair<Boolean, () -> Unit>? = null,
+) {
+    // The X goes on the side away from the thumb (left for right-handed), the icon leads from the thumb side.
+    val unlinkFirst = isUnlinkFirst()
     Row(
         Modifier
             .clip(RoundedCornerShape(22.dp))
             .background(LocalSurface.current.control)
             .clickable(onClick = onOpen)
-            .padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            .semantics { traversalIndex = 0f }
+            .padding(
+                start = if (unlinkFirst) 4.dp else 8.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+                end = if (unlinkFirst) 8.dp else 4.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        KeyIcon(key, vm, 28.dp, fallbackRes = R.drawable.ic_link)
-        Spacer(Modifier.width(8.dp))
+        @Composable
+        fun Unlink() {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape)
+                    .semantics { traversalIndex = 1f }
+                    .clickable(onClick = onUnlink),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_close), "Unlink $label",
+                    colorFilter = ColorFilter.tint(LocalSurface.current.contentMuted), modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        if (unlinkFirst) {
+            Unlink()
+            Spacer(Modifier.width(4.dp))
+        } else {
+            KeyIcon(key, vm, 28.dp, fallbackRes = R.drawable.ic_link)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             label,
             Modifier.padding(end = 4.dp).widthIn(max = 140.dp),
             color = LocalSurface.current.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onUnlink),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painterResource(R.drawable.ic_close), "Unlink $label",
-                colorFilter = ColorFilter.tint(LocalSurface.current.contentMuted), modifier = Modifier.size(16.dp),
-            )
+        if (onHome != null) {
+            val (on, toggle) = onHome
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).clickable(onClick = toggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_home), if (on) "Remove $label from Home" else "Add $label to Home",
+                    colorFilter = ColorFilter.tint(if (on) LocalSurface.current.content else LocalSurface.current.contentMuted),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        if (unlinkFirst) {
+            Spacer(Modifier.width(8.dp))
+            KeyIcon(key, vm, 28.dp, fallbackRes = R.drawable.ic_link)
+        } else {
+            Unlink()
         }
     }
+}
+
+/**
+ * Whether the unlink X is a row's first child: it goes on the physical side away from the thumb
+ * ([HandOrder.destructiveOnLeft]). A row's first child is drawn on the left, but on the right in RTL
+ * layouts, so that is flipped there to keep the X on the same physical side.
+ */
+@Composable
+private fun isUnlinkFirst(): Boolean {
+    val onLeft = HandOrder.destructiveOnLeft(LocalHandedness.current == Handedness.Left)
+    return if (LocalLayoutDirection.current == LayoutDirection.Rtl) !onLeft else onLeft
 }
 
 /**
@@ -413,13 +617,13 @@ fun PhotoChooserDialog(
     }
 }
 
-/** A round avatar bitmap from [load] (off the main thread), shown at the size of a picker row's icon. */
+/** A contact avatar bitmap from [load] (off the main thread, already cut to the icon shape), shown at the size of a picker row's icon. */
 @Composable
 private fun AvatarImage(key: Any, load: suspend () -> android.graphics.Bitmap) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, key) { value = load().asImageBitmap() }
     val shown = bitmap
     if (shown != null) {
-        Image(shown, contentDescription = null, modifier = Modifier.size(32.dp).clip(CircleShape))
+        Image(shown, contentDescription = null, modifier = Modifier.size(32.dp))
     } else {
         Spacer(Modifier.size(32.dp))
     }
