@@ -105,5 +105,22 @@ data class DockGrid(val columns: Int, val rows: Int, val slotCount: Int, val use
             val columns = (if (r > 1) perRow else fixedColumns ?: perRow).coerceAtLeast(1)
             return DockGrid(columns, r, maxOf(content, columns * r), SlotPlacement.usedRows(content, columns, r))
         }
+
+        /**
+         * Dock > Grid size > Dynamic (#74): the fixed grid is ignored and the cards share the dock's width
+         * evenly. [content] favorites take as few rows as hold them at [fit] a row, and those rows split them
+         * evenly (7 with 5 fitting: two rows of 4), so the cards are as wide as they can be.
+         */
+        fun dynamic(content: Int, fit: Int): DockGrid {
+            val n = content.coerceAtLeast(0)
+            val perRow = fit.coerceAtLeast(1)
+            if (n <= perRow) {
+                val c = n.coerceAtLeast(1)
+                return DockGrid(c, 1, c, if (n > 0) 1 else 0)
+            }
+            val rows = (n + perRow - 1) / perRow
+            val columns = (n + rows - 1) / rows
+            return DockGrid(columns, rows, columns * rows, rows)
+        }
     }
 }

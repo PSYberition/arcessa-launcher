@@ -113,7 +113,9 @@ fun HistoryScreen(
     val listColumns = ScreenSpecs.listColumns(listSurface, listSpec, autoSingleColumn, smallestWidth)
     val homeSpec = grid[GridSurface.Home]
     val dockSpec = grid[GridSurface.Dock]
-    val dockSlots = GridSize.clamp(dockSpec.columns, smallestWidth)
+    // Dynamic (#74): the fixed grid is ignored and the cards share the width (see DockGrid.dynamic).
+    val dockDynamic by viewModel.dockDynamic.collectAsState()
+    val dockSlots = if (dockDynamic) null else GridSize.clamp(dockSpec.columns, smallestWidth)
     val dockIconSize = dockSlots?.let { gridIconSize(iconSize, it) } ?: iconSize
 
     // The favorites dock: capped to what fits, hidden when empty.
@@ -132,8 +134,9 @@ fun HistoryScreen(
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
     // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
-    val dockItems = remember(dockSlotItems) { DockSlots.drawn(dockSlotItems) }
-    val dockGrid = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
+    // Dynamic packs the favorites (no empty slots) and spreads them evenly over as few rows as hold them.
+    val dockItems = remember(dockSlotItems, dockDynamic) { DockSlots.drawn(dockSlotItems).let { if (dockDynamic) it.filterNotNull() else it } }
+    val dockGrid = if (dockDynamic) DockGrid.dynamic(dockItems.size, capacity) else DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
     val dockUsedRows = dockGrid.usedRows
     // An empty dock draws nothing, so its Auto size is what it would have: the columns a row has and its rows.
     val dockDrawnColumns = if (dockItems.isEmpty()) dockPerRow else dockGrid.columns
@@ -327,8 +330,8 @@ fun HistoryScreen(
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
-                    rows = dockRows,
-                    perRow = dockPerRow,
+                    rows = if (dockDynamic) dockGrid.rows else dockRows,
+                    perRow = if (dockDynamic) dockGrid.columns else dockPerRow,
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
