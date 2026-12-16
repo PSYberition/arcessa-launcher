@@ -16,7 +16,7 @@ import org.junit.Test
 
 /** The Border toggle: an outline independent of the surface style, off by default; Transparent has no fill and no outline. */
 class SurfaceBorderTest {
-    private val styles = listOf(SurfaceStyle.Amoled, SurfaceStyle.Dark, SurfaceStyle.Transparent, SurfaceStyle.Light, SurfaceStyle.Flashbang)
+    private val styles = listOf(SurfaceStyle.Dark, SurfaceStyle.Transparent, SurfaceStyle.Custom)
 
     @Test fun transparentHasNoFillAndNoOutlineOfItsOwn() {
         val t = SurfaceStyle.Transparent.palette
@@ -54,7 +54,7 @@ class SurfaceBorderTest {
         val ids = all.map { it.id }
         // The list runs bottom-up, so the row just after Surface style on screen is listed just before it..
         val border = ids.indexOf(SettingId.SurfaceBorder)
-        assertEquals(ids.indexOf(SettingId.SurfaceStyle) - 1, border)
+        assertEquals(ids.indexOf(SettingId.SurfaceStyle) + 1, border)
         assertEquals(SettingKind.Toggle, all[border].kind)
         assertFalse(all[border].checked)
         val on = buildSettingEntries(isDefaultLauncher = true, iconPackLabel = "System", style = com.psyberition.arcessa.data.IconStyle(), app = AppInfo("Arcessa", "1.0", 1L, "com.psyberition.arcessa"), surfaceBorder = true)

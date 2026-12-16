@@ -65,12 +65,14 @@ class GridSizeTest {
         val grid = GridSettingsStore(store)
         grid.load(singleColumnChoice = true)
         grid.save(GridSurface.History, GridSpec(columns = 4, labels = false))
+        grid.saveLabels(GridSurface.History, false)
         // A later launch, with the old key still saying single column, keeps the user's new choice.
         val again = grid.load(singleColumnChoice = true)
         assertEquals(GridSpec(4, false), again[GridSurface.History])
         assertEquals(1, again[GridSurface.Drawer].columns)
         // The first load writes the hidden apps copy and the grid size migration; the second writes nothing.
-        assertEquals(3, store.edits)
+        // (plus the one-time name tags migration and the explicit name tags save)
+        assertEquals(5, store.edits)
     }
 
     @Test fun migrationKeepsAValueAlreadyThere() {
@@ -81,9 +83,15 @@ class GridSizeTest {
     }
 
     @Test fun nameTagDefaults() {
+        // 1.6: a fresh install has every screen on Auto, which follows the Cards default (on).
         val settings = GridSettingsStore(MapStore()).load(null)
         assertTrue(settings[GridSurface.Home].labels)
-        assertFalse(settings[GridSurface.Dock].labels)
+        assertTrue(settings[GridSurface.Dock].labels)
+        assertNull(settings.labelChoice(GridSurface.Dock))
+        // An install from before 1.6 keeps its dock without names.
+        val existing = GridSettingsStore(MapStore(mutableMapOf(GridSize.PREF_MIGRATED to true))).load(null)
+        assertFalse(existing[GridSurface.Dock].labels)
+        assertEquals(false, existing.labelChoice(GridSurface.Dock))
         for (surface in lists) assertTrue(settings[surface].labels)
     }
 

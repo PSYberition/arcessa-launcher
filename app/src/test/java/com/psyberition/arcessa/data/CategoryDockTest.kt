@@ -38,7 +38,7 @@ class CategoryDockTest {
         assertEquals(listOf(listOf(General, Cards, Home, Dock, Search, Drawer), listOf(Defaults, System)), CategoryDock.pages(6))
         assertEquals(listOf(listOf(General, Cards, Home), listOf(Dock, Search, Drawer), listOf(Defaults, System)), CategoryDock.pages(3))
         assertEquals(8, CategoryDock.pages(1).size)
-        assertEquals(listOf(Defaults, System), CategoryDock.pages(4).last())
+        assertEquals(listOf(Search, Drawer, Defaults, System), CategoryDock.pages(4).last())
     }
 
     @Test

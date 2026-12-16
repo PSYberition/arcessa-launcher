@@ -18,7 +18,7 @@ class SurfaceStyleTest {
     }
 
     @Test fun explicitChoiceAlwaysWins() {
-        for (style in listOf(SurfaceStyle.Amoled, SurfaceStyle.Dark, SurfaceStyle.Transparent, SurfaceStyle.Light, SurfaceStyle.Flashbang)) {
+        for (style in listOf(SurfaceStyle.Dark, SurfaceStyle.Transparent, SurfaceStyle.Custom)) {
             assertEquals(style, SurfaceStyle.resolve(style.name, 36))
             assertEquals(style, SurfaceStyle.resolve(style.name, 28))
         }
@@ -37,7 +37,7 @@ class SurfaceStyleTest {
     @Test fun forYouIsHiddenBelowAndroid12() {
         assertFalse(SurfaceStyle.ForYou in SurfaceStyle.available(30))
         assertTrue(SurfaceStyle.ForYou in SurfaceStyle.available(31))
-        assertEquals(5, SurfaceStyle.available(30).size)
-        assertEquals(6, SurfaceStyle.available(31).size)
+        assertEquals(3, SurfaceStyle.available(30).size)
+        assertEquals(4, SurfaceStyle.available(31).size)
     }
 }
