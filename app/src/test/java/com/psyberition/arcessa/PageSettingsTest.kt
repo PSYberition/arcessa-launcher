@@ -264,4 +264,28 @@ class PageSettingsTest {
         val ids = all.map { it.id }
         assertEquals("header_dock", ids.drop(ids.indexOf(target)).first { it.startsWith("header_") })
     }
+
+    // ---- Turning Auto off keeps the size on screen (#58 review) ----
+
+    @Test fun turningDockAutoOffKeepsTheSizeShown() {
+        // Auto rows drawn as 4 x 2 (the Auto max is 3): off keeps 2 rows, not the 3 the card sends.
+        val dock = card(GridSurface.Dock)
+        val rowsOff = dock.spec(rows = GridPicker.toggleRowsAuto(dock.copy(rows = null)))
+        assertEquals(3, rowsOff.rows)
+        val kept = GridPicker.dockAutoOff(columnsWereAuto = true, rowsWereAuto = true, next = rowsOff, shownColumns = 4, shownRows = 2, maxColumns = 6, maxRows = 3)
+        assertEquals(GridSpec(columns = null, rows = 2, labels = rowsOff.labels), kept)
+        // Auto columns drawn as 3 on one row: off keeps 3, not the 5 that fit.
+        val colsOff = dock.spec(columns = GridPicker.toggleColumnsAuto(dock))
+        assertEquals(5, colsOff.columns)
+        val keptCols = GridPicker.dockAutoOff(columnsWereAuto = true, rowsWereAuto = false, next = colsOff, shownColumns = 3, shownRows = 1, maxColumns = 6, maxRows = 3)
+        assertEquals(3, keptCols.columns)
+        assertEquals(colsOff.rows, keptCols.rows)
+        // A tap that takes both axes off Auto picks the tapped cell.
+        val tap = GridSpec(columns = 2, rows = 3, labels = dock.labels)
+        assertEquals(tap, GridPicker.dockAutoOff(true, true, tap, shownColumns = 4, shownRows = 2, maxColumns = 6, maxRows = 3))
+        // Turning Auto on, or changing a fixed size, is left alone; unmeasured keeps what the card sent.
+        val on = GridSpec(columns = null, rows = null, labels = dock.labels)
+        assertEquals(on, GridPicker.dockAutoOff(false, false, on, 4, 2, 6, 3))
+        assertEquals(rowsOff, GridPicker.dockAutoOff(true, true, rowsOff, shownColumns = null, shownRows = null, maxColumns = 6, maxRows = 3))
+    }
 }

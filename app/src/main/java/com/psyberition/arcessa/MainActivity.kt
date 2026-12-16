@@ -115,6 +115,7 @@ import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.DockFullSnackbar
 import com.psyberition.arcessa.data.GridEnv
+import com.psyberition.arcessa.data.GridPicker
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
@@ -1083,8 +1084,18 @@ private fun SettingsScreen(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
                 // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
-                viewModel.setGridSpec(surface, spec.copy(rows = null))
-                val rows = spec.rows
+                val shown = viewModel.dockShownSize
+                val frozen = GridPicker.dockAutoOff(
+                    columnsWereAuto = gridSettings[GridSurface.Dock].columns == null,
+                    rowsWereAuto = dockRowsAuto,
+                    next = spec,
+                    shownColumns = shown?.first,
+                    shownRows = shown?.second,
+                    maxColumns = viewModel.maxGridColumns(),
+                    maxRows = dockRowsMax,
+                )
+                viewModel.setGridSpec(surface, frozen.copy(rows = null))
+                val rows = frozen.rows
                 if (rows == null) {
                     viewModel.setDockRowsAuto(true)
                 } else {
