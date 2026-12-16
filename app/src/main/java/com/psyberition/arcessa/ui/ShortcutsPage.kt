@@ -151,7 +151,7 @@ fun ShortcutsScreen(
             val listState = rememberLazyListState()
             // The shared grid, packed, in one column like Settings. A collapsed app is its own card; an expanded
             // app and its shortcuts form one grouped (segmented) list with the grouped-card corners of Settings.
-            val groupCorners = remember(lines) { shortcutGroupCorners(lines.map { line -> (line as? ShortcutLine.App)?.takeIf { it.expanded }?.group?.appKey ?: (line as? ShortcutLine.Item)?.appKey }) }
+            val groupCorners = remember(lines) { lines.map { it.key }.zip(shortcutGroupCorners(lines.map { line -> (line as? ShortcutLine.App)?.takeIf { it.expanded }?.group?.appKey ?: (line as? ShortcutLine.Item)?.appKey })).toMap() }
             SharedGrid(
                 items = lines,
                 key = { it.key },
@@ -163,7 +163,7 @@ fun ShortcutsScreen(
                     bottom = padding.calculateBottomPadding(),
                 ),
             ) { line, _, _ ->
-                    val corners = groupCorners[lines.indexOf(line)]
+                    val corners = groupCorners.getValue(line.key)
                     when (line) {
                         is ShortcutLine.App -> {
                             val appOn = choices.isAppOn(line.group.appKey)

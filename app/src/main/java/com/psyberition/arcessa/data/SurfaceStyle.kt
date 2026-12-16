@@ -51,6 +51,17 @@ enum class SurfaceStyle(val label: String, val description: String) {
          * which becomes [Dark]. The key is only written when the user picks a style, so a missing key
          * means never set and gets [defaultFor].
          */
+
+        /**
+         * The one-time Border migration. Border did not exist before, so a missing [borderSaved] means it was
+         * never set. An existing user who had Transparent saved keeps that style's old faint outline by getting
+         * Border on; everyone else (a fresh install, or another saved style) gets Border off. Once Border is
+         * saved, the saved choice is returned as is and never overridden. The result is written on first load,
+         * so the migration runs only once.
+         */
+        fun migrateBorder(borderSaved: Boolean?, storedStyle: String?): Boolean =
+            borderSaved ?: (storedStyle == Transparent.name)
+
         fun resolve(stored: String?, sdkInt: Int): SurfaceStyle {
             if (stored in DROPPED) return Dark
             val chosen = entries.firstOrNull { it.name == stored } ?: return defaultFor(sdkInt)

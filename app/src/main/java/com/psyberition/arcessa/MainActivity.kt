@@ -95,7 +95,6 @@ import com.psyberition.arcessa.ui.CardIconSizeLarge
 import com.psyberition.arcessa.ui.cardHeight
 import com.psyberition.arcessa.ui.SearchBarBottomMargin
 import com.psyberition.arcessa.ui.DockGap
-import com.psyberition.arcessa.ui.CreditsPage
 import com.psyberition.arcessa.ui.AboutWindow
 import com.psyberition.arcessa.ui.ProvideAreaSurface
 import com.psyberition.arcessa.ui.LocalSurfaceChoices
@@ -167,7 +166,7 @@ import com.psyberition.arcessa.ui.rememberIconPacks
 import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
 
-private enum class Page { Home, Drawer, Settings, Credits, Hidden, Shortcuts }
+private enum class Page { Home, Drawer, Settings, Hidden, Shortcuts }
 
 /** A PIN prompt waiting for the user: [message] says why, [onResult] gets true once the PIN (or the device lock) was right. */
 private class PinRequest(val message: String, val onResult: (Boolean) -> Unit)
@@ -312,7 +311,6 @@ class MainActivity : FragmentActivity() {
         keepSystemBarIconsLight()
         viewModel.refreshSources()
         viewModel.refreshSingleColumnDefault()
-        viewModel.refreshLargeIconsDefault()
         updater.onResume()
         resumeTick.intValue++
         // Coming back from the uninstall prompt or App info is not "coming home": stay on the current page.
@@ -672,7 +670,6 @@ class MainActivity : FragmentActivity() {
                             isDefaultLauncher = remember(resume) { isDefaultLauncher() },
                             resumeTick = resume,
                             onBack = { page = Page.Home },
-                            onOpenCredits = { page = Page.Credits },
                             onSetDefault = ::openDefaultLauncherSettings,
                             onToggleContacts = ::toggleContacts,
                             onOpenShortcuts = { page = Page.Shortcuts },
@@ -698,13 +695,6 @@ class MainActivity : FragmentActivity() {
                         onToggleGlobal = ::toggleShortcuts,
                         onBack = { page = Page.Settings },
                     )
-                    Page.Credits -> {
-                        BackHandler { page = Page.Settings }
-                        CreditsPage(
-                            app = appInfo,
-                            onBack = { page = Page.Settings },
-                        )
-                    }
                 }
                 }
                 // Keep the update prompt above the search pill, the dock spot above it and the keyboard / navigation bar.
@@ -819,7 +809,6 @@ private fun SettingsScreen(
     isDefaultLauncher: Boolean,
     resumeTick: Int,
     onBack: () -> Unit,
-    onOpenCredits: () -> Unit,
     onSetDefault: () -> Unit,
     onToggleContacts: () -> Unit,
     onOpenShortcuts: () -> Unit,
@@ -923,7 +912,7 @@ private fun SettingsScreen(
     val dockShown = viewModel.dockShownSize
     val dockShownColumns = dockShown?.first
     val dockShownRows = dockShown?.second
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -937,7 +926,6 @@ private fun SettingsScreen(
             dockShownColumns = dockShownColumns,
             dockShownRows = dockShownRows,
             largeIcons = style.large,
-            coloredCards = style.coloredCards,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()
@@ -1213,7 +1201,6 @@ private fun SettingsScreen(
                 SettingId.DefaultSearch -> dialog = SettingsDialog.DefaultSearch
                 SettingId.SearchApps -> dialog = SettingsDialog.SearchApps
                 SettingId.Tags -> dialog = SettingsDialog.Tags
-                SettingId.LargeIcons -> viewModel.setLargeIcons(!style.large)
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
                 SettingId.CardBackground -> windowId = id
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)

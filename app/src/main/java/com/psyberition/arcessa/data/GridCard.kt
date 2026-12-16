@@ -20,9 +20,8 @@ data class GridEnv(
     /** The dock's size as drawn on screen (columns, rows), which leaving Auto on its wheels starts from. */
     val dockShownColumns: Int? = null,
     val dockShownRows: Int? = null,
-    /** Whether "Large icons" is on, and whether Colored cards is on: the preview draws icons as the screens do. */
+    /** Whether "Large icons" is on: the preview draws icons as the screens do. */
     val largeIcons: Boolean = false,
-    val coloredCards: Boolean = false,
 )
 
 /**
@@ -45,8 +44,8 @@ data class GridCardState(
     /** The size this surface is drawn at on screen right now, for an axis on Auto; null when not known. */
     val shownColumns: Int? = null,
     val shownRows: Int? = null,
+    /** Whether "Large icons" is on: the preview draws icons as the screens do. */
     val largeIcons: Boolean = false,
-    val coloredCards: Boolean = false,
 ) {
     /** The picked sizes as a [GridSpec], keeping the name tag choice. */
     fun spec(columns: Int? = this.columns, rows: Int? = this.rows): GridSpec =
@@ -72,7 +71,7 @@ object GridCards {
                 defaultColumns = home.columns, defaultRows = home.rows,
                 maxColumns = maxColumns, maxRows = GridSize.MAX_HOME_ROWS, rowsChoosable = true,
                 shownColumns = spec.columns ?: env.homeShownColumns, shownRows = spec.rows ?: env.homeShownRows,
-                largeIcons = env.largeIcons, coloredCards = env.coloredCards,
+                largeIcons = env.largeIcons,
             )
             GridSurface.Dock -> {
                 val maxRows = env.dockRowsMax.coerceIn(1, DockRows.MAX)
@@ -84,7 +83,7 @@ object GridCards {
                     maxColumns = maxColumns, maxRows = maxRows, rowsChoosable = true,
                     shownColumns = spec.columns ?: env.dockShownColumns ?: autoColumns,
                     shownRows = (if (env.dockRowsAuto) null else env.dockRows) ?: env.dockShownRows,
-                largeIcons = env.largeIcons, coloredCards = env.coloredCards,
+                largeIcons = env.largeIcons,
                 )
             }
             else -> GridCardState(
@@ -94,7 +93,7 @@ object GridCards {
                 defaultColumns = autoColumns, defaultRows = null,
                 maxColumns = maxColumns, maxRows = 1, rowsChoosable = false,
                 shownColumns = spec.columns ?: autoColumns,
-                largeIcons = env.largeIcons, coloredCards = env.coloredCards,
+                largeIcons = env.largeIcons,
             )
         }
     }
