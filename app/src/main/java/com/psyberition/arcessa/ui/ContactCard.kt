@@ -180,7 +180,8 @@ fun ContactCardDialog(
             Box {
                 Box(
                     Modifier
-                        .clip(if (choice == null) CircleShape else RoundedCornerShape(24.dp))
+                        // A contact picture already carries the icon shape; a linked item's icon keeps its rounded box.
+                        .then(if (choice == null) Modifier else Modifier.clip(RoundedCornerShape(24.dp)))
                         .then(if (canChoosePicture) Modifier.clickable(onClickLabel = "Choose picture", onClick = onChoosePhoto) else Modifier),
                 ) {
                     BigPicture(contact, choice, pick, vm)
@@ -333,7 +334,7 @@ private fun BigPicture(contact: ContactEntry, choice: String?, pick: PhotoSource
     }
     val shown = bitmap
     if (shown != null) {
-        Image(shown, contentDescription = contact.name, modifier = Modifier.size(96.dp).clip(CircleShape))
+        Image(shown, contentDescription = contact.name, modifier = Modifier.size(96.dp))
     } else {
         Spacer(Modifier.size(96.dp))
     }
@@ -574,13 +575,13 @@ fun PhotoChooserDialog(
     }
 }
 
-/** A round avatar bitmap from [load] (off the main thread), shown at the size of a picker row's icon. */
+/** A contact avatar bitmap from [load] (off the main thread, already cut to the icon shape), shown at the size of a picker row's icon. */
 @Composable
 private fun AvatarImage(key: Any, load: suspend () -> android.graphics.Bitmap) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, key) { value = load().asImageBitmap() }
     val shown = bitmap
     if (shown != null) {
-        Image(shown, contentDescription = null, modifier = Modifier.size(32.dp).clip(CircleShape))
+        Image(shown, contentDescription = null, modifier = Modifier.size(32.dp))
     } else {
         Spacer(Modifier.size(32.dp))
     }

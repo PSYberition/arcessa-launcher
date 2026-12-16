@@ -644,19 +644,28 @@ class AppRepository(
             iconCache.get(key) ?: run {
                 val cfg = config
                 val icon = runCatching {
-                    val avatar = avatar(cfg.sizePx)
+                    // Cut to the icon shape like an app icon; the random teardrop keeps one corner per contact.
+                    val shaped = shaper.renderContact(avatar(cfg.sizePx), cfg.style, key.hashCode(), cfg.sizePx)
                     val fill = if (!cfg.style.coloredCards) null else contactCardFill(
                         photo(contact)?.let { own ->
                             val small = Bitmap.createScaledBitmap(own, 96, 96, true)
                             ContactCardColors.fromPhoto(small).also { if (small !== own) small.recycle() }
                         },
                     )
-                    RenderedIcon(avatar, contactFill = fill)
+                    RenderedIcon(shaped, contactFill = fill)
                 }.getOrNull()
                 if (icon != null && cfg === config) cfg.cache.put(key, icon)
                 icon
             }
         }
+    }
+
+    /**
+     * A contact picture shown outside the grids (the contact card, the picture chooser), cut to the
+     * current icon shape like the contact's grid icon. Keeps the picture's own size.
+     */
+    suspend fun shapeContactPicture(key: String, picture: Bitmap): Bitmap = withContext(Dispatchers.IO) {
+        runCatching { shaper.renderContact(picture, config.style, key.hashCode()) }.getOrDefault(picture)
     }
 
     /** Caches an unshaped bitmap (contact photo, badge) under [key]. [bitmap] runs on the IO dispatcher. */
