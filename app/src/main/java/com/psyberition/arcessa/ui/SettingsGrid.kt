@@ -326,9 +326,9 @@ fun buildSettingEntries(
             iconRes = R.drawable.ic_image,
         ),
         SettingEntry(
-            SettingId.LeftHanded, "Lefty", SettingKind.Toggle, category = SettingsCategory.General,
+            SettingId.LeftHanded, "Lefty Mode", SettingKind.Toggle, category = SettingsCategory.General,
             description = "Mirror the layout for your left thumb",
-            keywords = "left handed lefty right handed hand mirror alignment side layout thumb",
+            keywords = "left handed lefty lefty mode right handed hand mirror alignment side layout thumb",
             checked = leftHanded,
         ),
         SettingEntry(

@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 /**
  * The shared three-position toggle for settings with two choices and Auto (#102): the two choices on
  * the ends and Auto in the centre. [value] is null for Auto, false for the first choice (Off) and true
- * for the second (On). [mirrored] (the toggle sits on the left edge, as for Lefty) swaps the ends, so the
+ * for the second (On). [mirrored] (the toggle sits on the left edge, as for Lefty Mode) swaps the ends, so the
  * less common choice (Off) stays on the side away from the thumb.
  *
  * It is the size of [MiniSwitch], so swapping one for the other never changes a card or panel. Tapping a
