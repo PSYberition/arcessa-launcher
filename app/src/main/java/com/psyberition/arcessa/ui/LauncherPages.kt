@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -715,6 +716,8 @@ fun HiddenAppsScreen(
     // The lock picker and what it leads to. The page is already unlocked while it is open.
     var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
     var confirmUnhideAll by remember { mutableStateOf(false) }
+    // The add picker (#112) that hides more apps. It lives on this screen, which only shows once unlocked.
+    var pickerOpen by remember { mutableStateOf(false) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -772,6 +775,19 @@ fun HiddenAppsScreen(
         )
         null -> Unit
     }
+    if (pickerOpen) {
+        HideAppsPickerDialog(
+            directory = directory,
+            columns = drawerColumns,
+            vm = viewModel,
+            iconEpoch = iconEpoch,
+            onHide = { keys ->
+                directory.appResults("").filterIsInstance<AppItem>().filter { it.key in keys }.forEach { viewModel.hideApp(it.app) }
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false },
+        )
+    }
     if (confirmUnhideAll) {
         UnhideAllDialog(
             count = directory.hiddenCount,
@@ -801,6 +817,16 @@ fun HiddenAppsScreen(
                 idleIcon = { RoundButtonGlyph(R.drawable.ic_back) },
                 onSearch = { items.firstOrNull()?.let(actions.onClick) },
                 searchDescription = "Open top hidden app",
+                // The add button (#112): in the search bar row, in the thumb's outer corner next to Back,
+                // so it never covers an app card. Its side comes from HandOrder: right-handed rows are
+                // mirrored, so the thumb is on the right. This screen only shows once unlocked.
+                extraButton = {
+                    RoundButton(
+                        description = "Hide more apps",
+                        onClick = { pickerOpen = true },
+                        icon = { RoundButtonGlyph(R.drawable.ic_add) },
+                    )
+                },
             )
         },
     ) { frost, padding ->
