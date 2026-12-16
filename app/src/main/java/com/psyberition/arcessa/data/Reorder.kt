@@ -1,5 +1,7 @@
 package com.psyberition.arcessa.data
 
+import androidx.compose.ui.unit.IntOffset
+
 /** The place of one slot, in any one coordinate space (the caller picks it, for example the screen). */
 class SlotRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val centerX: Float get() = (left + right) / 2f
@@ -95,4 +97,12 @@ object Reorder {
         settlesAfterDrop(cancel, outside) -> Release.SETTLE_BACK
         else -> Release.SNAP
     }
+
+    /**
+     * How far a slot is drawn from where it is laid out: nothing for a snapping slot (lifted, or just
+     * dropped), which is drawn in its laid-out slot in the very frame it gets there, and nothing before
+     * its first placement. Otherwise the rest of its ease from [animated] to [target].
+     */
+    fun placementShift(snap: Boolean, ready: Boolean, animated: IntOffset, target: IntOffset?): IntOffset =
+        if (snap || !ready || target == null) IntOffset.Zero else animated - target
 }
