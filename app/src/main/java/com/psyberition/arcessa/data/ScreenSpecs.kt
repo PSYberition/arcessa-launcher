@@ -68,6 +68,9 @@ object ScreenSpecs {
         GridSurface.Settings -> settings
     }
 
+    /** The grid size the hidden apps list draws with: the app drawer's, or the search results' while searching within it. */
+    fun hiddenAppsGridSurface(searching: Boolean): GridSurface = if (searching) GridSurface.Results else GridSurface.Drawer
+
     /**
      * The columns a packed card list draws: fixed for Settings, otherwise the chosen number (capped for
      * the screen) or Auto's screen-size default (see [GridSize.listColumns]).

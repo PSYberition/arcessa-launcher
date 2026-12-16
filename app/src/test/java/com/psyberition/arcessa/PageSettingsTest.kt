@@ -13,6 +13,7 @@ import com.psyberition.arcessa.data.GridSettings
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.ui.AppInfo
 import com.psyberition.arcessa.ui.SettingId
@@ -169,7 +170,7 @@ class PageSettingsTest {
             GridSurface.Home to "header_home", GridSurface.Dock to "header_dock", GridSurface.History to "header_history",
             GridSurface.Drawer to "header_drawer", GridSurface.Results to "header_results", GridSurface.HiddenApps to "header_hidden_apps",
         )
-        for (surface in GridSurface.entries.filter { it.configurable }) {
+        for (surface in GridSurface.entries.filter { it.configurable && it != GridSurface.HiddenApps }) {
             val header = headers.getValue(surface)
             val cardIndex = ids.indexOf(SettingId.gridCard(surface))
             val tagsIndex = ids.indexOf(SettingId.nameTags(surface))
@@ -186,6 +187,17 @@ class PageSettingsTest {
         assertEquals(1, GridSurface.Settings.screen.fixedColumns)
         // The old combined picker row is gone.
         assertFalse(ids.contains("grid_size"))
+    }
+
+    @Test fun hiddenAppsHasNoGridSizeCardOfItsOwnAndKeepsItsNameTags() {
+        val ids = entries().map { it.id }
+        assertFalse(ids.contains(SettingId.gridCard(GridSurface.HiddenApps)))
+        val tags = ids.indexOf(SettingId.nameTags(GridSurface.HiddenApps))
+        assertTrue(tags >= 0)
+        assertEquals("header_hidden_apps", ids[tags + 1])
+        // Its list follows the app drawer, and search results while searching within it.
+        assertEquals(GridSurface.Drawer, ScreenSpecs.hiddenAppsGridSurface(searching = false))
+        assertEquals(GridSurface.Results, ScreenSpecs.hiddenAppsGridSurface(searching = true))
     }
 
     @Test fun theDockCategoryGathersEveryDockSetting() {
@@ -217,7 +229,7 @@ class PageSettingsTest {
     @Test fun cardsAreFoundBySearch() {
         val all = entries()
         assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "dock grid size").any { it.id == SettingId.gridCard(GridSurface.Dock) })
-        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "columns rows auto").size >= 6)
+        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "columns rows auto").size >= 5)
     }
 
     // ---- Preference keys stay as they were ----

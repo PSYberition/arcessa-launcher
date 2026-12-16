@@ -215,6 +215,9 @@ fun buildSettingEntries(
 
     fun gridOnly(headerId: String, surface: GridSurface) = category(headerId, surface, listOf(card(surface), nameTags(surface)))
 
+    /** Hidden apps has no grid size of its own (it follows the app drawer, or search results while searching), only its name tags. */
+    fun nameTagsOnly(headerId: String, surface: GridSurface) = category(headerId, surface, listOf(nameTags(surface)))
+
     return listOf(
     SettingEntry(
         SettingId.CompactSearchBar, "Compact search bar", SettingKind.Toggle,
@@ -326,7 +329,7 @@ fun buildSettingEntries(
     SettingEntry("header_history", "History", SettingKind.Header),
     ) + gridOnly("header_results", GridSurface.Results) +
         gridOnly("header_drawer", GridSurface.Drawer) +
-        gridOnly("header_hidden_apps", GridSurface.HiddenApps) + listOf(
+        nameTagsOnly("header_hidden_apps", GridSurface.HiddenApps) + listOf(
     SettingEntry(
         SettingId.IconPack, "Icon pack", SettingKind.Choice,
         subtitle = iconPackLabel,
