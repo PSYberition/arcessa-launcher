@@ -67,4 +67,11 @@ class HandOrderTest {
             assertEquals(HandOrder.arrange(logical, true), DockOrder.visual(logical, mode, leftHanded = true))
         }
     }
+
+    @Test fun destructiveControlsSitOnTheSideAwayFromTheThumb() {
+        // Right-handed (thumb on the right): the unlink X goes on the left.
+        assertEquals(true, HandOrder.destructiveOnLeft(leftHanded = false))
+        // Left-handed (thumb on the left): the unlink X goes on the right.
+        assertEquals(false, HandOrder.destructiveOnLeft(leftHanded = true))
+    }
 }

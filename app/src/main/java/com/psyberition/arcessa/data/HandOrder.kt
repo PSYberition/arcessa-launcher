@@ -78,4 +78,11 @@ object HandOrder {
 
     /** [arranged] (drawing order of one row, left to right) back in logical order. */
     fun <T> logical(arranged: List<T>, leftHanded: Boolean): List<T> = arrange(arranged, leftHanded)
+
+    /**
+     * Whether a rare, destructive control on a row (the contact card's unlink X) sits on the physical
+     * left, away from the thumb: true for right-handed users (thumb on the right). The common action
+     * and its icon then lead from the thumb side. Physical sides, so right-to-left layouts keep them.
+     */
+    fun destructiveOnLeft(leftHanded: Boolean): Boolean = mirrored(leftHanded)
 }
