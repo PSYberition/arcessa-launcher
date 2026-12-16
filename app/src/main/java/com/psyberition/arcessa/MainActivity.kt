@@ -1108,8 +1108,8 @@ private fun SettingsScreen(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
                 // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
-                // The wheels start from the size on screen when they leave Auto (see GridWheels.settle), and a
-                // tapped number is the number picked, so the card's spec is saved as it is.
+                // The default stop reads "Auto" and picks Auto; any other stop is the number picked, so the
+                // card's spec is saved as it is.
                 val frozen = spec
                 viewModel.setGridSpec(surface, frozen.copy(rows = null))
                 val rows = frozen.rows
