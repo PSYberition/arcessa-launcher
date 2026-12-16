@@ -1089,9 +1089,7 @@ private fun SettingsScreen(
                     columnsWereAuto = gridSettings[GridSurface.Dock].columns == null,
                     rowsWereAuto = dockRowsAuto,
                     next = spec,
-                    shownColumns = shown?.first,
                     shownRows = shown?.second,
-                    maxColumns = viewModel.maxGridColumns(),
                     maxRows = dockRowsMax,
                 )
                 viewModel.setGridSpec(surface, frozen.copy(rows = null))
