@@ -113,7 +113,8 @@ import com.psyberition.arcessa.ui.rememberSurfacePalette
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
 import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
-import com.psyberition.arcessa.ui.GridSizeDialog
+import com.psyberition.arcessa.ui.DockFullSnackbar
+import com.psyberition.arcessa.data.GridEnv
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
@@ -680,6 +681,20 @@ class MainActivity : FragmentActivity() {
                 updater.Prompt(
                     bottomClearance = promptBottomInset + SearchBarBottomMargin + barHeight + promptDockReserve,
                 )
+                // A favorite that didn't fit the full dock: the snackbar goes straight to the Dock grid size card.
+                val dockFullPrompt by viewModel.dockFullPrompt.collectAsState()
+                DockFullSnackbar(
+                    prompt = dockFullPrompt,
+                    bottomClearance = promptBottomInset + SearchBarBottomMargin + barHeight + promptDockReserve,
+                    onAction = {
+                        viewModel.dismissDockFullPrompt()
+                        viewModel.openSettingsAt(SettingId.gridCard(GridSurface.Dock))
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                        page = Page.Settings
+                    },
+                    onDismiss = viewModel::dismissDockFullPrompt,
+                )
                 val tutorial by viewModel.tutorial.collectAsState()
                 LaunchedEffect(Unit) { viewModel.showTutorialIfUnseen(com.psyberition.arcessa.data.TutorialStore.BASICS) }
                 val contactsOn by viewModel.contactsEnabled.collectAsState()
@@ -694,7 +709,10 @@ class MainActivity : FragmentActivity() {
                 // The low controls a tutorial step can explain: the search bar, plus the favorites dock on
                 // Home or the tag banner while editing a tag. Measured from the bottom of the safe area.
                 val tutorialGrid by viewModel.gridSettings.collectAsState()
-                val tutorialDockRows by viewModel.dockRows.collectAsState()
+                val tutorialDockRowsChosen by viewModel.dockRows.collectAsState()
+                val tutorialDockRowsAuto by viewModel.dockRowsAuto.collectAsState()
+                val tutorialDockRowsMax by viewModel.dockRowsMax.collectAsState()
+                val tutorialDockRows = DockRows.effective(tutorialDockRowsChosen, tutorialDockRowsAuto, tutorialDockRowsMax)
                 val tutorialFavoritesList by viewModel.favorites.collectAsState()
                 val tutorialDockSpec = tutorialGrid[com.psyberition.arcessa.data.GridSurface.Dock]
                 val tutorialIconSize = if (iconStyle.large) CardIconSizeLarge else CardIconSize
@@ -859,7 +877,21 @@ private fun SettingsScreen(
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
     // Settings is one column on every screen; it no longer follows the App drawer.
     val settingsColumns = ScreenSpecs.listColumns(GridSurface.Settings, gridSettings[GridSurface.Settings], autoSingleColumn, smallestWidth)
-    val gridSizeSummary = GridSize.summary(gridSettings)
+    val dockRowsAuto by viewModel.dockRowsAuto.collectAsState()
+    // What fits one dock row, the dock's Auto and default columns: from the screen and the icon size only, never the chosen dock size.
+    val configuration = LocalConfiguration.current
+    val dockFitPerRow = remember(configuration, style.large) { viewModel.favoriteRowCapacity() }
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow) {
+        GridEnv(
+            maxColumns = viewModel.maxGridColumns(),
+            smallestWidthDp = smallestWidth,
+            autoSingleColumn = autoSingleColumn,
+            dockRows = dockRows,
+            dockRowsAuto = dockRowsAuto,
+            dockRowsMax = dockRowsMax,
+            dockFitPerRow = dockFitPerRow,
+        )
+    }
     val leftHanded by viewModel.leftHanded.collectAsState()
     val tagBook by viewModel.tagBook.collectAsState()
     val tagsSummary = when (val n = tagBook.names.size) { 0 -> "None yet"; 1 -> "1 tag"; else -> "$n tags" }
@@ -874,15 +906,16 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar,
-            forcePortrait, gridSizeSummary, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
+            forcePortrait, gridSettings, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
             historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
             forcePortraitUnavailable,
             addNewAppsToHistory,
             dockSort.label,
             homeMode.label,
+            gridEnv,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -894,6 +927,14 @@ private fun SettingsScreen(
     // The search-options dialog is its own window and handles Back itself.
     BackHandler(onBack = onBack)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
+    // Opened from a prompt (the dock is full): scroll to the row it names, then forget it.
+    val settingsFocus by viewModel.settingsFocus.collectAsState()
+    LaunchedEffect(settingsFocus, visible) {
+        val target = settingsFocus ?: return@LaunchedEffect
+        val index = visible.indexOfFirst { it.id == target }
+        if (index >= 0) gridState.scrollToItem(index)
+        if (index >= 0 || query.isNotBlank()) viewModel.consumeSettingsFocus()
+    }
 
     when (dialog) {
         SettingsDialog.IconPack -> IconPackDialog(
@@ -955,16 +996,6 @@ private fun SettingsScreen(
                 dialog = null
             },
             onDismiss = { dialog = null },
-        )
-        SettingsDialog.GridSize -> GridSizeDialog(
-            settings = gridSettings,
-            maxColumns = viewModel.maxGridColumns(),
-            autoColumns = { surface -> if (surface.isCardList) (if (autoSingleColumn) 1 else 2) else null },
-            onChange = viewModel::setGridSpec,
-            onDismiss = { dialog = null },
-            dockRows = DockRows.clamp(dockRows, dockRowsMax),
-            maxDockRows = dockRowsMax,
-            onDockRows = viewModel::setDockRows,
         )
         SettingsDialog.HomeMode -> HomeModeDialog(
             selected = homeMode,
@@ -1049,6 +1080,21 @@ private fun SettingsScreen(
     }
 
     val handlers = SettingsHandlers(
+        onGrid = { surface, spec ->
+            if (surface == GridSurface.Dock) {
+                // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
+                viewModel.setGridSpec(surface, spec.copy(rows = null))
+                val rows = spec.rows
+                if (rows == null) {
+                    viewModel.setDockRowsAuto(true)
+                } else {
+                    viewModel.setDockRows(rows)
+                    viewModel.setDockRowsAuto(false)
+                }
+            } else {
+                viewModel.setGridSpec(surface, spec)
+            }
+        },
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
@@ -1084,7 +1130,6 @@ private fun SettingsScreen(
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
-                SettingId.GridSize -> dialog = SettingsDialog.GridSize
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
                 SettingId.ChangeWallpaper -> {
                     onLeaveForSystemScreen()
@@ -1113,7 +1158,14 @@ private fun SettingsScreen(
                 SettingId.Shortcuts -> onOpenShortcuts()
                 SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
                 SettingId.About -> onOpenCredits()
-                else -> updater.onSettingClick(id)
+                else -> {
+                    val tagsSurface = SettingId.nameTagsSurface(id)
+                    if (tagsSurface != null) {
+                        viewModel.setGridSpec(tagsSurface, gridSettings[tagsSurface].copy(labels = !gridSettings[tagsSurface].labels))
+                    } else {
+                        updater.onSettingClick(id)
+                    }
+                }
             }
         },
     )

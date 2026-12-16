@@ -1,7 +1,7 @@
 package com.psyberition.arcessa.data
 
 /**
- * The dock's rows (Settings > Grid size > Dock > Rows). One row is the default and what every dock
+ * The dock's rows (Settings > Dock > Rows). One row is the default and what every dock
  * had before, so an existing dock looks the same after the update. More rows stack upwards from the
  * search bar and fill by the shared [HandOrder] rule: the bottom row first, starting in the thumb
  * corner, then the row above. A row only appears once the rows below it are full.
@@ -9,6 +9,9 @@ package com.psyberition.arcessa.data
 object DockRows {
     /** Where the chosen rows are saved, in the launcher's main preferences. */
     const val PREF = "dock_rows"
+
+    /** Whether the rows are on Auto (as many as the screen allows, shown as the favorites fill them). Off when never set. */
+    const val PREF_AUTO = "dock_rows_auto"
 
     /** The rows of a dock nobody changed. */
     const val DEFAULT = 1
@@ -42,6 +45,9 @@ object DockRows {
 
     /** The chosen [rows] within 1 and [max] (what the screen allows right now). */
     fun clamp(rows: Int, max: Int): Int = rows.coerceIn(1, max.coerceIn(1, MAX))
+
+    /** The rows the dock has: the screen's most ([max]) on Auto, otherwise the chosen [chosen] within [max]. */
+    fun effective(chosen: Int, auto: Boolean, max: Int): Int = if (auto) max.coerceIn(1, MAX) else clamp(chosen, max)
 
     /** The step up ([up]) or down from [rows], within 1 and [max]. */
     fun step(rows: Int, up: Boolean, max: Int): Int = clamp(if (up) rows + 1 else rows - 1, max)

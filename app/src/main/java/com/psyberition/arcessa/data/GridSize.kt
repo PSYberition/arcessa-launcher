@@ -2,7 +2,7 @@ package com.psyberition.arcessa.data
 
 /**
  * The screens that render through the shared grid, each with its own grid size (columns x rows) and
- * its own name tag (labels) toggle, set under Settings > Grid size. What each screen is (placement,
+ * its own name tag (labels) toggle, set under Settings, on its own grid size card. What each screen is (placement,
  * card style, which sizes can be chosen) is its [ScreenSpec] in [ScreenSpecs].
  */
 enum class GridSurface(val id: String, val label: String, val labelsByDefault: Boolean) {
@@ -21,7 +21,7 @@ enum class GridSurface(val id: String, val label: String, val labelsByDefault: B
     /** This screen's definition. */
     val screen: ScreenSpec get() = ScreenSpecs.of(this)
 
-    /** Whether Settings > Grid size offers this screen (Settings is fixed at one column, with no option). */
+    /** Whether Settings, on its own grid size card offers this screen (Settings is fixed at one column, with no option). */
     val configurable: Boolean get() = screen.fixedColumns == null
 }
 
@@ -89,10 +89,6 @@ object GridSize {
 
     /** Whether cards at [columns] columns are tiles (icon above its name) rather than icon-beside-name cards. */
     fun isTile(columns: Int): Boolean = columns >= TILE_MIN_COLUMNS
-
-    /** The Grid size row's summary: whether every screen is still on its defaults. */
-    fun summary(settings: GridSettings): String =
-        if (GridSurface.entries.filter { it.configurable }.all { settings[it] == GridSpec(null, it.labelsByDefault) }) "Auto on every screen" else "Set per screen"
 
     /** The value shown for a columns x rows choice: "4 × 5", "4 × Auto", or "Auto". */
     fun sizeLabel(columns: Int?, rows: Int?): String = when {

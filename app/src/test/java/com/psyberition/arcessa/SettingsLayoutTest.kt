@@ -69,10 +69,10 @@ class SettingsLayoutTest {
         for (query in listOf("dock order", "sort favorites", "most used", "reorder")) {
             assertTrue(query, filterSettings(entries(), query).any { it.id == SettingId.DockOrder })
         }
-        // It sits with the other favorites setting, in the History section.
+        // It sits in the Dock category, between the Home and History categories.
         val ids = entries().map { it.id }
-        assertTrue(ids.indexOf(SettingId.DockOrder) < ids.indexOf("header_history"))
-        assertTrue(ids.indexOf(SettingId.DockOrder) > ids.indexOf("header_wallpaper"))
+        assertTrue(ids.indexOf(SettingId.DockOrder) < ids.indexOf("header_dock"))
+        assertTrue(ids.indexOf(SettingId.DockOrder) > ids.indexOf("header_home"))
     }
 
     @Test fun hiddenAppsAndHistoryExcludeRowsAreSearchable() {
