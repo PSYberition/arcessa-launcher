@@ -43,7 +43,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -98,7 +97,6 @@ internal fun WheelPicker(
     val surface = LocalSurface.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val count = stops.size
     val sel = selected.coerceIn(0, count - 1)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = sel)
@@ -107,6 +105,7 @@ internal fun WheelPicker(
     val selNow by rememberUpdatedState(sel)
     var from by remember { mutableIntStateOf(sel) }
     var userScroll by remember { mutableStateOf(false) }
+    var settleTick by remember { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf(false) }
 
     fun centre(): Int {
@@ -119,14 +118,12 @@ internal fun WheelPicker(
     /** Scrolls so stop [index] is centred. Programmatic, so it never counts as the user leaving a stop. */
     suspend fun goTo(index: Int) {
         val i = index.coerceIn(0, count - 1)
-        val itemPx = with(density) { WheelItemAlong.toPx() }
         // With one item of padding before the first stop, centring stop i means scrolling i items in.
         listState.animateScrollToItem(i)
-        @Suppress("UNUSED_EXPRESSION") itemPx
     }
 
     // Follow outside changes (Undo, the other wheel) while the user isn't scrolling.
-    LaunchedEffect(sel, count) {
+    LaunchedEffect(sel, count, settleTick) {
         if (!listState.isScrollInProgress && centre() != sel) goTo(sel)
     }
 
@@ -145,8 +142,9 @@ internal fun WheelPicker(
                 userScroll = false
                 val landed = centre()
                 settle(from, landed)
-                // The settled value may map elsewhere (leaving Auto lands on the shown size): show it.
-                if (centre() != selNow) goTo(selNow)
+                // The settled value may map elsewhere (leaving Auto lands on the shown size); the wheel then
+                // follows [selected].
+                settleTick++
             }
         }
     }
@@ -222,10 +220,8 @@ internal fun WheelPicker(
                     vertical = vertical,
                     onClick = {
                         scope.launch {
-                            val start = centre()
                             goTo(index)
                             tap(index)
-                            @Suppress("UNUSED_EXPRESSION") start
                         }
                     },
                 )

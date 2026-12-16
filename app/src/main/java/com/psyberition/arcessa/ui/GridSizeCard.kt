@@ -199,9 +199,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
     val desc = "Preview, " + state.surface.label + ", " + GridPicker.valueLabel(state)
     Box(modifier.height(PreviewHeight).width(PreviewHeight * (screenW / screenH)).clearAndSetSemantics { contentDescription = desc }) {
         Canvas(Modifier.size(PreviewHeight * (screenW / screenH), PreviewHeight)) {
-            val k = size.height / screenH.dp.toPx() * (screenH / 1f) / (screenH)  // px per dp of the real screen
             val pxPerDp = size.width / screenW
-            @Suppress("UNUSED_VARIABLE") val unused = k
             val stroke = 1.5.dp.toPx()
             val radius = CornerRadius(14.dp.toPx())
             drawRoundRect(surface.content.copy(alpha = 0.06f), cornerRadius = radius)
