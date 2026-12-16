@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
@@ -296,6 +298,7 @@ private fun TypedCountDialog(title: String, current: Int?, onSave: (Int?) -> Uni
     var text by rememberSaveable { mutableStateOf(current?.toString().orEmpty()) }
     val parsed = TypedCount.parse(text)
     val invalid = text.isNotEmpty() && parsed == null
+    val context = LocalContext.current
     LauncherDialog(onDismiss) {
         DialogTitle(title)
         Column(Modifier.padding(horizontal = 24.dp)) {
@@ -320,7 +323,16 @@ private fun TypedCountDialog(title: String, current: Int?, onSave: (Int?) -> Uni
         ) {
             PillButton("Auto", { onSave(null) })
             PillButton("Cancel", onDismiss)
-            PillButton("Save", { parsed?.let(onSave) }, primary = true, enabled = parsed != null)
+            PillButton(
+                "Save",
+                { parsed?.let(onSave) },
+                primary = true,
+                enabled = parsed != null,
+                // Disabled while the typed count isn't 1 to 12: a tap says why instead of doing nothing.
+                onDisabledClick = {
+                    Toast.makeText(context, "Enter a number from 1 to " + TypedCount.MAX + ".", Toast.LENGTH_SHORT).show()
+                },
+            )
         }
     }
 }
