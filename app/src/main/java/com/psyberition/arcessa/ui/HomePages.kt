@@ -166,7 +166,9 @@ fun FreeArrangePages(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             // While something is carried across pages, every page stays laid out so the drag is never cut short.
-            beyondViewportPageCount = if (dragging || carrying) pageCount else 1,
+            // Every page stays laid out, so no page is disposed or re-attached when a drag or a carry (a dock
+            // favorite on its way to Home) starts: that kept the Home target of a dock drag attached (#90).
+            beyondViewportPageCount = pageCount,
             userScrollEnabled = pageCount > 1 && !dragging && !carrying,
             key = { it },
         ) { page ->

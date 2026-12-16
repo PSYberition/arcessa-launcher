@@ -35,6 +35,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -87,6 +89,8 @@ fun HistoryScreen(
     iconLarge: Boolean,
     searchBarHeight: Dp,
     onOpenDrawer: () -> Unit,
+    /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
+    sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
@@ -152,6 +156,10 @@ fun HistoryScreen(
         else -> 0.dp
     }
 
+    // The dock's height while a drag is on, when its empty rows show too (#91).
+    val dockFullRows = DockGrid.fullRows(dockDynamic, dockGrid.rows, dockUsedRows)
+    val dockFullHeight = if (!searching && dockItems.isNotEmpty()) dockHeight(dockIconSize, dockSpec.labels, dockFullRows) else dockHeight
+
     // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
     // search bar has the focus (also what brings the history up over the Free arrange home page).
     // Coming back to the launcher closes it again, in every mode.
@@ -207,13 +215,28 @@ fun HistoryScreen(
         if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
-    val homeDrag = remember(viewModel) {
+    // A drag in the dock is on (set by the dock), for Home to hold its size meanwhile (#91).
+    val dockDragging = remember { mutableStateOf(false) }
+    val homeDrag = sharedHomeDrag ?: remember(viewModel) {
         HomeDragSource(
             keyOf = { HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
             canStart = viewModel::canAddToHome,
         )
     }
     homeDrag.onAdd = viewModel::addToHome
+    homeDrag.onToast = viewModel::toast
+    // A drag that starts from the menu a long-press opened closes that menu (#92).
+    homeDrag.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
+    // A Grid home item dragged down onto the dock: a move, like dock to Home (the Home cell empties).
+    val homeToDock = remember(viewModel) { HomeToDockTarget() }
+    homeToDock.onToast = viewModel::toast
+    homeToDock.onPlace = { slots, byKey, incoming ->
+        val links = viewModel.directory.value.links
+        val items = slots.map { k -> k?.let { key -> byKey[key] ?: incoming.takeIf { it.key == key } } }
+        viewModel.setFavoriteSlotsFromHome(items)
+        viewModel.removeFromHomeKeepingSlot(incoming)
+    }
+    homeDrag.homeToDock = if (freeArrange) homeToDock else null
     // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
     val dockToHome = remember(homeDrag, viewModel) {
         object : DockToHomeDrag {
@@ -223,8 +246,14 @@ fun HistoryScreen(
                 val grid = viewModel.homeMode.value == HomeMode.Grid
                 val place = DockToHome.drop(grid, homeDrag.dockDragOverHome(), overDock) == DockToHome.Drop.PLACE_ON_HOME
                 val item = homeDrag.item.takeIf { homeDrag.fromDock }
+                // Home holds one copy of each app (#90): an app already there moves to the drop cell, and the
+                // item there takes its old cell. Said out loud, so the dock copy never seems to vanish.
+                val wasOnHome = item != null && viewModel.isOnHome(item)
                 val landed = homeDrag.dockDragEnded(cancel || !place)
-                if (landed && item != null) viewModel.removeFavorite(item)
+                if (landed && item != null) {
+                    viewModel.removeFavorite(item)
+                    if (wasOnHome) viewModel.toast("${item.label} was already on Home, so it moved there")
+                }
                 return landed
             }
         }
@@ -256,6 +285,7 @@ fun HistoryScreen(
             onClick = menuActions.onClick,
             onLongClick = menuActions.onLongClick,
             homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
         )
     }
     val homeActions = remember(viewModel) {
@@ -280,6 +310,7 @@ fun HistoryScreen(
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
+    dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
     fun runInSearchApp(app: SearchApp) {
@@ -309,9 +340,20 @@ fun HistoryScreen(
         // History never holds more than fits, so only search results scroll.
         val scrollEnabled = searching
 
+        // While a drag is on (in the dock, out of it onto Home, or from search onto Home), Home keeps the room for
+        // the dock it had before pickup, so its cells never move or resize mid-drag (#91).
+        val dragOn = dockDragging.value || homeDrag.item != null
+        val heldDock = remember { arrayOfNulls<Dp>(2) }
+        if (!dragOn) {
+            heldDock[0] = dockHeight
+            heldDock[1] = dockFullHeight
+        }
+        val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
+        val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
+
         ListPageFrame(
             searchBarHeight = searchBarHeight,
-            dockHeight = dockHeight,
+            dockHeight = homeDockHeight,
             dock = {
                 if (searching) {
                     SearchAppsBar(
@@ -331,6 +373,9 @@ fun HistoryScreen(
                     rows = if (dockDynamic) dockGrid.rows else dockRows,
                     perRow = if (dockDynamic) capacity else dockPerRow,
                     dynamic = dockDynamic,
+                    homeToDock = if (freeArrange) homeToDock else null,
+                    favoriteCapacity = viewModel.favoriteCapacity(),
+                    onDragActive = { dockDragging.value = it },
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -365,6 +410,9 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                     },
                     searchDescription = "Open top result or search in the default search app",
                     onFocusChange = { searchFocused = it },
+                    removeTarget = freeArrange && homeDrag.trash.active,
+                    removeOver = homeDrag.trash.over,
+                    onButtonPlaced = { homeDrag.trash.bounds = it.boundsInWindow() },
                 ) }
             },
         ) { frost, padding ->
@@ -382,10 +430,19 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,
                         leftHanded = leftHanded,
-                        contentPadding = padding,
+                        // Home keeps clear of the dock's full area, the empty rows it shows while a drag is on
+                        // included, so the dock never covers a Home cell (#91).
+                        contentPadding = if (homeDockFullHeight > homeDockHeight) {
+                            PaddingValues(
+                                top = padding.calculateTopPadding(),
+                                bottom = padding.calculateBottomPadding() + (homeDockFullHeight - homeDockHeight),
+                            )
+                        } else {
+                            padding
+                        },
                         undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
                         selectedKey = selectedKey,
-                        modifier = frost,
+                        modifier = frost.zIndex(if (homeDrag.homeItemDragging) 1f else 0f),
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
@@ -487,6 +544,8 @@ fun AppDrawerScreen(
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** Grid home: holding an app and moving it carries it onto Home, the way to add it there (#92). */
+    homeDrag: HomeDragSource? = null,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -530,7 +589,21 @@ fun AppDrawerScreen(
     BackHandler(enabled = editing, onBack = doneEditing)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
-    val menuActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val baseActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val drawerHomeMode by viewModel.homeMode.collectAsState()
+    val menuActions = if (homeDrag == null || drawerHomeMode != HomeMode.Grid) baseActions else remember(baseActions, homeDrag) {
+        ResultActions(
+            cachedIcon = baseActions.cachedIcon,
+            loadIcon = baseActions.loadIcon,
+            cachedBadge = baseActions.cachedBadge,
+            loadBadge = baseActions.loadBadge,
+            onClick = baseActions.onClick,
+            onLongClick = baseActions.onLongClick,
+            homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
+            carryToHome = true,
+        )
+    }
     val actions = if (!editing) menuActions else remember(menuActions, viewModel) {
         ResultActions(
             cachedIcon = menuActions.cachedIcon,

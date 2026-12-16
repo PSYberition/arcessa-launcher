@@ -418,6 +418,21 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
     /**
+     * The dock's slots after a Grid home item was dropped on it: like [setFavoriteSlots], also for a sorted dock,
+     * where the stored slots are the Custom order and the sorted view is drawn from them.
+     */
+    fun setFavoriteSlotsFromHome(slots: List<HomeItem?>) {
+        val links = directory.value.links
+        val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
+        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
+    }
+
+    /** Takes [item] off Home because it moved to the dock: its cell is left empty, with no "Removed" offer. */
+    fun removeFromHomeKeepingSlot(item: HomeItem) {
+        homeStore.change { HomeLayout.remove(it, item.historyKey, directory.value.links).first }
+    }
+
+    /**
      * The dock's slots after a drag or a Move action: [slots] is every slot of the grid on screen (slot 0 in the
      * thumb corner), null where empty. A drop onto an occupied slot swaps; nothing else moves. Favorites not on
      * screen, such as hidden ones, keep their slots when they are free (see [DockSlots.apply]).

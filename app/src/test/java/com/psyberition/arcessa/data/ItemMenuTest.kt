@@ -88,11 +88,14 @@ class ItemMenuTest {
     }
 
     @Test
-    fun notOnHomePutsAddToHomeInTheThumbCorner() {
-        val right = layout(app(ItemMenuSource.Grid, onHome = false, favorite = false), leftHanded = false).last()
-        assertEquals(ItemMenuAction.AddToHome, right[1])
-        val left = layout(app(ItemMenuSource.Grid, onHome = false, favorite = false), leftHanded = true).last()
-        assertEquals(ItemMenuAction.AddToHome, left[0])
+    fun notOnHomeHasNoAddToHomeAndAppInfoTakesTheThumbCorner() {
+        // #92: things go on Home by dragging them there, so the menu has no Add to Home.
+        val f = app(ItemMenuSource.Grid, onHome = false, favorite = false)
+        assertTrue(ItemMenuAction.RemoveFromHome !in ItemMenu.actions(f))
+        val right = layout(f, leftHanded = false).last()
+        assertEquals(ItemMenuAction.AppInfo, right[1])
+        val left = layout(f, leftHanded = true).last()
+        assertEquals(ItemMenuAction.AppInfo, left[0])
     }
 
     @Test
