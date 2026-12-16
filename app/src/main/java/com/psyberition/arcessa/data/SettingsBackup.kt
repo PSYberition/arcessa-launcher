@@ -84,7 +84,20 @@ object SettingsBackup {
         else -> null
     }
 
-    /** Settings that list apps and so can name hidden ones: favorites and the home layout by link key, seen packages by package id. */
+    /**
+     * Whether [value] may be imported for [key] in [file]: the schema's kind, except an area's Border
+     * (#101), which is a yes/no for On/Off or the text "auto" for Auto.
+     */
+    fun accepts(file: String, key: String, value: Value): Boolean {
+        val expected = expectedKind(file, key) ?: return false
+        if (kindOf(value) == expected) return true
+        return file == MAIN && isAreaBorder(key) && value is Value.S && value.v == SurfaceArea.BORDER_AUTO
+    }
+
+    private fun isAreaBorder(key: String): Boolean =
+        AREAS.any { key == "surface_border_" + it }
+
+        /** Settings that list apps and so can name hidden ones: favorites and the home layout by link key, seen packages by package id. */
     const val PREF_FAVORITES = "favorites"
     const val PREF_HOME_LAYOUT = "home_layout"
     const val PREF_SEEN_PACKAGES = "seen_launchable_packages"

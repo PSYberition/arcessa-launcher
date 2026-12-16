@@ -105,6 +105,10 @@ data class SettingEntry(
     val category: SettingsCategory = SettingsCategory.General,
     /** The note an unavailable row's info panel starts with ("Disabled for your device" unless the row says otherwise). */
     val unavailablePrefix: String = SettingAvailability.DISABLED_PREFIX,
+    /** A three-position toggle (Off / Auto / On) instead of a switch (#102). */
+    val tri: Boolean = false,
+    /** The three-position toggle's value: null = Auto, false = Off, true = On. */
+    val triValue: Boolean? = null,
 ) {
     val unavailable: Boolean get() = unavailableReason != null
 }
@@ -180,6 +184,8 @@ class SettingsHandlers(
     val onClick: (id: String) -> Unit,
     /** A grid size card changed its surface's size (columns and rows, null = Auto). */
     val onGrid: (GridSurface, GridSpec) -> Unit = { _, _ -> },
+    /** A three-position toggle picked a value (null = Auto) for the row [id] (#102). */
+    val onTri: (id: String, value: Boolean?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -240,6 +246,8 @@ fun buildSettingEntries(
             else -> "The look of the " + where + ". Auto follows General, and Custom uses a color you pick just for this"
         }
         val border = if (area == null) surfaces.generalBorder else surfaces[area].border ?: surfaces.generalBorder
+        val borderChoice = if (area == null) null else surfaces[area].border
+        val generalWord = if (surfaces.generalBorder) "On" else "Off"
         return listOf(
             SettingEntry(
                 styleId, "Surface style", SettingKind.Choice, category = category,
@@ -251,8 +259,16 @@ fun buildSettingEntries(
             SettingEntry(
                 borderId, "Border", SettingKind.Toggle, category = category,
                 description = if (area == null) "An outline around surfaces and cards, whatever the Surface style" else "An outline around the " + where + ". Until you change it, it follows General's Border",
-                keywords = "appearance border outline stroke edge surface " + where,
+                keywords = "appearance border outline stroke edge surface auto " + where,
                 checked = border,
+                // An area's Border is Off / Auto / On, Auto following General (#101, #102).
+                tri = area != null,
+                triValue = borderChoice,
+                subtitle = if (area == null) null else when (borderChoice) {
+                    null -> "Auto (" + generalWord + ")"
+                    true -> "On"
+                    false -> "Off"
+                },
             ),
         )
     }
@@ -284,7 +300,10 @@ fun buildSettingEntries(
     }
 
     fun nameTags(category: SettingsCategory, surface: GridSurface, title: String = "Name tags"): SettingEntry = SettingEntry(
-        SettingId.nameTags(surface), title, SettingKind.Choice, category = category,
+        // Off / Auto / On on a three-position toggle (#102).
+        SettingId.nameTags(surface), title, SettingKind.Toggle, category = category,
+        tri = true,
+        triValue = gridSettings.labelChoice(surface),
         subtitle = NameTags.summary(gridSettings.labelChoice(surface), gridSettings.cardsLabels),
         description = "Show each name with its icon. Auto follows Name tags under Cards. Off shows icons only, and names stay in the long-press menu",
         keywords = "name tags labels names icons only auto " + surface.label.lowercase(),
@@ -578,7 +597,7 @@ fun SettingsList(
     ) { entry, iconOnRight, corners ->
         when {
             entry.kind == SettingKind.Header -> SectionHeader(entry.title)
-            else -> SettingCard(entry, iconOnRight, corners, showCategory = showCategories, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) })
+            else -> SettingCard(entry, iconOnRight, corners, showCategory = showCategories, onInfo = { infoId = entry.id }, onClick = { handlers.onClick(entry.id) }, handlers = handlers)
         }
     }
     val info = infoId?.let { id -> entries.firstOrNull { it.id == id && (it.description != null || it.unavailable) } }
@@ -612,6 +631,7 @@ private fun SettingCard(
     glyphOnRight: Boolean,
     corners: CardCorners,
     onClick: () -> Unit,
+    handlers: SettingsHandlers,
     onInfo: () -> Unit,
     showCategory: Boolean = false,
 ) {
@@ -642,13 +662,13 @@ private fun SettingCard(
         val infoOnLeft = infoButtonOnLeft(glyphOnRight)
         if (infoOnLeft) info()
         if (!glyphOnRight) {
-            Glyph(entry, corners, outerRight = false)
+            Glyph(entry, handlers, corners, outerRight = false)
             Spacer(Modifier.width(CardIconLabelSpacing))
         }
         text(Modifier.weight(1f), if (glyphOnRight) TextAlign.End else TextAlign.Start)
         if (glyphOnRight) {
             Spacer(Modifier.width(CardIconLabelSpacing))
-            Glyph(entry, corners, outerRight = true)
+            Glyph(entry, handlers, corners, outerRight = true)
         }
         if (!infoOnLeft) info()
     }
@@ -744,11 +764,22 @@ private fun SettingText(entry: SettingEntry, align: TextAlign, modifier: Modifie
 
 /** The outer-edge control of a card: its glyph or a switch. */
 @Composable
-private fun Glyph(entry: SettingEntry, corners: CardCorners? = null, outerRight: Boolean = true) {
+private fun Glyph(entry: SettingEntry, handlers: SettingsHandlers, corners: CardCorners? = null, outerRight: Boolean = true) {
     val align = if (entry.kind == SettingKind.Toggle) (if (outerRight) Alignment.CenterEnd else Alignment.CenterStart) else Alignment.Center
     Box(Modifier.size(GlyphSlot), contentAlignment = align) {
         when (entry.kind) {
-            SettingKind.Toggle -> MiniSwitch(entry.checked, corners, outerRight)
+            SettingKind.Toggle -> if (entry.tri) {
+                TriToggle(
+                    value = entry.triValue,
+                    onSelect = { handlers.onTri(entry.id, it) },
+                    corners = corners,
+                    outerRight = outerRight,
+                    enabled = !entry.unavailable,
+                    onDisabled = { handlers.onClick(entry.id) },
+                )
+            } else {
+                MiniSwitch(entry.checked, corners, outerRight)
+            }
             else -> entry.iconRes?.let { WhiteIcon(it) }
         }
     }
@@ -788,8 +819,8 @@ internal fun MiniSwitch(checked: Boolean, corners: CardCorners? = null, outerRig
     }
 }
 
-private val SwitchTrackHeight = 24.dp
-private val SwitchThumbSize = 18.dp
+internal val SwitchTrackHeight = 24.dp
+internal val SwitchThumbSize = 18.dp
 
 /**
  * A toggle's track (or thumb) shape: the corners on the card's outer edge copy that card's corner radii

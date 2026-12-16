@@ -1204,6 +1204,14 @@ private fun SettingsScreen(
                 viewModel.setGridSpec(surface, spec)
             }
         },
+        onTri = { id, value ->
+            val borderArea = SettingId.surfaceBorderArea(id)
+            val tagsSurface = SettingId.nameTagsSurface(id)
+            when {
+                borderArea != null -> viewModel.setAreaBorder(borderArea, value)
+                tagsSurface != null -> viewModel.setNameTags(tagsSurface, value)
+            }
+        },
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
@@ -1277,8 +1285,9 @@ private fun SettingsScreen(
                         // #96: a Name tags row disabled at 3+ columns explains why instead of opening.
                         SettingId.nameTagsSurface(id) != null && all.firstOrNull { it.id == id }?.unavailableReason != null ->
                             toast(all.first { it.id == id }.unavailableReason!!)
-                        SettingId.nameTagsSurface(id) != null || SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
-                        borderArea != null -> viewModel.setAreaBorder(borderArea, !(surfaces[borderArea].border ?: surfaceBorder))
+                        // Border and Name tags rows carry their own three-position toggle (#102); the row itself does nothing.
+                        borderArea != null || SettingId.nameTagsSurface(id) != null -> Unit
+                        SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
                         else -> updater.onSettingClick(id)
                     }
                 }

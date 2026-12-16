@@ -19,8 +19,16 @@ enum class SurfaceArea(val id: String, val label: String) {
     /** The saved Custom colour of this area (ARGB int). Cards uses [CardBackground.PREF_CUSTOM_COLOR]. */
     val customColorKey: String get() = "surface_custom_color_" + id
 
-    /** The saved Border toggle. Missing = follow General's Border. */
+    /** The saved Border: true/false for On/Off, "auto" for Auto, missing = Auto (follow General's Border) (#101). */
     val borderKey: String get() = "surface_border_" + id
+
+    companion object {
+        /** An area's stored Border: a boolean is On/Off, "auto" or missing is Auto (null), anything else is Auto. */
+        fun parseBorder(stored: Any?): Boolean? = stored as? Boolean
+
+        /** The stored value of an area's Border set to Auto (#101); On and Off stay saved as booleans. */
+        const val BORDER_AUTO = "auto"
+    }
 }
 
 /** A choice on an area's Surface style row. [Adaptive] is offered only by Cards. */

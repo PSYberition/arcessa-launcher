@@ -67,7 +67,7 @@ class SettingsBackupStore(context: Context) {
             for ((key, value) in incoming) {
                 // Checked against the schema, whether or not the key is stored yet.
                 val expected = SettingsBackup.expectedKind(file, key) ?: continue
-                if (SettingsBackup.kindOf(value) != expected) return ImportResult.WrongType
+                if (!SettingsBackup.accepts(file, key, value)) return ImportResult.WrongType
             }
             plans[file] = SettingsBackup.plan(file, current, incoming, hidden, concealed)
         }

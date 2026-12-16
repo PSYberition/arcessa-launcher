@@ -298,7 +298,7 @@ class AppRepository(
             AreaSurface(
                 style = if (area == SurfaceArea.Cards) AreaStyle.Auto else SurfaceAreas.parse(prefs.getString(area.styleKey, null), area),
                 customColor = if (area == SurfaceArea.Cards) CardBackground.DEFAULT_CUSTOM_COLOR else prefs.getInt(area.customColorKey, SurfaceStyle.DEFAULT_CUSTOM_COLOR),
-                border = if (prefs.contains(area.borderKey)) prefs.getBoolean(area.borderKey, false) else null,
+                border = SurfaceArea.parseBorder(prefs.all[area.borderKey]),
             )
         },
     )
@@ -318,9 +318,10 @@ class AppRepository(
         prefs.edit().putInt(area.customColorKey, opaque).apply()
     }
 
-    fun setAreaBorder(area: SurfaceArea, on: Boolean) {
+    /** Saves [area]'s Border: On, Off, or Auto (null, follows General's Border) (#101). */
+    fun setAreaBorder(area: SurfaceArea, on: Boolean?) {
         _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(border = on)) }
-        prefs.edit().putBoolean(area.borderKey, on).apply()
+        prefs.edit().apply { if (on == null) putString(area.borderKey, SurfaceArea.BORDER_AUTO) else putBoolean(area.borderKey, on) }.apply()
     }
 
     /** Dock > Grid size > Dynamic (#74): the dock's cards adapt their width to the number of favorites. Off by default. */

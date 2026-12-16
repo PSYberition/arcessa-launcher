@@ -102,7 +102,8 @@ class SettingsRedesignTest {
         assertEquals("Auto (On)", rows.first { it.id == SettingId.nameTags(GridSurface.Dock) }.subtitle)
         val dockOff = all(grid = GridSettings().resolveLabels().withLabelChoice(GridSurface.Dock, false))
         assertEquals("Off", dockOff.first { it.id == SettingId.nameTags(GridSurface.Dock) }.subtitle)
-        assertEquals(SettingKind.Choice, rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.kind)
+        assertEquals(SettingKind.Toggle, rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.kind)
+        assertTrue(rows.first { it.id == SettingId.nameTags(GridSurface.Drawer) }.tri)
     }
 
     @Test
