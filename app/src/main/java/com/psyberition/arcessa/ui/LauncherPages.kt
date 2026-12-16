@@ -219,6 +219,8 @@ fun HistoryScreen(
         )
     }
     homeDrag.onAdd = viewModel::addToHome
+    // A drag that starts from the menu a long-press opened closes that menu (#92).
+    homeDrag.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
     val dockToHome = remember(homeDrag, viewModel) {
         object : DockToHomeDrag {
@@ -261,6 +263,7 @@ fun HistoryScreen(
             onClick = menuActions.onClick,
             onLongClick = menuActions.onLongClick,
             homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
         )
     }
     val homeActions = remember(viewModel) {
@@ -285,6 +288,7 @@ fun HistoryScreen(
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
+    dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
     fun runInSearchApp(app: SearchApp) {

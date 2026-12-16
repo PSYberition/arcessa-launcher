@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
+import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.Reorder
 import com.psyberition.arcessa.data.SlotRect
 import kotlinx.coroutines.CoroutineScope
@@ -316,6 +317,9 @@ class ReorderState<K : Any> internal constructor(
         handOff = HandOff(move, end)
         return key
     }
+
+    /** The drag started from the menu (#92): close the menu that the long-press opened. */
+    var onMenuInterrupted: (() -> Unit)? = null
 
     /** Whether reordering by drag is on at all. */
     val canReorder: Boolean get() = enabled
@@ -674,27 +678,45 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
         null -> Unit
     }
 
-    // Held long enough: the slot lifts. It follows the finger once the finger moves.
+    // Held long enough: the slot lifts and its menu opens (#92).
+    val hold = HoldGesture()
+    hold.holdReached()
     state.pickUp(key, start)
-    var moved = false
-    while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return
-        if (!change.pressed) {
-            change.consume()
-            when {
-                !moved -> { state.drop(cancel = true); state.longPress(key) }
-                else -> state.drop()
+    state.longPress(key)
+    MenuHold.fingerDown = true
+    fun apply(action: HoldGesture.Action, position: Offset) {
+        when (action) {
+            HoldGesture.Action.KEEP_MENU -> state.drop(cancel = true)
+            HoldGesture.Action.START_DRAG -> {
+                // Moved past the slop: the menu closes and the drag goes on from here.
+                state.onMenuInterrupted?.invoke()
+                if (!state.canReorder && !state.dragOutWhenDisabled && state.blockedByCaller) state.blocked()
+                if (state.canLift) state.dragTo(position)
             }
-            return
+            HoldGesture.Action.DRAG_TO -> if (state.canLift || state.isHandedOff) state.dragTo(position)
+            HoldGesture.Action.DROP -> state.drop()
+            HoldGesture.Action.CANCEL_DROP -> state.drop(cancel = true)
+            else -> Unit
         }
-        if (!moved && change.far()) {
-            moved = true
-            if (!state.canReorder && !state.dragOutWhenDisabled && state.blockedByCaller) state.blocked()
+    }
+    try {
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == id }
+            if (change == null) {
+                apply(hold.cancelled(), Offset.Zero)
+                return
+            }
+            if (!change.pressed) {
+                change.consume()
+                apply(hold.released(), change.position)
+                return
+            }
+            val action = hold.moved(change.far())
+            apply(action, change.position)
+            if (hold.phase == HoldGesture.Phase.DRAGGING) change.consume()
         }
-        if (moved && (state.canLift || state.isHandedOff)) {
-            state.dragTo(change.position)
-            change.consume()
-        }
+    } finally {
+        MenuHold.fingerDown = false
     }
 }
 

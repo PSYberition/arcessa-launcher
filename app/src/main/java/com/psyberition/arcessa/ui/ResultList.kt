@@ -101,6 +101,8 @@ class ResultActions(
     val onLongClick: (HomeItem) -> Unit,
     /** Set while the free-arranged home page is on: press, hold and drag a card to put it there. */
     val homeDrag: HomeDragSource? = null,
+    /** A drag started from the menu a long-press opened (#92): close that menu. */
+    var onMenuInterrupted: (() -> Unit)? = null,
 )
 
 /**

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.HomeMode
@@ -131,6 +132,9 @@ class HomeDragSource(
 
     /** Called after an item was dropped on the home page. */
     var onDropped: (HomeItem) -> Unit = {}
+
+    /** The drag onto Home started from the menu (#92): close the menu that the long-press opened. */
+    var onMenuInterrupted: (() -> Unit)? = null
 
     /**
      * True while [item] is a dock favorite dragged up from the dock. The dock draws it under the finger, so the
@@ -269,8 +273,8 @@ private class CoordsHolder {
 
 /**
  * The gesture of a search result while the free-arranged home page is on: tap opens it, press and
- * hold without moving opens its menu (when the finger lifts, like the dock), and press, hold and
- * move drags it onto the home page through [source]. Before the hold time a slide is left to the
+ * hold opens its menu at the hold time (#92), and holding on and moving drags it onto the home page
+ * through [source]. Before the hold time a slide is left to the
  * list, so the results still scroll. The press ripple and scale come from [interactionSource].
  */
 internal fun Modifier.dragToHomeSource(
@@ -322,30 +326,41 @@ internal fun Modifier.dragToHomeSource(
                         null -> Unit
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    var moved = false
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            endPress(cancel = false)
-                            if (dragging) {
-                                dragging = false
-                                source.end(cancel = false)
-                            } else if (!moved) longClick()
-                            break
-                        }
-                        if (!moved && (change.position - start).getDistance() > slop) {
-                            moved = true
-                            val coords = holder.coords?.takeIf { it.isAttached }
-                            if (coords != null && source.start(currentItem, coords.localToWindow(change.position))) {
-                                dragging = true
-                                endPress(cancel = true)
+                    // Held long enough: the menu opens now; moving past the slop closes it and starts the
+                    // drag onto Home; letting go without moving keeps it open (#92).
+                    val hold = HoldGesture()
+                    hold.holdReached()
+                    longClick()
+                    MenuHold.fingerDown = true
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val window = { holder.coords?.takeIf { it.isAttached }?.localToWindow(change.position) }
+                            if (!change.pressed) {
+                                change.consume()
+                                endPress(cancel = false)
+                                if (hold.released() == HoldGesture.Action.DROP && dragging) {
+                                    dragging = false
+                                    source.end(cancel = false)
+                                }
+                                break
                             }
+                            when (hold.moved((change.position - start).getDistance() > slop)) {
+                                HoldGesture.Action.START_DRAG -> {
+                                    source.onMenuInterrupted?.invoke()
+                                    val w = window()
+                                    if (w != null && source.start(currentItem, w)) {
+                                        dragging = true
+                                        endPress(cancel = true)
+                                    }
+                                }
+                                HoldGesture.Action.DRAG_TO -> if (dragging) window()?.let { source.move(it) }
+                                else -> Unit
+                            }
+                            if (dragging) change.consume()
                         }
-                        if (dragging) {
-                            holder.coords?.takeIf { it.isAttached }?.let { source.move(it.localToWindow(change.position)) }
-                            change.consume()
-                        }
+                    } finally {
+                        MenuHold.fingerDown = false
                     }
                 } finally {
                     endPress(cancel = true)
@@ -478,6 +493,7 @@ fun FreeArrangeHome(
             onLongClick = { key -> byKey[key]?.let(homeActions.onLongClick) },
         )
         state.free = FreeHomeSlots
+        state.onMenuInterrupted = dragSource.onMenuInterrupted
         val bandPx = with(density) { DropBandHeight.toPx() }
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
