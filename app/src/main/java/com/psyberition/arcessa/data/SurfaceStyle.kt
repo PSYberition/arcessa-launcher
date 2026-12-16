@@ -3,7 +3,7 @@ package com.psyberition.arcessa.data
 enum class SurfaceStyle(val label: String, val description: String) {
     Amoled("Amoled", "Solid black"),
     Dark("Dark", "Translucent black"),
-    Transparent("Transparent", "No fill, faint outline"),
+    Transparent("Transparent", "No fill"),
     Light("Light", "Translucent white"),
     Flashbang("Flashbang", "Solid white"),
     ForYou("For you", "Material You colors from your wallpaper"),
@@ -32,6 +32,12 @@ enum class SurfaceStyle(val label: String, val description: String) {
          * device below Android 12, which falls back to [Default]. The key is only written when the
          * user picks a style, so a missing key means never set and gets [defaultFor].
          */
+        /** The saved Border toggle: whether surfaces and cards get an outline, whatever the surface style. Off by default. */
+        const val PREF_BORDER = "surface_border"
+
+        /** Opacity of the outline the Border toggle draws, in the surface's text colour. */
+        const val BORDER_ALPHA = 0.35f
+
         fun resolve(stored: String?, sdkInt: Int): SurfaceStyle {
             val chosen = entries.firstOrNull { it.name == stored } ?: return defaultFor(sdkInt)
             return if (chosen == ForYou && !dynamicColorAvailable(sdkInt)) Default else chosen

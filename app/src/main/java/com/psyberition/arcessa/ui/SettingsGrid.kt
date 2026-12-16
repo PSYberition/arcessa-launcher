@@ -118,6 +118,7 @@ object SettingId {
     const val DefaultCall = "default_call"
     const val DefaultMessage = "default_message"
     const val SurfaceStyle = "surface_style"
+    const val SurfaceBorder = "surface_border"
     const val DefaultSearch = "default_search"
     const val SearchApps = "search_apps"
     const val Tags = "tags"
@@ -183,6 +184,7 @@ fun buildSettingEntries(
     dockOrderLabel: String = DockSort.Custom.label,
     homeModeLabel: String = com.psyberition.arcessa.data.HomeMode.DEFAULT.label,
     gridEnv: GridEnv = GridEnv(),
+    surfaceBorder: Boolean = false,
 ): List<SettingEntry> {
     fun headerTitle(surface: GridSurface) = if (surface == GridSurface.Home) "Home" else surface.label
 
@@ -247,6 +249,12 @@ fun buildSettingEntries(
         iconRes = R.drawable.ic_visibility_off,
     ),
     SettingEntry("header_general", "General", SettingKind.Header),
+    SettingEntry(
+        SettingId.SurfaceBorder, "Border", SettingKind.Toggle,
+        description = "Outline around surfaces and cards, whatever the Surface style",
+        keywords = "appearance border outline stroke edge surface style transparent cards",
+        checked = surfaceBorder,
+    ),
     SettingEntry(
         SettingId.SurfaceStyle, "Surface style", SettingKind.Choice,
         subtitle = surfaceStyle.label,

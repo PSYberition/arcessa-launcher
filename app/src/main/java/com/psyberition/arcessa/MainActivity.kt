@@ -113,6 +113,7 @@ import com.psyberition.arcessa.ui.CardBackgroundDialog
 import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
+import com.psyberition.arcessa.ui.withBorder
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
 import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
@@ -402,11 +403,12 @@ class MainActivity : FragmentActivity() {
             ArcessaTheme {
               ProvideMotion {
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
+                val surfaceBorder by viewModel.surfaceBorder.collectAsState()
                 val cardIconStyle by viewModel.iconStyle.collectAsState()
                 val customCardColor by viewModel.customCardColor.collectAsState()
                 val leftHanded by viewModel.leftHanded.collectAsState()
                 CompositionLocalProvider(
-                    LocalSurface provides rememberSurfacePalette(surfaceStyle),
+                    LocalSurface provides rememberSurfacePalette(surfaceStyle).withBorder(surfaceBorder),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
                     LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor),
                 ) {
@@ -660,6 +662,7 @@ class MainActivity : FragmentActivity() {
                             compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
                             surfaceStyle = surfaceStyle,
+                            surfaceBorder = surfaceBorder,
                             updater = updater,
                         )
                     }
@@ -805,6 +808,7 @@ private fun SettingsScreen(
     compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
+    surfaceBorder: Boolean,
     updater: AppUpdater,
 ) {
     val context = LocalContext.current
@@ -924,7 +928,7 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, surfaceBorder, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
         buildSettingEntries(
             isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar,
             forcePortrait, gridSettings, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
@@ -934,6 +938,7 @@ private fun SettingsScreen(
             dockSort.label,
             homeMode.label,
             gridEnv,
+            surfaceBorder,
         )
     }
     val visible = remember(all, query) { filterSettings(all, query) }
@@ -1149,6 +1154,7 @@ private fun SettingsScreen(
                 SettingId.DefaultCall -> dialog = SettingsDialog.DefaultCall
                 SettingId.DefaultMessage -> dialog = SettingsDialog.DefaultMessage
                 SettingId.SurfaceStyle -> dialog = SettingsDialog.SurfaceStyle
+                SettingId.SurfaceBorder -> viewModel.setSurfaceBorder(!surfaceBorder)
                 SettingId.DefaultSearch -> dialog = SettingsDialog.DefaultSearch
                 SettingId.SearchApps -> dialog = SettingsDialog.SearchApps
                 SettingId.Tags -> dialog = SettingsDialog.Tags

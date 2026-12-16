@@ -433,7 +433,8 @@ fun HomeModeDialog(
 /** Small swatch of a surface style. */
 @Composable
 private fun SurfacePreview(style: SurfaceStyle) {
-    val palette = rememberSurfacePalette(style)
+    // Previews follow the Border toggle, which is on exactly when the current surface has an outline.
+    val palette = rememberSurfacePalette(style).withBorder(LocalSurface.current.border != null)
     val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier
