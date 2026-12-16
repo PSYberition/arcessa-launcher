@@ -77,8 +77,8 @@ class SettingsBackupTest {
         assertFalse(AppVisibilityStore.PREF_HIDDEN in plan)
         assertFalse("hidden_pin_hash" in plan)
         assertFalse(HistoryStore.PREF_HISTORY in plan)
-        // Settings missing from the file go back to their defaults.
-        assertTrue("grid_columns_drawer" in plan && plan["grid_columns_drawer"] == null)
+        // Settings missing from the file keep their current values.
+        assertFalse("grid_columns_drawer" in plan)
         // The hidden app's history exclusion is kept.
         assertEquals(Value.S(AppVisibility.encode(setOf("com.new/.B", "com.secret/.Main"))), plan[AppVisibilityStore.PREF_EXCLUDED])
     }
@@ -88,7 +88,8 @@ class SettingsBackupTest {
         val current = mapOf("com.secret/.Main" to Value.S("Diary"), "com.other/.A" to Value.S("Mail"))
         val plan = SettingsBackup.plan("arcessa_app_names", current, mapOf("com.secret/.Main" to Value.S("Changed")), hidden)
         assertFalse("com.secret/.Main" in plan)
-        assertEquals(mapOf<String, Value?>("com.other/.A" to null), plan)
+        // A name missing from the file keeps its current value.
+        assertEquals(emptyMap<String, Value?>(), plan)
     }
 
     @Test
@@ -135,7 +136,21 @@ class SettingsBackupTest {
         // A file from before Border existed is settled from its own style, not the current one.
         assertTrue(afterImport(mapOf("surface_style" to Value.S("Transparent"))))
         assertFalse(afterImport(mapOf("surface_style" to Value.S("Dark"))))
-        assertFalse(afterImport(emptyMap()))
+        // A main section with neither Border nor style says nothing about the look: the current Border stays.
+        assertFalse(border in SettingsBackup.plan(SettingsBackup.MAIN, main, emptyMap(), hidden))
+    }
+
+    @Test
+    fun missingPartsAndKeysKeepTheirCurrentValues() {
+        val current = mapOf("com.other/.A" to Value.S("Mail"), "com.third/.C" to Value.S("Chat"))
+        val plan = SettingsBackup.plan("arcessa_app_names", current, mapOf("com.other/.A" to Value.S("Email")), hidden)
+        assertEquals(mapOf<String, Value?>("com.other/.A" to Value.S("Email")), plan)
+        val settings = SettingsBackup.plan(SettingsBackup.MAIN, main, mapOf("left_handed" to Value.B(true)), hidden)
+        assertEquals(mapOf<String, Value?>("left_handed" to Value.B(true)), settings)
+        // A file with only the names section has no main section at all.
+        val namesOnly = SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa_app_names": {"com.other/.A": {"t": "s", "v": "Email"}}}}""")!!
+        assertFalse(SettingsBackup.MAIN in namesOnly.files)
+        assertEquals(SettingsBackup.ReadResult.Ok, SettingsBackup.check("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa_app_names": {"com.other/.A": {"t": "s", "v": "Email"}}}}"""))
     }
 
     private fun file(main: String) = """{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {$main}}}"""

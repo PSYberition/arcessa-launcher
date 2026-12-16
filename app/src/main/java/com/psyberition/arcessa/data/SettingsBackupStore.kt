@@ -61,8 +61,9 @@ class SettingsBackupStore(context: Context) {
         val concealed = concealedPackages(hidden)
         val plans = LinkedHashMap<String, Map<String, SettingsBackup.Value?>>()
         for (file in SettingsBackup.FILES) {
+            // A prefs file missing from the backup is left untouched.
+            val incoming = backup.files[file] ?: continue
             val current = values(file)
-            val incoming = backup.files[file].orEmpty()
             for ((key, value) in incoming) {
                 // Checked against the schema, whether or not the key is stored yet.
                 val expected = SettingsBackup.expectedKind(file, key) ?: continue

@@ -223,14 +223,14 @@ object SettingsBackup {
 
     /**
      * The writes that turn [current] into the backup's [incoming] for [file]: every value from the file is
-     * set, and any other setting is removed (back to its default), except protected keys and hidden apps'
-     * rows, which stay exactly as they are. null = remove. A hidden app's history exclusion is kept.
+     * set, and any setting missing from the file keeps its current value. Protected keys and hidden apps'
+     * rows stay exactly as they are. null = remove. A hidden app's history exclusion is kept.
      */
     fun plan(file: String, current: Map<String, Value>, incoming: Map<String, Value>, hidden: Set<String>, concealedPackages: Set<String> = emptySet()): Map<String, Value?> {
         val incoming = incoming.filterKeys { expectedKind(file, it) != null }
         fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden) || expectedKind(file, key) == null
+        // Import only what the file contains: a key missing from the file keeps its current value.
         val out = LinkedHashMap<String, Value?>()
-        for (key in current.keys) if (!keep(key) && key !in incoming) out[key] = null
         for ((key, value) in incoming) {
             if (keep(key)) continue
             out[key] = if (file == MAIN && key == AppVisibilityStore.PREF_EXCLUDED && value is Value.S) {
@@ -239,8 +239,11 @@ object SettingsBackup {
             } else if (file == MAIN) keepHidden(key, current[key], value, hidden, concealedPackages) else value
         }
         if (file != MAIN || out[SurfaceStyle.PREF_BORDER] is Value.B) return out
-        // No Border in the file (or not a yes/no): settle it from the file's style and save it, so it's never "missing".
-        return out + (SurfaceStyle.PREF_BORDER to Value.B(SurfaceStyle.migrateBorder(null, (incoming[PREF_SURFACE_STYLE] as? Value.S)?.v)))
+        // No Border in the file (or not a yes/no). If the file brings its own Surface style, settle Border from
+        // that style as the old version would have shown it, and save it so the migration never flips it.
+        // If the file has no style either, it says nothing about the look, so the current Border stays as it is.
+        val style = (incoming[PREF_SURFACE_STYLE] as? Value.S)?.v ?: return out
+        return out + (SurfaceStyle.PREF_BORDER to Value.B(SurfaceStyle.migrateBorder(null, style)))
     }
 
     // ---- JSON ----
