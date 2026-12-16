@@ -221,6 +221,8 @@ fun buildSettingEntries(
     drawerExcludeFavorites: Boolean = false,
     /** Whether System lists Import / Export (#72). */
     importExport: Boolean = false,
+    /** Dock > Grid size > Dynamic (#74). */
+    dockDynamic: Boolean = false,
 ): List<SettingEntry> {
     val cardsStyle = SurfaceAreas.cardsStyle(style.cardBackground)
 
@@ -267,7 +269,7 @@ fun buildSettingEntries(
         }
         return SettingEntry(
             SettingId.gridCard(surface), title, SettingKind.GridSize, category = category,
-            subtitle = GridPicker.valueLabel(state),
+            subtitle = if (surface == GridSurface.Dock && dockDynamic) "Dynamic" else GridPicker.valueLabel(state),
             description = description + ". Tap the numbers above the wheels to type a count from 1 to 12",
             keywords = "grid size columns rows auto default layout " + label.lowercase(),
             iconRes = R.drawable.ic_apps,

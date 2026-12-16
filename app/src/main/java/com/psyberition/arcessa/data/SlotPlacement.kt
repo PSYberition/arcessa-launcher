@@ -31,6 +31,24 @@ object SlotPlacement {
         return Pos(cell.row, cell.column, cols, scrolls = false)
     }
 
+    /**
+     * The place of logical item [index] of [count] in a Dynamic dock (#74), where each row is sized on its own:
+     * [rowCapacity] items fill each row from the bottom up ([HandOrder]), and a row's [Pos.rowColumns] is how
+     * many items that row holds, so its cards are spread across the full width by that count.
+     */
+    fun placeDynamic(index: Int, count: Int, rowCapacity: Int, leftHanded: Boolean): Pos {
+        val cap = rowCapacity.coerceAtLeast(1)
+        val row = index / cap
+        val start = row * cap
+        val inRowCount = minOf(cap, count - start).coerceAtLeast(1)
+        val column = HandOrder.slotOf(index - start, inRowCount, inRowCount, leftHanded)
+        return Pos(row, column, inRowCount, scrolls = false)
+    }
+
+    /** The rows a Dynamic dock of [count] items takes at [rowCapacity] a row. */
+    fun dynamicRows(count: Int, rowCapacity: Int): Int =
+        if (count <= 0) 0 else (count + rowCapacity.coerceAtLeast(1) - 1) / rowCapacity.coerceAtLeast(1)
+
     /** Whether [count] items need a scrolling row in a grid [columns] x [maxRows]. */
     fun overflows(count: Int, columns: Int, maxRows: Int): Boolean =
         count > columns.coerceAtLeast(1) * maxRows.coerceAtLeast(1)

@@ -85,18 +85,25 @@ fun FavoritesDock(
     dockToHome: DockToHomeDrag? = null,
     /** The screen reader's "Move to Home" on a favorite (Grid home mode); null leaves it out. */
     onMoveToHome: ((HomeItem) -> Unit)? = null,
+    /**
+     * Dock > Grid size > Dynamic (#74): each row is sized on its own and fills the full width ([perRow] is what
+     * fits a row), there are no empty slots, and a drag saves only the packed order.
+     */
+    dynamic: Boolean = false,
 ) {
     val content = remember(slotItems) { DockSlots.content(slotItems) }
     if (content.isEmpty()) return
     val leftHanded = LocalHandedness.current == Handedness.Left
-    val grid = remember(content.size, slots, perRow, rows) { DockGrid.of(content.size, slots, perRow, rows) }
+    val grid = remember(content.size, slots, perRow, rows, dynamic) {
+        if (dynamic) DockGrid.dynamic(content.size, perRow) else DockGrid.of(content.size, slots, perRow, rows)
+    }
     val byKey = remember(content) { content.filterNotNull().associateBy { it.key } }
     // Every slot of the grid has a key; an empty one has a placeholder that is never an item.
     val keys = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it)?.key ?: dockEmptyKey(it) } }
     val reorder = rememberReorderState(
         keys = keys,
         enabled = reorderEnabled,
-        onReorder = { newKeys -> onReorder(newKeys.map { byKey[it] }) },
+        onReorder = { newKeys -> newKeys.map { byKey[it] }.let { onReorder(if (dynamic) DockSlots.packed(it) else it) } },
         onClick = { key -> byKey[key]?.let(actions.onClick) },
         onLongClick = { key -> byKey[key]?.let(actions.onLongClick) },
         onBlocked = onReorderBlocked,
@@ -125,7 +132,9 @@ fun FavoritesDock(
     val columns = grid.columns
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
-    val corners = remember(occupied, columns, rows, leftHanded) { dockSlotCorners(occupied, columns, rows, leftHanded) }
+    val corners = remember(occupied, columns, rows, leftHanded, dynamic, perRow) {
+        if (dynamic) dynamicDockCorners(occupied.size, perRow, leftHanded) else dockSlotCorners(occupied, columns, rows, leftHanded)
+    }
     val dragging = reorder.liftedKey != null
     val target = reorder.targetSlot
     // The rows above the last filled one take no room at rest: they are drawn upwards out of the dock's own height.
@@ -150,7 +159,8 @@ fun FavoritesDock(
         // above, taking the taps and long-presses on the History (or Grid home) rows behind them (#77).
         // While a drag is on, every row counts, so the rows above show and take drops.
         heightRows = if (reorder.isBusy) null else grid.usedRows,
-        scrollOverflow = sizing.scrolling,
+        scrollOverflow = if (dynamic) null else sizing.scrolling,
+        dynamicRowCapacity = if (dynamic) perRow else null,
         slotKey = { shownKeys[it] },
     ) { index ->
         val key = shownKeys[index]
@@ -210,6 +220,19 @@ private fun dockEmptyKey(index: Int): String = "\u0000dock:$index"
 private fun isDockEmptyKey(key: String): Boolean = key.startsWith('\u0000')
 
 private var dockGapCounter = 0
+
+/**
+ * The corners of a Dynamic dock's [count] cards at [perRow] a row, by logical slot: cards next to each other in
+ * a row are one group, and rows of different widths don't line up, so each row is a group of its own (like a
+ * scrolling top row).
+ */
+private fun dynamicDockCorners(count: Int, perRow: Int, leftHanded: Boolean): List<CardCorners> {
+    val out = ArrayList<CardCorners>(count)
+    for (size in DockGrid.dynamicRowSizes(count, perRow)) {
+        for (k in 0 until size) out += rowCorners(if (leftHanded) k else size - 1 - k, size)
+    }
+    return out
+}
 
 /** The empty slots of the dock, for [ReorderState.free]. */
 private val FreeDockSlots = FreeSlots<String>(isEmpty = ::isDockEmptyKey, newEmpty = { "\u0000dock-gap:" + dockGapCounter++ })

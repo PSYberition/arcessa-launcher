@@ -334,6 +334,15 @@ class AppRepository(
         prefs.edit().putBoolean(area.borderKey, on).apply()
     }
 
+    /** Dock > Grid size > Dynamic (#74): the dock's cards adapt their width to the number of favorites. Off by default. */
+    private val _dockDynamic = MutableStateFlow(prefs.getBoolean(PREF_DOCK_DYNAMIC, false))
+    val dockDynamic: StateFlow<Boolean> = _dockDynamic.asStateFlow()
+
+    fun setDockDynamic(on: Boolean) {
+        _dockDynamic.value = on
+        prefs.edit().putBoolean(PREF_DOCK_DYNAMIC, on).apply()
+    }
+
     /** Drawer > Exclude favorites (1.6): leaves dock favorites out of the app drawer. Off by default. */
     private val _drawerExcludeFavorites = MutableStateFlow(prefs.getBoolean(PREF_DRAWER_EXCLUDE_FAVORITES, false))
     val drawerExcludeFavorites: StateFlow<Boolean> = _drawerExcludeFavorites.asStateFlow()
@@ -908,6 +917,7 @@ class AppRepository(
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"
         const val PREF_DRAWER_EXCLUDE_FAVORITES = "drawer_exclude_favorites"
+        const val PREF_DOCK_DYNAMIC = "dock_dynamic"
         const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
         const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
 
