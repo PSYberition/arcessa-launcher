@@ -379,3 +379,66 @@ internal fun WindowCaption(text: String) {
         textAlign = TextAlign.Center,
     )
 }
+
+/** The steps of the Import / Export window (#72). */
+enum class ImportExportStep { Notice, Menu, ConfirmImport }
+
+/**
+ * System > Import / Export (#72). The first time it opens, a security notice says hidden apps and their PIN
+ * aren't included, with a "Don't show again" option. Then Export and Import, which hand off to the system
+ * file picker, and a confirmation before an import replaces the current settings. Buttons sit on the thumb
+ * side, the main one nearest the thumb, in [HandOrder] order.
+ */
+@Composable
+fun ImportExportWindow(
+    step: ImportExportStep,
+    onNoticeContinue: (dontShowAgain: Boolean) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onConfirmImport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val title = when (step) {
+        ImportExportStep.Notice -> "Before you export"
+        ImportExportStep.Menu -> "Import / Export"
+        ImportExportStep.ConfirmImport -> "Import settings?"
+    }
+    SettingsDialogFrame(title = title, onDismiss = onDismiss) {
+        when (step) {
+            ImportExportStep.Notice -> {
+                var dontShowAgain by rememberSaveable { mutableStateOf(false) }
+                DialogNote(
+                    "Exported files never include your hidden apps or their PIN, and importing never changes them. " +
+                        "Everything else in Settings, including custom names and tags, is saved to the file, so keep it somewhere you trust.",
+                )
+                DialogOptionRow("Don't show again", false, { dontShowAgain = !dontShowAgain }, trailing = { MiniSwitch(dontShowAgain) }) {}
+                HandedButtons(primary = "Continue", onPrimary = { onNoticeContinue(dontShowAgain) }, secondary = "Cancel", onSecondary = onDismiss)
+            }
+            ImportExportStep.Menu -> {
+                DialogNote("Export saves your settings to a file you choose. Import replaces your current settings with those in a file you choose.")
+                ActionRow(R.drawable.ic_open_in_new, "Export settings", onClick = onExport)
+                ActionRow(R.drawable.ic_settings, "Import settings", onClick = onImport)
+            }
+            ImportExportStep.ConfirmImport -> {
+                DialogNote("This replaces your current settings with the ones in the file. Hidden apps and their PIN stay as they are. Arcessa restarts afterwards.")
+                HandedButtons(primary = "Import", onPrimary = onConfirmImport, secondary = "Cancel", onSecondary = onDismiss)
+            }
+        }
+    }
+}
+
+/** A primary and a secondary button on the thumb side, the primary nearest the thumb ([HandOrder]). */
+@Composable
+private fun HandedButtons(primary: String, onPrimary: () -> Unit, secondary: String, onSecondary: () -> Unit) {
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    val buttons: List<@Composable () -> Unit> = listOf(
+        { PillButton(primary, onPrimary, primary = true) },
+        { PillButton(secondary, onSecondary) },
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
+    ) {
+        for (button in HandOrder.arrange(buttons, leftHanded)) button()
+    }
+}
