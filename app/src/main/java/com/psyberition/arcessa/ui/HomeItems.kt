@@ -7,6 +7,7 @@ import com.psyberition.arcessa.data.ContactEntry
 import com.psyberition.arcessa.data.CustomLink
 import com.psyberition.arcessa.data.DeviceSetting
 import com.psyberition.arcessa.data.DeviceSettings
+import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.HomeLayout
@@ -173,7 +174,21 @@ class Directory(
 
     /** The favorites dock: [stored] keys in dock order, resolved like [history]. Hidden apps stay stored. */
     fun favorites(stored: List<String>): List<HomeItem> =
-        itemsFor(AppVisibility.dockKeys(Favorites.normalize(stored, links), hiddenAppKeys, concealedPackages))
+        itemsFor(AppVisibility.dockKeys(DockSlots.keys(Favorites.normalize(stored, links)), hiddenAppKeys, concealedPackages))
+
+    /**
+     * The favorites dock slot by slot (slot 0 is the thumb corner): null is an empty slot. A hidden app (or a
+     * shortcut of a fully hidden package) and what can't be found right now look empty but keep their slot, so
+     * they come back in place; the dock never packs.
+     */
+    fun favoriteSlots(stored: List<String>): List<HomeItem?> {
+        val keys = Favorites.normalize(stored, links)
+        val visible = AppVisibility.dockKeys(DockSlots.keys(keys), hiddenAppKeys, concealedPackages).toHashSet()
+        return keys.map { key -> if (key == DockSlots.EMPTY || key !in visible) null else favoriteItem(key) }
+    }
+
+    /** The item the dock shows for [key], or null when it can't be shown now. */
+    fun favoriteItem(key: String): HomeItem? = itemsFor(listOf(key)).firstOrNull()
 
     /**
      * One page of the Grid home, slot by slot (slot 0 is the thumb corner): null is an empty slot. Hidden

@@ -152,6 +152,32 @@ fun dockCorners(count: Int, columns: Int, maxRows: Int, leftHanded: Boolean): Li
     return out.toList()
 }
 
+/**
+ * The corners of every slot of a dock (or any slot grid with a scrolling top row) [columns] wide and [maxRows]
+ * tall, by logical slot; [occupied] says which slots hold a card. Like [dockCorners], but with gaps: cards
+ * next to each other form a group, an empty slot breaks it. A dock that fits is one group across its rows; one with
+ * more than fits scrolls its top row, and then each row is a group of its own.
+ */
+fun dockSlotCorners(occupied: List<Boolean>, columns: Int, maxRows: Int, leftHanded: Boolean): List<CardCorners> {
+    val cols = columns.coerceAtLeast(1)
+    val max = maxRows.coerceAtLeast(1)
+    val count = occupied.size
+    val overflow = SlotPlacement.overflows(count, cols, max)
+    val pos = List(count) { SlotPlacement.place(it, count, cols, max, leftHanded, scrollOverflow = true) }
+    val cells = HashSet<Pair<Int, Int>>()
+    occupied.forEachIndexed { i, on -> if (on) cells += pos[i].row to pos[i].column }
+    return occupied.mapIndexed { i, on ->
+        if (!on) return@mapIndexed CardCorners.All
+        val p = pos[i]
+        cardCorners(
+            above = !overflow && (p.row + 1 to p.column) in cells,
+            below = !overflow && (p.row - 1 to p.column) in cells,
+            left = (p.row to p.column - 1) in cells,
+            right = (p.row to p.column + 1) in cells,
+        )
+    }
+}
+
 /** The rounded shape for these corners: [large] where flagged, [small] elsewhere. Left and right stay put in right-to-left layouts. */
 fun CardCorners.toShape(large: Dp = CardCornerRadius, small: Dp = CardInnerCornerRadius): Shape =
     toCornerShape(CornerSize(large), CornerSize(small))

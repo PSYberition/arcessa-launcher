@@ -151,4 +151,25 @@ object GridPicker {
         val c = state.defaultColumns ?: return null
         return if (state.rowsChoosable) "$c × ${state.defaultRows ?: 1}" else c.toString()
     }
+
+    /**
+     * The dock's grid size as saved when its card changes to [next]. Turning Auto columns off keeps what the
+     * card sent, which is the number in the Columns label "Auto (N)" ([toggleColumnsAuto]). Turning Auto rows
+     * off keeps the rows the dock is drawn with right now ([shownRows]), not the Auto maximum ("Auto (up to N)").
+     * A tap that takes both axes off Auto at once picks the tapped cell as it is. Null [shownRows] (the dock
+     * not measured yet) keeps what the card sent.
+     */
+    fun dockAutoOff(
+        columnsWereAuto: Boolean,
+        rowsWereAuto: Boolean,
+        next: GridSpec,
+        shownRows: Int?,
+        maxRows: Int,
+    ): GridSpec {
+        val columnsOff = columnsWereAuto && next.columns != null
+        val rowsOff = rowsWereAuto && next.rows != null
+        if (columnsOff && rowsOff) return next
+        if (rowsOff && shownRows != null) return next.copy(rows = shownRows.coerceIn(1, maxRows.coerceAtLeast(1)))
+        return next
+    }
 }

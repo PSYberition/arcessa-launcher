@@ -3,6 +3,7 @@ package com.psyberition.arcessa
 import com.psyberition.arcessa.data.AppRepository
 import com.psyberition.arcessa.data.CellState
 import com.psyberition.arcessa.data.DockFull
+import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.GridCardState
 import com.psyberition.arcessa.data.GridCards
@@ -263,5 +264,56 @@ class PageSettingsTest {
         assertEquals("Dock grid size", card!!.title)
         val ids = all.map { it.id }
         assertEquals("header_dock", ids.drop(ids.indexOf(target)).first { it.startsWith("header_") })
+    }
+
+    // ---- Turning Auto off keeps the size on screen (#58 review) ----
+
+    @Test fun turningDockAutoOffKeepsTheSizeShown() {
+        // Auto rows drawn as 4 x 2 (the Auto max is 3): off keeps 2 rows, not the 3 the card sends.
+        val dock = card(GridSurface.Dock)
+        val rowsOff = dock.spec(rows = GridPicker.toggleRowsAuto(dock.copy(rows = null)))
+        assertEquals(3, rowsOff.rows)
+        val kept = GridPicker.dockAutoOff(columnsWereAuto = true, rowsWereAuto = true, next = rowsOff, shownRows = 2, maxRows = 3)
+        assertEquals(GridSpec(columns = null, rows = 2, labels = rowsOff.labels), kept)
+        // A tap that takes both axes off Auto picks the tapped cell.
+        val tap = GridSpec(columns = 2, rows = 3, labels = dock.labels)
+        assertEquals(tap, GridPicker.dockAutoOff(true, true, tap, shownRows = 2, maxRows = 3))
+        // Turning Auto on, or changing a fixed size, is left alone; unmeasured keeps what the card sent.
+        val on = GridSpec(columns = null, rows = null, labels = dock.labels)
+        assertEquals(on, GridPicker.dockAutoOff(false, false, on, 2, 3))
+        assertEquals(rowsOff, GridPicker.dockAutoOff(true, true, rowsOff, shownRows = null, maxRows = 3))
+    }
+
+    @Test fun turningAutoColumnsOffOnAOneRowDockKeepsTheAutoLabelNumber() {
+        // Manny's repro: 1-row dock, Columns "Auto (5)", Home draws one row with all 8 favorites.
+        // The drawn width is 8 slots there, which used to be clamped to the max, 6 x 1.
+        // The dock's rows live in their own setting (env.dockRows), not in the grid spec.
+        val oneRow = env.copy(dockRows = 1, dockRowsAuto = false)
+        val dock = GridCards.state(GridSurface.Dock, GridSettings().with(GridSurface.Dock, GridSpec(columns = null)), oneRow)
+        assertEquals("Auto (5)", GridPicker.columnsLabel(dock))
+        assertEquals(1, dock.rows)
+        val drawnOnOneAutoRow = DockGrid.of(content = 8, fixedColumns = null, perRow = 5, rows = 1).columns
+        assertEquals(8, drawnOnOneAutoRow)
+        val colsOff = dock.spec(columns = GridPicker.toggleColumnsAuto(dock))
+        val saved = GridPicker.dockAutoOff(columnsWereAuto = true, rowsWereAuto = false, next = colsOff, shownRows = 1, maxRows = 3)
+        assertEquals(5, saved.columns)
+        assertEquals(1, saved.rows)
+    }
+
+    @Test fun theFrozenColumnsAlwaysEqualTheAutoLabelNumber() {
+        for (fit in 1..6) {
+            for (rows in listOf(null, 1, 2, 3)) {
+                val dock = card(GridSurface.Dock, GridSettings().with(GridSurface.Dock, GridSpec(columns = null, rows = rows)))
+                    .let { GridCards.state(GridSurface.Dock, GridSettings().with(GridSurface.Dock, GridSpec(columns = null, rows = rows)), env.copy(dockFitPerRow = fit, dockRowsAuto = rows == null)) }
+                val label = GridPicker.columnsLabel(dock)
+                if (!label.startsWith("Auto (")) continue
+                val labelNumber = label.removePrefix("Auto (").removeSuffix(")").toInt()
+                val colsOff = dock.spec(columns = GridPicker.toggleColumnsAuto(dock))
+                for (shownRows in listOf(null, 1, 2, 3)) {
+                    val saved = GridPicker.dockAutoOff(true, dock.rows == null, colsOff, shownRows, 3)
+                    assertEquals("fit $fit rows $rows shown $shownRows", labelNumber, saved.columns)
+                }
+            }
+        }
     }
 }

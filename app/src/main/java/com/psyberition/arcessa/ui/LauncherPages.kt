@@ -55,7 +55,9 @@ import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
 import com.psyberition.arcessa.data.LockStep
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
+import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.MinimalHome
@@ -113,7 +115,7 @@ fun HistoryScreen(
     val dockIconSize = dockSlots?.let { gridIconSize(iconSize, it) } ?: iconSize
 
     // The favorites dock: capped to what fits, hidden when empty.
-    val favorites by viewModel.favorites.collectAsState()
+    val dockSlotItems by viewModel.dockSlots.collectAsState()
     val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
     val dockSort by viewModel.dockSort.collectAsState()
     val leftHanded by viewModel.leftHanded.collectAsState()
@@ -125,14 +127,18 @@ fun HistoryScreen(
     val dockRows = DockRows.effective(chosenDockRows, dockRowsAuto, dockRowsMax)
     // Positions in each row: the chosen grid size, or for Auto what fits the width.
     val dockPerRow = dockSlots ?: capacity
-    LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
-    // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
-    val dockCap = DockRows.capacity(maxOf(capacity, dockSlots ?: 0), dockRows)
-    val dockItems = remember(favorites, dockCap, dockSort, leftHanded) {
-        DockOrder.visual(favorites.take(dockCap), dockSort, leftHanded)
+    // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
+    // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
+    val dockItems = remember(dockSlotItems) { DockSlots.drawn(dockSlotItems) }
+    val dockGrid = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
+    val dockUsedRows = dockGrid.usedRows
+    // An empty dock draws nothing, so its Auto size is what it would have: the columns a row has and its rows.
+    val dockDrawnColumns = if (dockItems.isEmpty()) dockPerRow else dockGrid.columns
+    val dockDrawnRows = if (dockItems.isEmpty()) dockRows else dockUsedRows
+    LaunchedEffect(dockRowsMax, dockRows, dockPerRow, dockDrawnColumns, dockDrawnRows) {
+        viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow, dockDrawnColumns, dockDrawnRows)
     }
-    val dockUsedRows = if (dockRows > 1) DockRows.usedRows(dockItems.size, dockPerRow, dockRows) else 1
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)
     val showSearchApps = searching && searchApps.isNotEmpty()
@@ -301,7 +307,7 @@ fun HistoryScreen(
                         onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
                     )
                 } else FavoritesDock(
-                    items = dockItems,
+                    slotItems = dockItems,
                     coloredCards = coloredCards,
                     iconSize = dockIconSize,
                     slots = dockSlots,
@@ -311,7 +317,7 @@ fun HistoryScreen(
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
-                    onReorder = viewModel::setFavoriteOrder,
+                    onReorder = viewModel::setFavoriteSlots,
                     onReorderBlocked = {
                         viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
                     },
@@ -418,6 +424,17 @@ fun HistoryScreen(
                                 history = historyContent,
                             )
                         },
+                    )
+                }
+                // A size change that moved things: what moved, with Undo.
+                val sizeNotice by viewModel.sizeNotice.collectAsState()
+                sizeNotice?.let { notice ->
+                    SizeNoticeBar(
+                        message = notice.message,
+                        id = notice.id,
+                        onUndo = viewModel::undoSizeChange,
+                        onTimeout = { viewModel.dismissSizeNotice(notice.id) },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + 8.dp),
                     )
                 }
             }

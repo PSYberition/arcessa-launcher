@@ -52,6 +52,12 @@ object DockRows {
     /** The step up ([up]) or down from [rows], within 1 and [max]. */
     fun step(rows: Int, up: Boolean, max: Int): Int = clamp(if (up) rows + 1 else rows - 1, max)
 
+    /**
+     * The columns a dock row counts as: a fixed grid size ([chosen], already capped for the screen) is its
+     * own value, even when more fit; only Auto ([chosen] null) is what fits one row ([fit]).
+     */
+    fun columns(chosen: Int?, fit: Int): Int = chosen ?: fit
+
     /** How many favorites a dock of [rows] rows holds with [perRow] in each. */
     fun capacity(perRow: Int, rows: Int): Int = perRow.coerceAtLeast(1) * rows.coerceAtLeast(1)
 
