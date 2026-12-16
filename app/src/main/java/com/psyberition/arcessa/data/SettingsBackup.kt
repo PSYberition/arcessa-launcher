@@ -149,8 +149,12 @@ object SettingsBackup {
             files = files.entries.mapNotNull { (file, values) ->
                 val name = file as? String ?: return@mapNotNull null
                 if (name !in FILES) return@mapNotNull null
-                val map = values as? Map<*, *> ?: return@mapNotNull null
-                name to map.entries.mapNotNull { (k, v) -> (k as? String)?.let { key -> decodeValue(v)?.let { key to it } } }.toMap()
+                val map = values as? Map<*, *> ?: return null
+                // A value this version can't read refuses the whole file, so a damaged file never applies in part.
+                name to map.entries.associate { (k, v) ->
+                    val key = k as? String ?: return null
+                    key to (decodeValue(v) ?: return null)
+                }
             }.toMap(),
         )
     }

@@ -99,4 +99,12 @@ class SettingsBackupTest {
         assertFalse(SettingsBackup.isProtected("grid_columns_hidden_apps"))
         assertFalse(SettingsBackup.isProtected("surface_style"))
     }
+
+    @Test
+    fun aDamagedValueRefusesTheWholeFile() {
+        assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {"a": {"t": "b", "v": true}, "b": {"t": "x", "v": 1}}}}"""))
+        assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {"a": "plain"}}}"""))
+        assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": []}}"""))
+        assertNull(SettingsBackup.decode("""{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {"a": {"t": "set", "v": "no"}}}}"""))
+    }
 }
