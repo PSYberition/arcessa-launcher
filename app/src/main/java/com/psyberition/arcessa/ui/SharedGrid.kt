@@ -457,6 +457,8 @@ internal fun GridSlot(
     modifier: Modifier = Modifier,
     fill: Color? = null,
     overlay: Modifier = Modifier,
+    /** The card's outline (the Transparent surface style's faint border), or null for none. */
+    border: Color? = null,
     reorder: SlotReorder? = null,
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
@@ -465,6 +467,7 @@ internal fun GridSlot(
     val look = modifier
         .clip(shape)
         .then(if (fill != null) Modifier.background(fill) else Modifier)
+        .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
         .then(overlay)
     if (reorder != null) {
         ReorderSlot(

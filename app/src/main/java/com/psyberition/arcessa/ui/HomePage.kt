@@ -132,6 +132,62 @@ class HomeDragSource(
     /** Called after an item was dropped on the home page. */
     var onDropped: (HomeItem) -> Unit = {}
 
+    /**
+     * True while [item] is a dock favorite dragged up from the dock. The dock draws it under the finger, so the
+     * home page only shows where it would land.
+     */
+    var fromDock by mutableStateOf(false)
+        private set
+
+    /**
+     * A dock favorite is being dragged (window coordinates). While the finger is over a Home cell it could
+     * land in, the page shows that cell as the drop target; elsewhere the page shows nothing.
+     */
+    fun dockDragMoved(item: HomeItem, windowPoint: Offset) {
+        if (!fromDock) {
+            if (this.item != null) return
+            this.item = item
+            fromHome = true
+            fromDock = true
+        }
+        lastPoint = windowPoint
+        if (!dockDragOverHome()) {
+            target?.let { state ->
+                state.hideLifted = { false }
+                state.beginExternal(keyOf(item), windowPoint)
+                state.hideLifted = { fromDock }
+            }
+        }
+        target?.moveExternal(windowPoint)
+        if (!dockDragOverHome()) clearDockPreview()
+    }
+
+    /** True while the dragged dock favorite is over a Home cell it can land in. */
+    fun dockDragOverHome(): Boolean {
+        val state = target ?: return false
+        return fromDock && state.isExternalDrag && !state.isDraggingOutside && state.landingSlot() != null
+    }
+
+    private fun clearDockPreview() {
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = true) }
+    }
+
+    /**
+     * The dock favorite was let go. True when it landed on Home (placed by the page's own free-placement
+     * rules); otherwise the page is put back as it was.
+     */
+    fun dockDragEnded(cancel: Boolean): Boolean {
+        if (!fromDock) return false
+        val landed = dockDragOverHome() && !cancel
+        // Landed: Home keeps the previewed cell. Otherwise the page goes back as it was.
+        target?.let { if (it.isExternalDrag) it.endExternal(cancel = !landed) }
+        target?.let { it.hideLifted = { false } }
+        item = null
+        fromHome = false
+        fromDock = false
+        return landed
+    }
+
     /** The non-drag way in (the screen reader's Add to Home action on a result). */
     var onAdd: (HomeItem) -> Unit = {}
 
@@ -377,8 +433,6 @@ fun FreeArrangeHome(
     homeEmpty: Boolean = items.all { it == null },
     /** Rows of the grid (Settings > Grid size); null (Auto) is as many as fit. More than fit are capped. */
     fixedRows: Int? = null,
-    /** Colored cards: tiles are filled cards whose corners follow their group. */
-    coloredCards: Boolean = false,
 ) {
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelMedium
@@ -394,7 +448,7 @@ fun FreeArrangeHome(
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
         // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
-        val tileInset = HomeTileSidePadding + if (coloredCards) CardSpacing / 2 else 0.dp
+        val tileInset = HomeTileSidePadding + CardSpacing / 2
         val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
         val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
         val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
@@ -425,6 +479,7 @@ fun FreeArrangeHome(
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
+        state.hideLifted = { dragSource.fromDock }
         state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
         // Over the band at the top, or clearly off the page (past the sides, down on the dock): outside.
         // Something new can't land on a full page: anywhere is outside (the edge still carries it on).
@@ -462,7 +517,6 @@ fun FreeArrangeHome(
         val dragging = state.liftedKey != null
         val external = state.isExternalDrag
         LaunchedEffect(dragging, isCurrent) { if (isCurrent) pages?.onDragging(dragging) }
-        val shape = remember { RoundedCornerShape(18.dp) }
 
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
             // A quiet outline of the page while something is dragged in from search: drop it here.
@@ -497,7 +551,10 @@ fun FreeArrangeHome(
                 if (item == null) {
                     EmptySlot(state, index, showing = dragging, target = target == index)
                 } else {
-                    val tileShape = if (coloredCards) groups.getOrElse(index) { CardCorners.All }.toShape() else shape
+                    val tileShape = groups.getOrElse(index) { CardCorners.All }.toShape()
+                    // The card fill and outline are drawn by the slot, which clips them to the grouped corners.
+                    val tileIconState by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
+                    val tileFill = cardFill(tileIconState)
                     val moves = moveActions(state, key, index, columns, capacity, leftHanded) +
                         pageMoveActions(pages, key, item.label, page, pageCount, byKey.size) +
                         CustomAccessibilityAction("Remove from Home") {
@@ -507,13 +564,15 @@ fun FreeArrangeHome(
                     GridSlot(
                         shape = tileShape,
                         label = item.label,
-                        modifier = if (coloredCards) Modifier.padding(CardSpacing / 2) else Modifier,
+                        modifier = Modifier.padding(CardSpacing / 2),
+                        fill = tileFill.fill,
+                        border = tileFill.border,
                         overlay = Modifier
                             .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
                             .selectedAccent(item.key == selectedKey, tileShape),
                         reorder = SlotReorder(state, key, index, moves),
                     ) {
-                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels, coloredCards)
+                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
                     }
                 }
             }
@@ -601,15 +660,14 @@ private fun Modifier.pageMenuOnEmptySpace(state: ReorderState<String>, onMenu: (
 
 /** One item on the home page: its icon with the label under it, over the wallpaper. */
 @Composable
-private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean, coloredCards: Boolean) {
+private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
-    // Colored cards: the tile is a card filled with the icon's colour, like every other screen.
-    val fill = if (coloredCards) cardFill(icon) else null
-    val card = fill?.fill
+    // The tile is a filled card, like every other screen; the card background choice picks the fill.
+    val fill = cardFill(icon)
+    val card = fill.fill
     Column(
         Modifier
             .fillMaxSize()
-            .then(if (card != null) Modifier.background(card) else Modifier)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
@@ -620,8 +678,8 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
         Spacer(Modifier.height(6.dp))
         Text(
             text = item.label,
-            color = if (card != null && fill != null) fill.label else Color.White,
-            style = if (card != null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
+            color = if (card != null) fill.label else Color.White,
+            style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

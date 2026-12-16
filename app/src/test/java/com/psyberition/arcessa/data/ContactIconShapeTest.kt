@@ -7,10 +7,10 @@ class ContactIconShapeTest {
     @Test fun contactsTakeTheAppIconShapeUnderEverySetting() {
         for (shape in IconShape.entries) {
             for (force in listOf(false, true)) {
-                for (coloredCards in listOf(false, true)) {
+                for (cardBackground in CardBackground.entries) {
                     for (large in listOf(false, true)) {
-                        val style = IconStyle(large = large, shape = shape, force = force, coloredCards = coloredCards)
-                        assertEquals("shape=$shape force=$force coloredCards=$coloredCards large=$large", shape, contactMaskShape(style))
+                        val style = IconStyle(large = large, shape = shape, force = force, cardBackground = cardBackground)
+                        assertEquals("shape=$shape force=$force cardBackground=$cardBackground large=$large", shape, contactMaskShape(style))
                     }
                 }
             }

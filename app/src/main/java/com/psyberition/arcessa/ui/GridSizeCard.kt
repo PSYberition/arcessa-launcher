@@ -226,7 +226,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
             val hDp = screenH
             when {
                 state.surface == GridSurface.Home -> {
-                    val inset = 4f + if (state.coloredCards) 3f else 0f
+                    val inset = 4f + 3f
                     val iconDp = HomeGrid.iconSize(base, wDp, columns, 12f, inset)
                     val cellW = (wDp - 24f) / columns
                     val top = 32f
@@ -235,7 +235,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                     for (r in 0 until rows) for (c in 0 until columns) {
                         val x = 12f + c * cellW
                         val y = top + r * cellH
-                        if (state.coloredCards) card((x + 3f) * pxPerDp, (y + 3f) * pxPerDp, (cellW - 6f) * pxPerDp, (cellH - 6f) * pxPerDp)
+                        card((x + 3f) * pxPerDp, (y + 3f) * pxPerDp, (cellW - 6f) * pxPerDp, (cellH - 6f) * pxPerDp)
                         icon((x + cellW / 2) * pxPerDp, (y + cellH / 2 - if (state.labels) 6f else 0f) * pxPerDp, iconDp)
                     }
                 }
@@ -250,7 +250,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                         val cy = dockBottom - rowH / 2 - r * (rowH + 6f)
                         for (c in 0 until columns) {
                             val cx = if (scrolls) 12f + item / 2 + c * pitch else 12f + pitch * c + pitch / 2
-                            if (state.coloredCards) card((cx - pitch / 2 + 3f) * pxPerDp, (cy - rowH / 2 + 3f) * pxPerDp, (pitch - 6f) * pxPerDp, (rowH - 6f) * pxPerDp)
+                            card((cx - pitch / 2 + 3f) * pxPerDp, (cy - rowH / 2 + 3f) * pxPerDp, (pitch - 6f) * pxPerDp, (rowH - 6f) * pxPerDp)
                             icon(cx * pxPerDp, cy * pxPerDp, iconDp)
                         }
                     }

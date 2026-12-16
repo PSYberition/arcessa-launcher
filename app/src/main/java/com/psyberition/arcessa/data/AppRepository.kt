@@ -456,7 +456,18 @@ class AppRepository(
 
     fun setForceShape(force: Boolean) = updateStyle { it.copy(force = force) }
 
-    fun setColoredCards(on: Boolean) = updateStyle { it.copy(coloredCards = on) }
+    fun setCardBackground(mode: CardBackground) = updateStyle { it.copy(cardBackground = mode) }
+
+    private val _customCardColor = MutableStateFlow(prefs.getInt(CardBackground.PREF_CUSTOM_COLOR, CardBackground.DEFAULT_CUSTOM_COLOR))
+
+    /** The colour of every card when the card background is Custom. */
+    val customCardColor: StateFlow<Int> = _customCardColor.asStateFlow()
+
+    fun setCustomCardColor(color: Int) {
+        val opaque = color or (0xFF shl 24)
+        _customCardColor.value = opaque
+        prefs.edit().putInt(CardBackground.PREF_CUSTOM_COLOR, opaque).apply()
+    }
 
     /**
      * Reads the saved icon options. A saved "Full card" shape (0.3.1 to 0.6.0) becomes Colored cards
@@ -472,12 +483,20 @@ class AppRepository(
             ),
             shape = savedShape?.let { name -> IconShape.entries.firstOrNull { it.name == name } } ?: IconShape.System,
             force = prefs.getBoolean(PREF_ICON_FORCE, false),
-            coloredCards = prefs.getBoolean(PREF_COLORED_CARDS, false) || legacyFullCard,
+            cardBackground = CardBackground.resolve(
+                prefs.getString(CardBackground.PREF, null),
+                prefs.getBoolean(PREF_COLORED_CARDS, false),
+                legacyFullCard,
+            ),
         )
-        if (legacyFullCard) {
+        // Card background: write the migrated choice once, so later changes to the old toggle can't alter it.
+        val migrateCardBackground = CardBackground.entries.none { it.name == prefs.getString(CardBackground.PREF, null) }
+        if (legacyFullCard || migrateCardBackground) {
             prefs.edit()
-                .putString(PREF_ICON_SHAPE, style.shape.name)
-                .putBoolean(PREF_COLORED_CARDS, true)
+                .apply {
+                    if (legacyFullCard) putString(PREF_ICON_SHAPE, style.shape.name).putBoolean(PREF_COLORED_CARDS, true)
+                    if (migrateCardBackground) putString(CardBackground.PREF, style.cardBackground.name)
+                }
                 .apply()
         }
         return style
@@ -490,6 +509,8 @@ class AppRepository(
             .putBoolean(PREF_ICON_LARGE, style.large)
             .putString(PREF_ICON_SHAPE, style.shape.name)
             .putBoolean(PREF_ICON_FORCE, style.force)
+            .putString(CardBackground.PREF, style.cardBackground.name)
+            // Kept in step for older versions reading the former toggle.
             .putBoolean(PREF_COLORED_CARDS, style.coloredCards)
             .apply()
         _iconStyle.value = style

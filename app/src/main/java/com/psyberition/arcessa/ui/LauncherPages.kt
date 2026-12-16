@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -58,6 +59,7 @@ import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.DockSlots
+import com.psyberition.arcessa.data.DockToHome
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomeMode
 import com.psyberition.arcessa.data.MinimalHome
@@ -82,7 +84,6 @@ fun HistoryScreen(
     stopResets: MinimalHome.StopResets? = null,
     iconEpoch: Int,
     iconLarge: Boolean,
-    coloredCards: Boolean,
     searchBarHeight: Dp,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -210,6 +211,21 @@ fun HistoryScreen(
         )
     }
     homeDrag.onAdd = viewModel::addToHome
+    // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
+    val dockToHome = remember(homeDrag, viewModel) {
+        object : DockToHomeDrag {
+            override fun moved(item: HomeItem, windowPoint: Offset) = homeDrag.dockDragMoved(item, windowPoint)
+            override fun overHome(): Boolean = homeDrag.dockDragOverHome()
+            override fun released(cancel: Boolean, overDock: Boolean): Boolean {
+                val grid = viewModel.homeMode.value == HomeMode.Grid
+                val place = DockToHome.drop(grid, homeDrag.dockDragOverHome(), overDock) == DockToHome.Drop.PLACE_ON_HOME
+                val item = homeDrag.item.takeIf { homeDrag.fromDock }
+                val landed = homeDrag.dockDragEnded(cancel || !place)
+                if (landed && item != null) viewModel.removeFavorite(item)
+                return landed
+            }
+        }
+    }
     // Dropped on the home page: back to it, so the new item is seen in its place.
     homeDrag.onDropped = {
         onQueryChange("")
@@ -298,7 +314,6 @@ fun HistoryScreen(
                 if (searching) {
                     SearchAppsBar(
                         apps = searchApps,
-                        coloredCards = coloredCards,
                         iconSize = iconSize,
                         capacity = capacity,
                         actions = dockActions,
@@ -308,7 +323,6 @@ fun HistoryScreen(
                     )
                 } else FavoritesDock(
                     slotItems = dockItems,
-                    coloredCards = coloredCards,
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
@@ -318,6 +332,8 @@ fun HistoryScreen(
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
                     onReorder = viewModel::setFavoriteSlots,
+                    dockToHome = if (freeArrange) dockToHome else null,
+                    onMoveToHome = if (freeArrange) viewModel::moveFavoriteToHome else null,
                     onReorderBlocked = {
                         viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
                     },
@@ -370,7 +386,6 @@ fun HistoryScreen(
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
-                        coloredCards = coloredCards,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
@@ -466,7 +481,6 @@ fun AppDrawerScreen(
     viewModel: AppListViewModel,
     iconEpoch: Int,
     iconLarge: Boolean,
-    coloredCards: Boolean,
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -544,7 +558,6 @@ fun AppDrawerScreen(
             showSearchApps -> ({
                 SearchAppsBar(
                     apps = searchApps,
-                    coloredCards = coloredCards,
                     iconSize = iconSize,
                     capacity = capacity,
                     actions = actions,
