@@ -807,8 +807,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCustomCardColor(color: Int) = repository.setCustomCardColor(color)
 
-    val compactSearchBar: StateFlow<Boolean> = repository.compactSearchBar
-    fun setCompactSearchBar(on: Boolean) = repository.setCompactSearchBar(on)
 
     val forcePortrait: StateFlow<Boolean> = repository.forcePortrait
     fun setForcePortrait(on: Boolean) = repository.setForcePortrait(on)

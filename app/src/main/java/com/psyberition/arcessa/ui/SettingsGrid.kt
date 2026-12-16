@@ -196,7 +196,6 @@ fun buildSettingEntries(
     shortcutsAccess: Boolean = true,
     shortcutsSummary: String? = null,
     deviceSettingsEnabled: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") compactSearchBar: Boolean = false,
     forcePortrait: Boolean = true,
     gridSettings: GridSettings = GridSettings(),
     leftHanded: Boolean = false,

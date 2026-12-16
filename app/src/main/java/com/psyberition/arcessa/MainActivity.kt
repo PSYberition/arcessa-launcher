@@ -521,11 +521,9 @@ class MainActivity : FragmentActivity() {
                 }
                 val iconStyle by viewModel.iconStyle.collectAsState()
                 val iconEpoch by viewModel.iconEpoch.collectAsState()
-                // 1.6: Compact search bar is removed; the bar always has its full height.
-                val compactSearchBar = false
                 val forcePortrait by viewModel.forcePortrait.collectAsState()
                 LaunchedEffect(forcePortrait) { applyOrientation(forcePortrait) }
-                val barHeight = searchBarHeight(iconStyle.large, compactSearchBar)
+                val barHeight = searchBarHeight(iconStyle.large)
                 val appInfo = remember {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     AppInfo(
@@ -682,7 +680,6 @@ class MainActivity : FragmentActivity() {
                             hiddenPinSet = hiddenPinSet,
                             deviceSecureForReset = deviceSecure,
                             backgroundCount = backgroundCount.intValue,
-                            compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
                             surfaceStyle = surfaceStyle,
                             surfaceBorder = surfaceBorder,
@@ -820,7 +817,6 @@ private fun SettingsScreen(
     hiddenPinSet: Boolean,
     deviceSecureForReset: Boolean,
     backgroundCount: Int,
-    compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
     surfaceBorder: Boolean,
@@ -1203,7 +1199,6 @@ private fun SettingsScreen(
                 SettingId.Tags -> dialog = SettingsDialog.Tags
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
                 SettingId.CardBackground -> windowId = id
-                SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait) else toast(forcePortraitUnavailable)
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
