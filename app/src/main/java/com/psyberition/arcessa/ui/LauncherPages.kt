@@ -129,10 +129,9 @@ fun HistoryScreen(
     val dockPerRow = dockSlots ?: capacity
     LaunchedEffect(dockRowsMax, dockRows, dockPerRow) { viewModel.reportDockRows(dockRowsMax, dockRows, dockPerRow) }
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
-    // A chosen dock size scrolls what doesn't fit, so it never hides favorites the screen has room for.
-    val dockCap = DockRows.capacity(maxOf(capacity, dockSlots ?: 0), dockRows)
-    // The dock is slots (see [DockSlots]): the filled ones up to the last, in slot order; the dock draws them by HandOrder.
-    val dockItems = remember(dockSlotItems, dockCap) { DockSlots.content(dockSlotItems.take(dockCap)) }
+    // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
+    // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
+    val dockItems = remember(dockSlotItems) { DockSlots.drawn(dockSlotItems) }
     val dockUsedRows = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows).usedRows
     // While searching, the search apps bar takes the dock's place.
     val searchApps = rememberSearchAppsBar(viewModel, capacity)

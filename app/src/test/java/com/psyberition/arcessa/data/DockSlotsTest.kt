@@ -285,4 +285,37 @@ class DockSlotsTest {
         // Turning Auto on (1 row to 3) grows the grid and moves nothing.
         assertEquals(stored, DockSlots.resize(stored, 3, 3, 3, none))
     }
+
+    // ---- Regression: shrinking 4x2 to 4x1 must keep every favorite reachable (#58 review) ----
+
+    @Test fun shrinkingFourByTwoToFourByOneKeepsEveryFavoriteInTheDrawnSlots() {
+        for (left in listOf(false, true)) {
+            // 4x2, U shape: bottom row full (b0..b3), top row Contacts and Calendar in its outer cells, gaps between.
+            val stored = listOf("b0", "b1", "b2", "b3", "calendar", E, E, "contacts")
+            val after = DockSlots.resize(stored, 4, 4, 1, none)
+            // Nothing is lost.
+            assertEquals(stored.filter { it != E }.toSet(), after.filter { it != E }.toSet())
+            // What the UI draws (DockSlots.drawn, the function LauncherPages uses): every favorite is in it.
+            val drawn = DockSlots.drawn(after)
+            assertTrue(drawn.containsAll(listOf("b0", "b1", "b2", "b3", "calendar", "contacts")))
+            // And each drawn slot is placed somewhere the grid lays out: a fixed cell, or the scrolling overflow row.
+            val grid = DockGrid.of(drawn.size, fixedColumns = 4, perRow = 4, rows = 1)
+            assertEquals(4, grid.columns)
+            assertEquals(drawn.size, grid.slotCount)
+            drawn.forEachIndexed { i, key ->
+                if (key == null) return@forEachIndexed
+                val pos = SlotPlacement.place(i, drawn.size, grid.columns, 1, left, scrollOverflow = true)
+                assertTrue(pos.column >= 0 && (!pos.scrolls || pos.column < drawn.size))
+            }
+            // The top row is the scrolling overflow row, so the items past the 4 cells are reached by scrolling.
+            val contactsAt = drawn.indexOf("contacts")
+            assertTrue(SlotPlacement.place(contactsAt, drawn.size, 4, 1, left, scrollOverflow = true).scrolls)
+        }
+    }
+
+    @Test fun drawnSlotsAreNeverCappedBelowTheLastFilledOne() {
+        val slots = listOf("a", "b", "c", "d", "e", null, "g", null, null)
+        assertEquals(listOf("a", "b", "c", "d", "e", null, "g"), DockSlots.drawn(slots))
+        assertEquals(emptyList<String>(), DockSlots.drawn(listOf(null, null)))
+    }
 }

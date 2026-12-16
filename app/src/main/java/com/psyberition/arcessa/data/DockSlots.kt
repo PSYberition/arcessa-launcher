@@ -70,6 +70,13 @@ object DockSlots {
     fun fromPacked(stored: List<String>, links: LinkState, shown: (String) -> Boolean): List<String> =
         HomeLayout.packedToSlots(listOf(Favorites.normalize(stored, links)), shown).first()
 
+    /**
+     * The slots the dock draws: every slot up to the last one that holds something, empty slots included
+     * (empty slots after it are implied). Never capped: slots past columns x rows are the scrolling
+     * overflow row, so a favorite displaced there by a resize stays reachable.
+     */
+    fun <T : Any> drawn(slots: List<T?>): List<T?> = content(slots)
+
     /** The slots up to the last one that holds something: what the dock draws (empty slots after it are implied). */
     fun <T : Any> content(slots: List<T?>): List<T?> = slots.take(slots.indexOfLast { it != null } + 1)
 }
