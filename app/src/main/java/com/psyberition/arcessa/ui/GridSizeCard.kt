@@ -163,7 +163,7 @@ private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, 
     if (stops.isEmpty()) return
     val max = GridWheels.max(state, axis)
     val value = GridWheels.value(state, axis)
-    val shown = GridWheels.shown(state, axis, if (axis == WheelAxis.Columns) state.shownColumns else state.shownRows)
+    val shown = GridWheels.leaveAuto(state, axis)
     val default = GridWheels.defaultStop(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {

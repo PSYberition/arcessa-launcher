@@ -62,6 +62,21 @@ object GridWheels {
         return (chosen ?: shown ?: auto ?: default ?: 1).coerceIn(1, max.coerceAtLeast(1))
     }
 
+    /**
+     * Where one step off Auto on [axis] of [state] lands. When the card's label for that axis reads
+     * "Auto (N)" ([GridPicker.columnsLabel]: the dock's and the lists' columns, N = [GridCardState.autoColumns]),
+     * it is that N, from the same source as the label, never the drawn slot count (a one-row Auto dock draws
+     * one slot per favorite, which can be more than fit a row). Otherwise it is what the axis draws at now
+     * (see [shown]): Home's Auto has no N, and the dock's Auto rows read "Auto (up to N)", a maximum, so
+     * leaving them keeps the rows on screen.
+     */
+    fun leaveAuto(state: GridCardState, axis: WheelAxis): Int {
+        if (axis == WheelAxis.Columns && state.columns == null && state.autoColumns != null) {
+            return state.autoColumns.coerceIn(1, max(state, axis))
+        }
+        return shown(state, axis, if (axis == WheelAxis.Columns) state.shownColumns else state.shownRows)
+    }
+
     /** The highest number on the wheel for [axis]. */
     fun max(state: GridCardState, axis: WheelAxis): Int = when (axis) {
         WheelAxis.Columns -> state.maxColumns.coerceAtLeast(1)

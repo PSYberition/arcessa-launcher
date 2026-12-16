@@ -179,4 +179,38 @@ class GridWheelsTest {
         assertEquals(2, GridWheels.indexOf(dock.rows, dock.maxRows))
         assertEquals(1, card(GridSurface.Drawer, saved).columns)
     }
+
+    // ---- One step off Auto lands on the N of the card's "Auto (N)" label (#58 review) ----
+
+    @Test fun oneStepOffAutoLandsOnTheNumberTheAutoLabelShows() {
+        fun landed(state: GridCardState, axis: WheelAxis) =
+            GridWheels.valueAt(GridWheels.settle(0, 1, GridWheels.leaveAuto(state, axis), GridWheels.max(state, axis)), GridWheels.max(state, axis))
+        fun labelN(label: String) = Regex("\\d+").find(label)!!.value.toInt()
+
+        // The dock, Auto columns, one row, 8 favorites drawn: the drawn slots are 8, but the label says "Auto (5)".
+        val dock = card(GridSurface.Dock, GridSettings(), env.copy(dockRows = 1, dockShownColumns = 8, dockShownRows = 1))
+        assertEquals("Auto (5)", GridPicker.columnsLabel(dock))
+        assertEquals(labelN(GridPicker.columnsLabel(dock)), landed(dock, WheelAxis.Columns))
+        assertEquals(5, landed(dock, WheelAxis.Columns))
+        // Not measured yet, or drawn as what fits: still 5.
+        assertEquals(5, landed(card(GridSurface.Dock), WheelAxis.Columns))
+
+        // The dock's Auto rows read "Auto (up to 3)", a maximum: one step off keeps the 2 rows on screen.
+        val dockRows = card(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = true, dockShownColumns = 4, dockShownRows = 2))
+        assertEquals("Auto (up to 3)", GridPicker.rowsLabel(dockRows))
+        assertEquals(2, landed(dockRows, WheelAxis.Rows))
+
+        // Home's Auto has no N: one step off keeps what the home grid draws.
+        val home = card(GridSurface.Home, GridSettings(), env.copy(homeShownColumns = 4, homeShownRows = 6))
+        assertEquals("Auto", GridPicker.columnsLabel(home))
+        assertEquals(4, landed(home, WheelAxis.Columns))
+        assertEquals(6, landed(home, WheelAxis.Rows))
+        // Not measured: the default size.
+        assertEquals(4, landed(card(GridSurface.Home), WheelAxis.Columns))
+        assertEquals(5, landed(card(GridSurface.Home), WheelAxis.Rows))
+
+        // A list's "Auto (2)" / "Auto (1)" is where its wheel lands too.
+        val drawer = card(GridSurface.Drawer)
+        assertEquals(labelN(GridPicker.columnsLabel(drawer)), landed(drawer, WheelAxis.Columns))
+    }
 }
