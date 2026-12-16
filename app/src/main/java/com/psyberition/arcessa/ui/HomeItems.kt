@@ -235,7 +235,7 @@ class Directory(
     /** Apps only, for the app drawer: a blank query lists the visible ones. Hidden apps are not here. */
     fun appResults(query: String): List<HomeItem> = cards(visibleApps(), query)
 
-    /** The hidden-apps list. A query filters that list only; it is not the launcher search. */
+    /** The hidden-apps list, shown in the hidden drawer while its search is blank (#125: typing searches visible apps). */
     fun hiddenResults(query: String): List<HomeItem> =
         cards(AppVisibility.hiddenItems(apps, hiddenAppKeys) { it.key }, query)
 

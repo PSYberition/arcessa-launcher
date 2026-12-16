@@ -276,16 +276,13 @@ internal fun DialogTextField(
 private val DestructiveRed = Color(0xFFB3261E)
 
 /**
- * A pill-shaped text button. [primary] fills it white; [destructive] fills it error red. [dimmed] gives it
- * the disabled look without turning taps off, for a button that explains why it can't act yet.
+ * A pill-shaped text button. [primary] fills it white; [destructive] fills it error red.
  */
 @Composable
-internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onDisabledClick: (() -> Unit)? = null, dimmed: Boolean = false) {
+internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onDisabledClick: (() -> Unit)? = null) {
     val surface = LocalSurface.current
-    // [dimmed] draws it in the disabled colours (about 12% container, 38% content) while it stays tappable.
-    val fg = if (dimmed) surface.content.copy(alpha = 0.38f) else if (destructive) Color.White else if (primary) surface.primaryContent else surface.content
+    val fg = if (destructive) Color.White else if (primary) surface.primaryContent else surface.content
     val bg = when {
-        dimmed -> surface.content.copy(alpha = 0.12f)
         destructive -> DestructiveRed
         primary -> surface.primaryFill.copy(alpha = if (enabled) surface.primaryFill.alpha else 0.35f)
         else -> surface.control
