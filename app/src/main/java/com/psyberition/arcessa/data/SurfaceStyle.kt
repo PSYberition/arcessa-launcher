@@ -38,6 +38,16 @@ enum class SurfaceStyle(val label: String, val description: String) {
         /** Opacity of the outline the Border toggle draws, in the surface's text colour. */
         const val BORDER_ALPHA = 0.35f
 
+        /**
+         * The one-time Border migration. Border did not exist before, so a missing [borderSaved] means it was
+         * never set. An existing user who had Transparent saved keeps that style's old faint outline by getting
+         * Border on; everyone else (a fresh install, or another saved style) gets Border off. Once Border is
+         * saved, the saved choice is returned as is and never overridden. The result is written on first load,
+         * so the migration runs only once.
+         */
+        fun migrateBorder(borderSaved: Boolean?, storedStyle: String?): Boolean =
+            borderSaved ?: (storedStyle == Transparent.name)
+
         fun resolve(stored: String?, sdkInt: Int): SurfaceStyle {
             val chosen = entries.firstOrNull { it.name == stored } ?: return defaultFor(sdkInt)
             return if (chosen == ForYou && !dynamicColorAvailable(sdkInt)) Default else chosen
