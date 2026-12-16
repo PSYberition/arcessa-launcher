@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -140,6 +141,11 @@ fun FavoritesDock(
         modifier = modifier
             .fillMaxWidth()
             .height(restHeight)
+            // At rest the rows above the last filled one are invisible but still laid out above the dock,
+            // and the grid's gesture handler covers them, so they took every tap and long-press on the
+            // history (or Grid home) rows behind them (#77). Clip them to the dock's own height at rest;
+            // while a drag is on they show and take drops as before.
+            .then(if (reorder.isBusy) Modifier else Modifier.clipToBounds())
             .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .zIndex(if (reorder.isBusy) 1f else 0f)
             .reorderContainer(reorder),
