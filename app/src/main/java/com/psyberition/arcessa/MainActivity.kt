@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.Wallpapers
@@ -1534,6 +1535,8 @@ private fun SettingsScreen(
             )
         } else {
             // #104: swiping left or right moves between categories, in category order, stopping at the ends.
+            // #109: the pages run the same way as the category buttons, from the thumb side (right to left when
+            // right-handed), so swiping toward the next button moves to that category in both handedness modes.
             // Reuses the Grid home pager; rows with their own horizontal gesture (the three-way toggle) consume it first.
             val categories = SettingsCategory.entries
             val pager = rememberPagerState(initialPage = categories.indexOf(browse).coerceAtLeast(0), pageCount = { categories.size })
@@ -1544,7 +1547,7 @@ private fun SettingsScreen(
                 val target = categories.indexOf(browse)
                 if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(target)
             }
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { categories[it].id }) { page ->
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), reverseLayout = HandOrder.mirrored(leftHanded), key = { categories[it].id }) { page ->
                 SettingsList(
                     entries = remember(all, categories[page]) { settingsOf(all, categories[page]) },
                     handlers = handlers,

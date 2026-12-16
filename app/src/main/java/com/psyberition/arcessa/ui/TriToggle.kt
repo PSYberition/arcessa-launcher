@@ -13,8 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -32,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
-import kotlin.math.roundToInt
 
 /**
  * The shared three-position toggle for settings with two choices and Auto (#102): the two choices on
@@ -40,8 +37,8 @@ import kotlin.math.roundToInt
  * for the second (On). [mirrored] (the toggle sits on the left edge, as for Lefty Mode) swaps the ends, so the
  * less common choice (Off) stays on the side away from the thumb.
  *
- * It is the size of [MiniSwitch], so swapping one for the other never changes a card or panel. Tapping a
- * third of the track picks that position; dragging the thumb snaps to the nearest. When [enabled] is
+ * It is the size of [MiniSwitch], so swapping one for the other never changes a card or panel. A tap
+ * anywhere on it moves to the next state, Off, Auto, On, Off (#110); where it is touched doesn't matter. When [enabled] is
  * false, a tap or drag calls [onDisabled] instead (the row explains why).
  * While the thumb is centred it shows the auto_mode icon, described as "Auto"; the ends show no icon.
  */
@@ -64,41 +61,32 @@ internal fun TriToggle(
     val thumb by animateColorAsState(if (value == true) (if (surface.light) Color.White else SwitchInk) else surface.content)
     val travel = TriToggleRules.TRAVEL_DP
     val x by animateDpAsState((travel * position / 2f).dp)
-    val density = LocalDensity.current
-    var dragX by remember { mutableFloatStateOf(0f) }
     val state = when (value) {
         null -> auto
         true -> onLabel
         false -> offLabel
     }
+    val currentValue = rememberUpdatedState(value)
+    val currentSelect = rememberUpdatedState(onSelect)
+    val currentDisabled = rememberUpdatedState(onDisabled)
+    val currentEnabled = rememberUpdatedState(enabled)
     Box(
         Modifier
             .size(width = TriToggleRules.WIDTH_DP.dp, height = SwitchTrackHeight)
             .clip(switchShape(corners, outerRight, SwitchTrackHeight))
             .background(track)
-            .pointerInput(mirrored, enabled, value) {
-                detectTapGestures { offset ->
-                    if (!enabled) return@detectTapGestures onDisabled()
-                    val third = (offset.x / size.width * 3f).toInt().coerceIn(0, 2)
-                    val picked = TriToggleRules.value(third, mirrored)
-                    if (picked != value) onSelect(picked)
+            // #110: a tap anywhere cycles Off, Auto, On, Off. Keyed on Unit so the handler isn't restarted
+            // when the value changes; the latest value and callbacks are read through remembered state.
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    if (!currentEnabled.value) return@detectTapGestures currentDisabled.value()
+                    currentSelect.value(TriToggleRules.next(currentValue.value))
                 }
             }
-            .pointerInput(mirrored, enabled, value) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragX = TriToggleRules.position(value, mirrored).toFloat() },
-                    onDragEnd = {
-                        if (enabled) {
-                            val picked = TriToggleRules.value(dragX.roundToInt().coerceIn(0, 2), mirrored)
-                            if (picked != value) onSelect(picked)
-                        }
-                    },
-                ) { change, amount ->
-                    change.consume()
-                    if (!enabled) return@detectHorizontalDragGestures
-                    val step = with(density) { (travel / 2f).dp.toPx() }
-                    if (step > 0f) dragX = (dragX + amount / step).coerceIn(0f, 2f)
-                }
+            // A sideways drag on the toggle is taken by the toggle, so it never pages the settings
+            // categories (#104), and it doesn't change the state or jump to the touch point.
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ -> change.consume() }
             }
             .semantics {
                 role = Role.Switch
@@ -139,6 +127,13 @@ object TriToggleRules {
     }
 
     /** The value of the thumb at [position]. */
+    /** The state after a tap (#110): Off, then Auto, then On, then Off again. Mirroring only swaps the ends. */
+    fun next(value: Boolean?): Boolean? = when (value) {
+        false -> null
+        null -> true
+        true -> false
+    }
+
     fun value(position: Int, mirrored: Boolean): Boolean? = when (position.coerceIn(0, 2)) {
         1 -> null
         0 -> if (mirrored) true else false
