@@ -1,34 +1,64 @@
 package com.psyberition.arcessa.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import com.psyberition.arcessa.data.ContactCardFill
-import com.psyberition.arcessa.data.IconShaper
+import com.psyberition.arcessa.data.CardBackground
+import com.psyberition.arcessa.data.CardBackground.Companion.DEFAULT_CUSTOM_COLOR
+import com.psyberition.arcessa.data.CardFillSpec
+import com.psyberition.arcessa.data.cardFillSpec
+import com.psyberition.arcessa.data.DARK_CARD_LABEL
 import com.psyberition.arcessa.data.RenderedIcon
 
-/** A card's background ([fill], null = transparent) and its label colour. */
-data class CardFill(val fill: Color?, val label: Color)
+/** The card background choice (Settings > Icons) and the colour used when it is Custom. */
+@Immutable
+data class CardBackgroundChoice(
+    val mode: CardBackground = CardBackground.Surface,
+    val customColor: Int = DEFAULT_CUSTOM_COLOR,
+)
+
+/** Provided once at the top (see MainActivity), so every card on every screen follows it. */
+val LocalCardBackground = staticCompositionLocalOf { CardBackgroundChoice() }
 
 /**
- * The colours of a grid, history or dock card. App cards use the icon's "Colored cards" colour.
- * Contact cards in "Colored cards" mode use a pastel from the contact photo (dark label), or the
- * current surface style's fill and text colour when the contact has no photo.
+ * A card's background ([fill], null = transparent), its [border] (the Transparent surface style's faint
+ * outline, otherwise null) and its label colour. [labelShadow] is true when the label needs the
+ * wallpaper shadow, as labels over a see-through fill do.
+ */
+data class CardFill(val fill: Color?, val label: Color, val border: Color? = null, val labelShadow: Boolean = false)
+
+/**
+ * The colours of a grid, history or dock card, under the current [LocalCardBackground]:
+ *  - Surface style: the surface style's fill, outline and text colour, for app and contact cards alike;
+ *  - Adaptive (the former "Colored cards"): app cards use the icon's background colour; contact cards use
+ *    a pastel from the contact photo (dark label), or the surface style when the contact has no photo;
+ *  - Custom color: [CardBackgroundChoice.customColor] for every card, with a dark or light label chosen
+ *    by contrast.
  */
 @Composable
 internal fun cardFill(icon: RenderedIcon?): CardFill {
-    when (val contact = icon?.contactFill) {
-        is ContactCardFill.Photo -> return CardFill(Color(contact.color), Color(IconShaper.DARK_LABEL))
-        ContactCardFill.Surface -> {
-            val surface = LocalSurface.current
-            return CardFill(surface.fill, surface.content)
-        }
-        null -> Unit
+    val choice = LocalCardBackground.current
+    val surface = LocalSurface.current
+    val spec = cardFillSpec(
+        mode = choice.mode,
+        customColor = choice.customColor,
+        isContact = icon?.contactFill != null,
+        contactFill = icon?.contactFill,
+        appColor = icon?.cardColor,
+        appDarkLabel = icon?.darkLabel == true,
+    )
+    return when (spec) {
+        CardFillSpec.Surface -> CardFill(
+            fill = surface.fill,
+            label = surface.content,
+            border = surface.border,
+            labelShadow = surface.contentShadow != null || surface.fill.alpha < 0.9f,
+        )
+        CardFillSpec.Pending -> CardFill(fill = null, label = CardTextColor, labelShadow = true)
+        is CardFillSpec.Solid -> CardFill(
+            fill = Color(spec.color),
+            label = if (spec.darkLabel) Color(DARK_CARD_LABEL) else Color.White,
+        )
     }
-    val cardColor = icon?.cardColor
-    val label = when {
-        cardColor == null -> CardTextColor
-        icon?.darkLabel == true -> Color(IconShaper.DARK_LABEL)
-        else -> Color.White
-    }
-    return CardFill(cardColor?.let { Color(it) }, label)
 }

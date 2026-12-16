@@ -107,6 +107,9 @@ import com.psyberition.arcessa.ui.IconPackDialog
 import com.psyberition.arcessa.ui.IconShapeDialog
 import com.psyberition.arcessa.ui.ArcessaTheme
 import com.psyberition.arcessa.ui.LocalSurface
+import com.psyberition.arcessa.ui.LocalCardBackground
+import com.psyberition.arcessa.ui.CardBackgroundChoice
+import com.psyberition.arcessa.ui.CardBackgroundDialog
 import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
@@ -115,7 +118,6 @@ import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
 import com.psyberition.arcessa.ui.DockFullSnackbar
 import com.psyberition.arcessa.data.GridEnv
-import com.psyberition.arcessa.data.GridPicker
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.GridSurface
@@ -400,10 +402,13 @@ class MainActivity : FragmentActivity() {
             ArcessaTheme {
               ProvideMotion {
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
+                val cardIconStyle by viewModel.iconStyle.collectAsState()
+                val customCardColor by viewModel.customCardColor.collectAsState()
                 val leftHanded by viewModel.leftHanded.collectAsState()
                 CompositionLocalProvider(
                     LocalSurface provides rememberSurfacePalette(surfaceStyle),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
+                    LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor),
                 ) {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
@@ -572,7 +577,6 @@ class MainActivity : FragmentActivity() {
                         stopResets = stopResets,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onOpenDrawer = {
                             focusManager.clearFocus(force = true)
@@ -589,7 +593,6 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
-                        coloredCards = iconStyle.coloredCards,
                         searchBarHeight = barHeight,
                         onBack = { page = Page.Home },
                         onOpenSettings = {
@@ -807,6 +810,7 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val updateRows = updater.settingRows()
     val style by viewModel.iconStyle.collectAsState()
+    val customCardColor by viewModel.customCardColor.collectAsState()
     val contactsOn by viewModel.contactsEnabled.collectAsState()
     val shortcutsOn by viewModel.shortcutsEnabled.collectAsState()
     val shortcutsAccess by viewModel.shortcutsAccess.collectAsState()
@@ -882,7 +886,14 @@ private fun SettingsScreen(
     // What fits one dock row, the dock's Auto and default columns: from the screen and the icon size only, never the chosen dock size.
     val configuration = LocalConfiguration.current
     val dockFitPerRow = remember(configuration, style.large) { viewModel.favoriteRowCapacity() }
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow) {
+    // The sizes drawn on screen, which a wheel leaving Auto starts from.
+    val homeShownColumns by viewModel.homeShownColumns.collectAsState()
+    val homeShownCapacity by viewModel.homeShownCapacity.collectAsState()
+    val homeShownRows = if (homeShownCapacity == Int.MAX_VALUE || homeShownColumns < 1) null else (homeShownCapacity / homeShownColumns).coerceAtLeast(1)
+    val dockShown = viewModel.dockShownSize
+    val dockShownColumns = dockShown?.first
+    val dockShownRows = dockShown?.second
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -891,6 +902,12 @@ private fun SettingsScreen(
             dockRowsAuto = dockRowsAuto,
             dockRowsMax = dockRowsMax,
             dockFitPerRow = dockFitPerRow,
+            homeShownColumns = homeShownColumns,
+            homeShownRows = homeShownRows,
+            dockShownColumns = dockShownColumns,
+            dockShownRows = dockShownRows,
+            largeIcons = style.large,
+            coloredCards = style.coloredCards,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()
@@ -990,6 +1007,13 @@ private fun SettingsScreen(
             },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.CardBackground -> CardBackgroundDialog(
+            selected = style.cardBackground,
+            customColor = customCardColor,
+            onSelect = { viewModel.setCardBackground(it) },
+            onCustomColor = { viewModel.setCustomCardColor(it) },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.DockOrder -> DockOrderDialog(
             selected = dockSort,
             onSelect = {
@@ -1084,14 +1108,9 @@ private fun SettingsScreen(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
                 // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
-                val shown = viewModel.dockShownSize
-                val frozen = GridPicker.dockAutoOff(
-                    columnsWereAuto = gridSettings[GridSurface.Dock].columns == null,
-                    rowsWereAuto = dockRowsAuto,
-                    next = spec,
-                    shownRows = shown?.second,
-                    maxRows = dockRowsMax,
-                )
+                // The wheels start from the size on screen when they leave Auto (see GridWheels.settle), and a
+                // tapped number is the number picked, so the card's spec is saved as it is.
+                val frozen = spec
                 viewModel.setGridSpec(surface, frozen.copy(rows = null))
                 val rows = frozen.rows
                 if (rows == null) {
@@ -1135,7 +1154,7 @@ private fun SettingsScreen(
                 SettingId.Tags -> dialog = SettingsDialog.Tags
                 SettingId.LargeIcons -> viewModel.setLargeIcons(!style.large)
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
-                SettingId.ColoredCards -> viewModel.setColoredCards(!style.coloredCards)
+                SettingId.CardBackground -> dialog = SettingsDialog.CardBackground
                 SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
                 // Ignored while the device can't support it (the row is shown disabled).
                 SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)

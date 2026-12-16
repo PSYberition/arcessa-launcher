@@ -84,7 +84,6 @@ fun HistoryScreen(
     stopResets: MinimalHome.StopResets? = null,
     iconEpoch: Int,
     iconLarge: Boolean,
-    coloredCards: Boolean,
     searchBarHeight: Dp,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -315,7 +314,6 @@ fun HistoryScreen(
                 if (searching) {
                     SearchAppsBar(
                         apps = searchApps,
-                        coloredCards = coloredCards,
                         iconSize = iconSize,
                         capacity = capacity,
                         actions = dockActions,
@@ -325,7 +323,6 @@ fun HistoryScreen(
                     )
                 } else FavoritesDock(
                     slotItems = dockItems,
-                    coloredCards = coloredCards,
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
@@ -389,7 +386,6 @@ fun HistoryScreen(
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
-                        coloredCards = coloredCards,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
@@ -485,7 +481,6 @@ fun AppDrawerScreen(
     viewModel: AppListViewModel,
     iconEpoch: Int,
     iconLarge: Boolean,
-    coloredCards: Boolean,
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -563,7 +558,6 @@ fun AppDrawerScreen(
             showSearchApps -> ({
                 SearchAppsBar(
                     apps = searchApps,
-                    coloredCards = coloredCards,
                     iconSize = iconSize,
                     capacity = capacity,
                     actions = actions,
