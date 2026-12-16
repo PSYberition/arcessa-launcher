@@ -360,6 +360,11 @@ internal fun SharedSlotGrid(
      */
     dynamicRowCapacity: Int? = null,
     slotKey: (Int) -> Any = { it },
+    /**
+     * With [wrapHeight], the rows the grid is as tall as; null is every row its slots take. Fewer rows makes
+     * the grid shorter, and the slots of the rows above are placed above it, outside its bounds.
+     */
+    heightRows: Int? = null,
     slot: @Composable (index: Int) -> Unit,
 ) {
     val cols = columns.coerceAtLeast(1)
@@ -367,7 +372,8 @@ internal fun SharedSlotGrid(
     val dynamic = dynamicRowCapacity
     val scrolls = dynamic == null && scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
     val below = if (scrolls) cols * (max - 1) else count
-    val used = if (!wrapHeight) 0 else if (dynamic != null) SlotPlacement.dynamicRows(count, dynamic) else SlotPlacement.usedRows(count, cols, max)
+    val allRows = if (dynamic != null) SlotPlacement.dynamicRows(count, dynamic) else SlotPlacement.usedRows(count, cols, max)
+    val used = if (!wrapHeight) 0 else heightRows?.coerceIn(1, max) ?: allRows
     Layout(
         content = {
             for (i in 0 until below) key(slotKey(i)) { slot(i) }
