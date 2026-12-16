@@ -137,4 +137,100 @@ class SettingsBackupTest {
         assertFalse(afterImport(mapOf("surface_style" to Value.S("Dark"))))
         assertFalse(afterImport(emptyMap()))
     }
+
+    private fun file(main: String) = """{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {$main}}}"""
+
+    @Test
+    fun everyKnownKeyHasItsStoredType() {
+        assertEquals(SettingsBackup.Kind.S, SettingsBackup.expectedKind(SettingsBackup.MAIN, "surface_style"))
+        assertEquals(SettingsBackup.Kind.B, SettingsBackup.expectedKind(SettingsBackup.MAIN, "surface_border"))
+        assertEquals(SettingsBackup.Kind.I, SettingsBackup.expectedKind(SettingsBackup.MAIN, "grid_columns_drawer"))
+        assertEquals(SettingsBackup.Kind.Set, SettingsBackup.expectedKind(SettingsBackup.MAIN, "search_apps_enabled"))
+        assertEquals(SettingsBackup.Kind.S, SettingsBackup.expectedKind("arcessa_app_names", "com.other/.A"))
+        assertNull(SettingsBackup.expectedKind("arcessa_tag_names", "other"))
+        assertNull(SettingsBackup.expectedKind(SettingsBackup.MAIN, "made_up_key"))
+        // The test fixture only uses real keys (apart from the protected ones) with their real types.
+        for ((key, value) in main) {
+            if (SettingsBackup.isProtected(key)) continue
+            val kind = SettingsBackup.expectedKind(SettingsBackup.MAIN, key)
+            if (key in setOf("last_check", "scale", "set_key")) assertNull(key, kind) else assertEquals(key, kind, SettingsBackup.kindOf(value))
+        }
+    }
+
+    @Test
+    fun aWrongTypeIsCaughtEvenWhenTheKeyIsNotStoredYet() {
+        // surface_style stored as a yes/no would crash the next start's getString.
+        val backup = SettingsBackup.decode(file(""""surface_style": {"t": "b", "v": true}"""))!!
+        val value = backup.files[SettingsBackup.MAIN]!!["surface_style"]!!
+        assertTrue(SettingsBackup.kindOf(value) != SettingsBackup.expectedKind(SettingsBackup.MAIN, "surface_style"))
+    }
+
+    @Test
+    fun unknownKeysAreNeitherExportedNorImported() {
+        val out = SettingsBackup.exportable(SettingsBackup.MAIN, main, hidden)
+        assertFalse("last_check" in out)
+        assertFalse("scale" in out)
+        assertFalse("set_key" in out)
+        val current = mapOf("made_up_key" to Value.S("keep"), "surface_style" to Value.S("Dark"))
+        val plan = SettingsBackup.plan(SettingsBackup.MAIN, current, mapOf("other_made_up" to Value.I(1), "surface_style" to Value.S("Transparent")), hidden)
+        assertFalse("made_up_key" in plan)
+        assertFalse("other_made_up" in plan)
+        assertEquals(Value.S("Transparent"), plan["surface_style"])
+    }
+
+    @Test
+    fun deeplyNestedJsonIsRefusedInsteadOfCrashing() {
+        val deep = "[".repeat(200_000) + "]".repeat(200_000)
+        assertNull(SettingsBackup.decode(deep))
+        val nested = """{"format": "arcessa-settings", "version": 1, "files": {"arcessa": {"links_json": """ +
+            """{"t": "set", "v": """ + "[".repeat(100) + "]".repeat(100) + "}}}}"
+        assertEquals(SettingsBackup.ReadResult.NotBackup, SettingsBackup.check(nested))
+        // Real files, 4 deep, still read.
+        assertEquals(SettingsBackup.ReadResult.Ok, SettingsBackup.check(file(""""surface_style": {"t": "s", "v": "Dark"}""")))
+    }
+
+    @Test
+    fun aFileWithNoSettingsIsRejected() {
+        assertEquals(SettingsBackup.ReadResult.Empty, SettingsBackup.check("""{"format": "arcessa-settings", "version": 1, "files": {}}"""))
+        assertEquals(SettingsBackup.ReadResult.Empty, SettingsBackup.check(file("")))
+        assertEquals(SettingsBackup.ReadResult.Empty, SettingsBackup.check(file(""""made_up_key": {"t": "s", "v": "x"}, "hidden_apps": {"t": "s", "v": "a"}""")))
+        assertEquals(SettingsBackup.ReadResult.NotBackup, SettingsBackup.check("not json"))
+    }
+
+    @Test
+    fun hiddenAppsAreStrippedFromFavoritesHomeLayoutAndSeenPackages() {
+        val secret = "com.secret/.Main"
+        val stored = mapOf(
+            "favorites" to Value.S("app:com.other/.A\napp:$secret\n#empty"),
+            "home_layout" to Value.S("app:com.other/.A\napp:$secret\nshortcut:com.secret/chat#0\n#page\napp:$secret"),
+            "seen_launchable_packages" to Value.S("com.other#0\ncom.secret#0"),
+        )
+        val out = SettingsBackup.exportable(SettingsBackup.MAIN, stored, hidden, setOf("com.secret"))
+        val text = SettingsBackup.encode(SettingsBackup.Backup("1.6.0", mapOf(SettingsBackup.MAIN to out)))
+        assertFalse(text.contains("com.secret"))
+        assertEquals(Value.S("app:com.other/.A\n#empty"), out["favorites"])
+        assertEquals(Value.S("com.other#0"), out["seen_launchable_packages"])
+    }
+
+    @Test
+    fun anImportKeepsTheHiddenAppsOwnDockAndHomeSlots() {
+        val secret = "com.secret/.Main"
+        val current = mapOf(
+            "favorites" to Value.S("app:com.other/.A\napp:$secret"),
+            "home_layout" to Value.S("app:$secret\napp:com.other/.A"),
+            "seen_launchable_packages" to Value.S("com.other#0\ncom.secret#0"),
+        )
+        val incoming = mapOf(
+            "favorites" to Value.S("app:com.new/.B\n#empty"),
+            "home_layout" to Value.S("#empty\napp:com.new/.B"),
+            "seen_launchable_packages" to Value.S("com.new#0\ncom.secret#0"),
+        )
+        val plan = SettingsBackup.plan(SettingsBackup.MAIN, current, incoming, hidden, setOf("com.secret"))
+        assertEquals(Value.S("app:com.new/.B\napp:$secret"), plan["favorites"])
+        assertEquals(Value.S("app:$secret\napp:com.new/.B"), plan["home_layout"])
+        assertEquals(Value.S("com.new#0\ncom.secret#0"), plan["seen_launchable_packages"])
+        // A file that names a hidden app can't place it.
+        val sneaky = SettingsBackup.plan(SettingsBackup.MAIN, emptyMap(), mapOf("favorites" to Value.S("app:$secret")), hidden)
+        assertEquals(Value.S("#empty"), sneaky["favorites"])
+    }
 }

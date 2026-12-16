@@ -22,6 +22,73 @@ object SettingsBackup {
     const val MAIN = "arcessa"
     val FILES = listOf(MAIN, "arcessa_app_names", "arcessa_app_tags", "arcessa_tag_names")
 
+    enum class Kind { B, I, L, F, S, Set }
+
+    fun kindOf(value: Value): Kind = when (value) {
+        is Value.B -> Kind.B
+        is Value.I -> Kind.I
+        is Value.L -> Kind.L
+        is Value.F -> Kind.F
+        is Value.S -> Kind.S
+        is Value.Strings -> Kind.Set
+    }
+
+    private val GRID_SURFACES = listOf("home", "dock", "history", "drawer", "results", "hidden_apps", "settings")
+    private val AREAS = listOf("cards", "home", "dock", "search", "drawer")
+
+    /**
+     * Every key the "arcessa" settings file may hold, with the type it is stored as. An import checks each
+     * known key against this, whether or not the key is stored yet, and drops any key that isn't listed
+     * (or protected), so a crafted file can never write a value the app would crash reading.
+     */
+    val MAIN_SCHEMA: Map<String, Kind> = buildMap {
+        fun keys(kind: Kind, vararg names: String) = names.forEach { put(it, kind) }
+        keys(
+            Kind.B,
+            "compact_search_bar", "force_portrait", "single_column", "left_handed", "dock_rows_auto",
+            "exclude_favorites", "show_favorites_in_history", SurfaceStyle.PREF_BORDER, "drawer_exclude_favorites",
+            "add_new_apps_to_history", "icon_large", "icon_force", "colored_cards", "search_contacts",
+            "search_shortcuts", "search_device_settings", "favorites_logical_order", "favorites_slots_migrated",
+            "home_mode_migrated", "home_seed_pending", "home_cells_migrated", "grid_size_migrated",
+            "grid_hidden_migrated", "name_tags_default", "name_tags_auto_migrated", "search_music_migration_073",
+            "tutorial_seen_basics", "tutorial_seen_tag_editor",
+        )
+        keys(Kind.I, "dock_rows", "history_max", SurfaceStyle.PREF_CUSTOM_COLOR, "card_custom_color")
+        for (surface in GRID_SURFACES) {
+            put("grid_columns_" + surface, Kind.I)
+            put("grid_rows_" + surface, Kind.I)
+            put("grid_labels_" + surface, Kind.B)
+        }
+        for (area in AREAS) {
+            if (area != "cards") {
+                put("surface_style_" + area, Kind.S)
+                put("surface_custom_color_" + area, Kind.I)
+            }
+            put("surface_border_" + area, Kind.B)
+        }
+        keys(
+            Kind.S,
+            "icon_pack", "icon_shape", "card_background", "dock_sort", "home_mode", "surface_style",
+            "default_search", "launcher_default_call", "launcher_default_message", AppVisibilityStore.PREF_EXCLUDED,
+            "favorites", "home_layout", "seen_launchable_packages", "launch_counts", "links_json",
+            "contact_photo_picks", "shortcut_choices",
+        )
+        put("search_apps_enabled", Kind.Set)
+    }
+
+    /** The type [key] is stored as in [file], or null for a key the app doesn't know. */
+    fun expectedKind(file: String, key: String): Kind? = when (file) {
+        MAIN -> MAIN_SCHEMA[key]
+        "arcessa_app_names", "arcessa_app_tags" -> Kind.S
+        "arcessa_tag_names" -> if (key == "names") Kind.S else null
+        else -> null
+    }
+
+    /** Settings that list apps and so can name hidden ones: favorites and the home layout by link key, seen packages by package id. */
+    const val PREF_FAVORITES = "favorites"
+    const val PREF_HOME_LAYOUT = "home_layout"
+    const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
+
     /** Files keyed by app: a hidden app's row is never exported or replaced. */
     private val APP_KEYED = setOf("arcessa_app_names", "arcessa_app_tags")
 
@@ -68,9 +135,9 @@ object SettingsBackup {
      */
 
     /** What [file] exports from its current [all] values, given the [hidden] app keys. */
-    fun exportable(file: String, all: Map<String, Value>, hidden: Set<String>): Map<String, Value> {
-        val out = all.filterKeys { key -> !isProtected(key) && !(file in APP_KEYED && key in hidden) }
-            .mapValues { (key, value) -> if (file == MAIN) stripHidden(key, value, hidden) else value }
+    fun exportable(file: String, all: Map<String, Value>, hidden: Set<String>, concealedPackages: Set<String> = emptySet()): Map<String, Value> {
+        val out = all.filterKeys { key -> !isProtected(key) && expectedKind(file, key) != null && !(file in APP_KEYED && key in hidden) }
+            .mapValues { (key, value) -> if (file == MAIN) stripHidden(key, value, hidden, concealedPackages) else value }
         if (file != MAIN || out[SurfaceStyle.PREF_BORDER] is Value.B) return out
         return out + (SurfaceStyle.PREF_BORDER to Value.B(SurfaceStyle.migrateBorder(null, (out[PREF_SURFACE_STYLE] as? Value.S)?.v)))
     }
@@ -78,17 +145,90 @@ object SettingsBackup {
     /** The key of the app-wide Surface style, which the Border migration looks at. */
     private const val PREF_SURFACE_STYLE = "surface_style"
 
-    /** The history exclusion list may name hidden apps; they are left out of the file. */
-    private fun stripHidden(key: String, value: Value, hidden: Set<String>): Value =
-        if (key == AppVisibilityStore.PREF_EXCLUDED && value is Value.S) Value.S(AppVisibility.encode(AppVisibility.decode(value.v) - hidden)) else value
+    /**
+     * Whether the link key [key] on the dock or home pages belongs to a hidden app: the app itself, or a
+     * shortcut of a package whose every launcher activity is hidden ([concealedPackages]).
+     */
+    fun isHiddenItem(key: String, hidden: Set<String>, concealedPackages: Set<String>): Boolean {
+        AppVisibility.appKeyOf(key)?.let { return it in hidden }
+        AppVisibility.shortcutPackage(key)?.let { return it in concealedPackages }
+        return false
+    }
+
+    /** The package a hidden app key ("package/class#user") belongs to. */
+    private fun hiddenPackage(appKey: String): String = appKey.substringBefore('/')
+
+    private fun concealed(hidden: Set<String>, concealedPackages: Set<String>): Set<String> =
+        concealedPackages + hidden.map(::hiddenPackage)
+
+    /** Lists of apps may name hidden apps; they are left out of the file (a hidden dock or home item leaves its slot empty). */
+    private fun stripHidden(key: String, value: Value, hidden: Set<String>, concealedPackages: Set<String>): Value {
+        if (value !is Value.S || hidden.isEmpty()) return value
+        return when (key) {
+            AppVisibilityStore.PREF_EXCLUDED -> Value.S(AppVisibility.encode(AppVisibility.decode(value.v) - hidden))
+            PREF_FAVORITES -> Value.S(
+                Favorites.encode(Favorites.decode(value.v).map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it }),
+            )
+            PREF_HOME_LAYOUT -> Value.S(
+                HomeLayout.encode(HomeLayout.decode(value.v).map { page -> page.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it } }),
+            )
+            PREF_SEEN_PACKAGES -> {
+                val gone = concealed(hidden, concealedPackages)
+                Value.S(NewApps.encode(NewApps.decode(value.v).filter { it.substringBeforeLast('#') !in gone }.toSet()))
+            }
+            else -> value
+        }
+    }
+
+    /**
+     * On import, the hidden apps' own entries stay as they are on this device: a hidden dock or home item
+     * goes back into its slot when that slot is free (otherwise it is added at the end), and the seen
+     * packages of hidden packages are kept.
+     */
+    private fun keepHidden(key: String, current: Value?, incoming: Value, hidden: Set<String>, concealedPackages: Set<String>): Value {
+        if (hidden.isEmpty() || incoming !is Value.S) return incoming
+        val currentText = (current as? Value.S)?.v
+        return when (key) {
+            PREF_FAVORITES -> Value.S(Favorites.encode(restoreSlots(Favorites.decode(currentText), Favorites.decode(incoming.v), hidden, concealedPackages)))
+            PREF_HOME_LAYOUT -> {
+                val before = HomeLayout.decode(currentText)
+                val after = HomeLayout.decode(incoming.v).mapIndexed { i, page -> restoreSlots(before.getOrElse(i) { emptyList() }, page, hidden, concealedPackages) }
+                val extra = before.drop(after.size).map { page -> page.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) it else HomeLayout.EMPTY } }
+                    .dropLastWhile { page -> page.all { it == HomeLayout.EMPTY } }
+                Value.S(HomeLayout.encode(after + extra))
+            }
+            PREF_SEEN_PACKAGES -> {
+                val gone = concealed(hidden, concealedPackages)
+                val kept = NewApps.decode(currentText).filter { it.substringBeforeLast('#') in gone }
+                val fromFile = NewApps.decode(incoming.v).filter { it.substringBeforeLast('#') !in gone }
+                Value.S(NewApps.encode((fromFile + kept).toSet()))
+            }
+            else -> incoming
+        }
+    }
+
+    private fun restoreSlots(current: List<String>, incoming: List<String>, hidden: Set<String>, concealedPackages: Set<String>): List<String> {
+        // A file can't place hidden apps: any it names is dropped (its slot left empty).
+        val out = incoming.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it }.toMutableList()
+        current.forEachIndexed { i, key ->
+            if (key == HomeLayout.EMPTY || !isHiddenItem(key, hidden, concealedPackages) || key in out) return@forEachIndexed
+            when {
+                i < out.size && out[i] == HomeLayout.EMPTY -> out[i] = key
+                i <= out.size -> out.add(i, key)
+                else -> out.add(key)
+            }
+        }
+        return out
+    }
 
     /**
      * The writes that turn [current] into the backup's [incoming] for [file]: every value from the file is
      * set, and any other setting is removed (back to its default), except protected keys and hidden apps'
      * rows, which stay exactly as they are. null = remove. A hidden app's history exclusion is kept.
      */
-    fun plan(file: String, current: Map<String, Value>, incoming: Map<String, Value>, hidden: Set<String>): Map<String, Value?> {
-        fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden)
+    fun plan(file: String, current: Map<String, Value>, incoming: Map<String, Value>, hidden: Set<String>, concealedPackages: Set<String> = emptySet()): Map<String, Value?> {
+        val incoming = incoming.filterKeys { expectedKind(file, it) != null }
+        fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden) || expectedKind(file, key) == null
         val out = LinkedHashMap<String, Value?>()
         for (key in current.keys) if (!keep(key) && key !in incoming) out[key] = null
         for ((key, value) in incoming) {
@@ -96,7 +236,7 @@ object SettingsBackup {
             out[key] = if (file == MAIN && key == AppVisibilityStore.PREF_EXCLUDED && value is Value.S) {
                 val keptHidden = (current[key] as? Value.S)?.let { AppVisibility.decode(it.v) }.orEmpty() intersect hidden
                 Value.S(AppVisibility.encode(AppVisibility.decode(value.v) - hidden + keptHidden))
-            } else value
+            } else if (file == MAIN) keepHidden(key, current[key], value, hidden, concealedPackages) else value
         }
         if (file != MAIN || out[SurfaceStyle.PREF_BORDER] is Value.B) return out
         // No Border in the file (or not a yes/no): settle it from the file's style and save it, so it's never "missing".
@@ -152,6 +292,26 @@ object SettingsBackup {
         decodeOrNull(text)
     } catch (_: IllegalArgumentException) {
         null
+    } catch (_: StackOverflowError) {
+        // Belt and braces: the depth cap below already stops runaway nesting.
+        null
+    }
+
+    /** How deeply objects and arrays may nest. A settings file nests 4 deep (root, files, file, value or set). */
+    const val MAX_DEPTH = 16
+
+    /** The result of reading a file the user picked to import. */
+    enum class ReadResult { Ok, NotBackup, Empty }
+
+    /**
+     * Checks a picked file: [ReadResult.NotBackup] when it isn't a readable Arcessa settings file (damaged,
+     * foreign, or nested too deeply), [ReadResult.Empty] when it holds no settings at all (importing it
+     * would only reset everything to defaults), otherwise [ReadResult.Ok].
+     */
+    fun check(text: String): ReadResult {
+        val backup = decode(text) ?: return ReadResult.NotBackup
+        val any = backup.files.any { (file, values) -> values.keys.any { !isProtected(it) && expectedKind(file, it) != null } }
+        return if (any) ReadResult.Ok else ReadResult.Empty
     }
 
     private fun decodeOrNull(text: String): Backup? {
@@ -193,6 +353,8 @@ object SettingsBackup {
     private class Json(private val s: String) {
         private var i = 0
 
+        private var depth = 0
+
         fun parse(): Any? {
             val v = value()
             ws()
@@ -223,10 +385,11 @@ object SettingsBackup {
         }
 
         private fun obj(): Map<String, Any?> {
+            require(++depth <= MAX_DEPTH) { "nested too deeply" }
             val out = LinkedHashMap<String, Any?>()
             i++
             ws()
-            if (i < s.length && s[i] == '}') { i++; return out }
+            if (i < s.length && s[i] == '}') { i++; depth--; return out }
             while (true) {
                 ws()
                 require(i < s.length && s[i] == '"') { "key expected" }
@@ -240,15 +403,17 @@ object SettingsBackup {
                 if (s[i] == ',') { i++; continue }
                 require(s[i] == '}') { "brace expected" }
                 i++
+                depth--
                 return out
             }
         }
 
         private fun arr(): List<Any?> {
+            require(++depth <= MAX_DEPTH) { "nested too deeply" }
             val out = ArrayList<Any?>()
             i++
             ws()
-            if (i < s.length && s[i] == ']') { i++; return out }
+            if (i < s.length && s[i] == ']') { i++; depth--; return out }
             while (true) {
                 out += value()
                 ws()
@@ -256,6 +421,7 @@ object SettingsBackup {
                 if (s[i] == ',') { i++; continue }
                 require(s[i] == ']') { "bracket expected" }
                 i++
+                depth--
                 return out
             }
         }

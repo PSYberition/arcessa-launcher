@@ -1177,15 +1177,19 @@ private fun SettingsScreen(
         if (uri != null) {
             val text = try {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    // A settings file is small; anything much bigger isn't one.
-                    val bytes = stream.readBytes()
-                    if (bytes.size > MAX_BACKUP_BYTES) null else String(bytes, Charsets.UTF_8)
+                    // A settings file is small; stop reading one byte past the limit instead of loading a huge file.
+                    readAtMost(stream, MAX_BACKUP_BYTES)?.let { String(it, Charsets.UTF_8) }
                 }
             } catch (_: Exception) {
                 null
+            } catch (_: StackOverflowError) {
+                null
             }
-            if (text == null || SettingsBackup.decode(text) == null) {
+            val checked = text?.let { SettingsBackup.check(it) }
+            if (text == null || checked == SettingsBackup.ReadResult.NotBackup) {
                 backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+            } else if (checked == SettingsBackup.ReadResult.Empty) {
+                backupFailed("This file has no settings in it. Nothing was changed.")
             } else {
                 pendingImport = text
                 importStep = ImportExportStep.ConfirmImport
@@ -1398,10 +1402,10 @@ private fun SettingsScreen(
                 windowId = null
                 val text = pendingImport
                 pendingImport = null
-                if (text != null && backupStore.import(text)) {
-                    AppLifecycle.restart(context)
-                } else {
-                    backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+                when (text?.let { backupStore.import(it) }) {
+                    SettingsBackupStore.ImportResult.Ok -> AppLifecycle.restart(context)
+                    SettingsBackupStore.ImportResult.Empty -> backupFailed("This file has no settings in it. Nothing was changed.")
+                    else -> backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
                 }
             },
             onDismiss = { pendingImport = null; closeWindow() },
@@ -1469,3 +1473,15 @@ private fun feedbackDetails(app: AppInfo) = Feedback.Details(
 
 /** The largest file Import / Export tries to read; a settings file is a few KB. */
 private const val MAX_BACKUP_BYTES = 1_000_000
+
+/** The bytes of [stream], or null as soon as it turns out to hold more than [max] bytes. */
+private fun readAtMost(stream: java.io.InputStream, max: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        val n = stream.read(buffer)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > max) return null
+        out.write(buffer, 0, n)
+    }
+}

@@ -399,7 +399,7 @@ fun ImportExportWindow(
     onDismiss: () -> Unit,
 ) {
     val title = when (step) {
-        ImportExportStep.Notice -> "Before you export"
+        ImportExportStep.Notice -> "Before you import or export"
         ImportExportStep.Menu -> "Import / Export"
         ImportExportStep.ConfirmImport -> "Import settings?"
     }
