@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -20,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -30,6 +28,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -755,11 +754,20 @@ fun <K : Any> ReorderSlot(
     val lift by animateFloatAsState(if (lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "lift")
     val pressed = state.pressedKey == key && !lifted
     val press by animateFloatAsState(if (pressed) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "press")
+    val placement = rememberPlacementAnimation()
     Box(
         modifier = Modifier
-            .zIndex(if (busy) 1f else 0f)
+            // The lifted (or settling) slot above everything; a slot easing to a new place (the one a swap
+            // displaced) above the rest, the dropped one included, so it is seen sliding the whole way (#87).
+            .zIndex(
+                when {
+                    busy -> 2f
+                    placement.isMoving -> 1f
+                    else -> 0f
+                },
+            )
             .onPlaced { coords -> state.reportSlot(index, coords) }
-            .animatePlacement(snap = { state.snapsIntoPlace(key) })
+            .then(with(placement) { Modifier.animate(snap = { state.snapsIntoPlace(key) }) })
             .graphicsLayer {
                 val move = state.liftOffset(key, index)
                 translationX = move.x
@@ -790,38 +798,58 @@ fun <K : Any> ReorderSlot(
 }
 
 /**
- * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true
- * (the slot is in the user's hand, or the user just dropped it) follows the layout at once. Must be on a direct child of the container.
+ * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true (the slot is in
+ * the user's hand, or the user just dropped it) follows the layout at once. Must be on a direct child of the
+ * container. [isMoving] is true while it eases, so the slot can be drawn above the others meanwhile (#87).
  */
-private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed {
-    val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf<IntOffset?>(null) }
-    val animated = remember { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
-    var ready by remember { mutableStateOf(false) }
-    this
-        .onPlaced { coords ->
+@Stable
+internal class PlacementAnimation(private val scope: CoroutineScope) {
+    private var target: IntOffset? = null
+    private val animated = Animatable(IntOffset.Zero, IntOffset.VectorConverter, visibilityThreshold = IntOffset(1, 1))
+    private var ready by mutableStateOf(false)
+
+    val isMoving: Boolean get() = animated.isRunning
+
+    /**
+     * Read in the placement pass itself, from the place the parent just gave the slot: the frame that lays it out
+     * in a new slot already draws it at its old place, easing from there. Reading it later (after placement, as
+     * an onPlaced callback does) drew one frame in the new slot, then jumped back to ease (#87).
+     */
+    fun Modifier.animate(snap: () -> Boolean): Modifier = this.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            val coords = coordinates
+            if (coords == null) {
+                placeable.place(0, 0)
+                return@layout
+            }
             // Slots sit on the bottom of their container. When the dock grows upwards while a drag is on (its
             // unused rows show, #77), every slot's y in the container grows by the same amount while it stays
             // where it is on screen. Measured from the bottom, that is no move, so nothing eases (#87).
             val parentHeight = coords.parentLayoutCoordinates?.size?.height ?: 0
             val place = coords.positionInParent().round().let { IntOffset(it.x, it.y - parentHeight) }
+            val snapNow = snap()
             if (place != target) {
                 val first = target == null
                 target = place
-                // Read now, when the slot is placed, not later when the coroutine runs.
-                val jump = first || snap()
-                scope.launch {
-                    if (jump) {
+                if (first || snapNow) {
+                    scope.launch {
                         animated.snapTo(place)
                         ready = true
-                    } else animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1)))
+                    }
+                } else {
+                    scope.launch { animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) }
                 }
             }
+            // A snapping slot (lifted, or just dropped) is drawn where it is laid out now; any other is drawn
+            // where its ease has got to, which in the frame of the move is still its old place.
+            placeable.place(Reorder.placementShift(snapNow, ready, animated.value, target))
         }
-        .offset {
-            // A snapping slot (lifted, or just dropped) is drawn where it is laid out now. Reading the snap
-            // here, at draw time, means the frame that first lays it out in its new slot never draws the
-            // stale [animated] position, which the coroutine below only catches up with afterwards.
-            Reorder.placementShift(snap(), ready, animated.value, target)
-        }
+    }
+}
+
+@Composable
+internal fun rememberPlacementAnimation(): PlacementAnimation {
+    val scope = rememberCoroutineScope()
+    return remember { PlacementAnimation(scope) }
 }
