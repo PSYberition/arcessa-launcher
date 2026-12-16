@@ -1274,6 +1274,9 @@ private fun SettingsScreen(
                 else -> {
                     val borderArea = SettingId.surfaceBorderArea(id)
                     when {
+                        // #96: a Name tags row disabled at 3+ columns explains why instead of opening.
+                        SettingId.nameTagsSurface(id) != null && all.firstOrNull { it.id == id }?.unavailableReason != null ->
+                            toast(all.first { it.id == id }.unavailableReason!!)
                         SettingId.nameTagsSurface(id) != null || SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
                         borderArea != null -> viewModel.setAreaBorder(borderArea, !(surfaces[borderArea].border ?: surfaceBorder))
                         else -> updater.onSettingClick(id)

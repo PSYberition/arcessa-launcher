@@ -84,7 +84,7 @@ object GridSize {
     /** The most rows the Grid home's size picker offers; on screen the grid takes no more than fit. */
     const val MAX_HOME_ROWS = 8
 
-    /** From this many columns a card is a tile: the icon with its name under it, instead of beside it. */
+    /** From this many columns a card is a tile: the icon alone, with no name tag (#96: tags only sit beside the icon). */
     const val TILE_MIN_COLUMNS = 3
 
     /** Set once the old "Single column" choice has been turned into per-surface grid sizes. */

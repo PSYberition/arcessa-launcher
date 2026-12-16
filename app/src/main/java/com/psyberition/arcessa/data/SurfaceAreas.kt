@@ -159,6 +159,33 @@ object NameTags {
             .associateWith { it.labelsByDefault }
     }
 
+    /**
+     * #96: name tags only ever sit beside the icon, so they show only while the screen's [labels] are on
+     * and it has at most [MAX_SIDE_COLUMNS] columns. From 3 columns there is no room beside the icon.
+     */
+    const val MAX_SIDE_COLUMNS = 2
+
+    /** The note a Name tags row disabled at 3+ columns starts with. */
+    const val UNAVAILABLE_PREFIX = "Not available at this grid size"
+
+    fun visible(labels: Boolean, columns: Int): Boolean = labels && columns <= MAX_SIDE_COLUMNS
+
+    /** Why a screen's Name tags row is disabled at [columns] columns, or null when tags can show there. */
+    fun unavailableReason(columns: Int?): String? =
+        if (columns != null && columns > MAX_SIDE_COLUMNS) {
+            "Name tags sit beside the icon, which needs 2 columns or fewer. This screen has " + columns + " columns, so no name tags show here. The name is still in the long-press menu."
+        } else {
+            null
+        }
+
+    /**
+     * Whether the icon of a side-tag card is on the right: a full-width card (1 column) follows the hand,
+     * and at 2 columns the two columns mirror each other, icons on the outer edges.
+     * [column] is the card's drawn column, 0 = leftmost.
+     */
+    fun sideIconOnRight(columns: Int, column: Int, leftHanded: Boolean): Boolean =
+        if (columns <= 1) !leftHanded else column >= columns - 1
+
     /** The summary of a screen's Name tags row. */
     fun summary(choice: Boolean?, cardsDefault: Boolean): String = when (choice) {
         null -> "Auto (" + (if (cardsDefault) "On" else "Off") + ")"

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.IconShaper
+import com.psyberition.arcessa.data.NameTags
 import com.psyberition.arcessa.data.RenderedIcon
 import com.psyberition.arcessa.data.ShortcutEntry
 
@@ -73,21 +74,18 @@ fun cardHeight(iconSize: Dp): Dp {
 /** The icon size of cards at [columns] columns: [iconSize] shrunk for high column counts (see [GridSize.iconScale]). */
 fun gridIconSize(iconSize: Dp, columns: Int): Dp = iconSize * GridSize.iconScale(columns)
 
-/** Space between the icon and the name in a tile, and a tile's side padding. */
-private val TileLabelSpacing = 4.dp
+/** A tile's (3 or more columns) side padding. */
 private val TileHorizontalPadding = 4.dp
 
 /**
  * The one height of every card of a list at [columns] columns with icons of [iconSize] (already
- * scaled, see [gridIconSize]): a classic card ([cardHeight]) with names on, a tile's icon plus one
- * line of name from [GridSize.TILE_MIN_COLUMNS] columns, and just the icon with names off.
+ * scaled, see [gridIconSize]): a classic card ([cardHeight]) with names on, and just the icon with names
+ * off or from [GridSize.TILE_MIN_COLUMNS] columns, where no name tags show (#96).
  */
 @Composable
 fun gridCardHeight(iconSize: Dp, columns: Int, labels: Boolean): Dp {
-    if (labels && !GridSize.isTile(columns)) return cardHeight(iconSize)
-    if (!labels) return iconSize + CardInnerVerticalPadding * 2
-    val line = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
-    return iconSize + TileLabelSpacing + line + CardInnerVerticalPadding * 2
+    if (NameTags.visible(labels, columns)) return cardHeight(iconSize)
+    return iconSize + CardInnerVerticalPadding * 2
 }
 
 /** What the cards of the apps page need from the outside: pictures and taps. */
@@ -137,6 +135,7 @@ fun ResultList(
 ) {
     val icon = gridIconSize(iconSize, columns)
     val tile = GridSize.isTile(columns)
+    val labels = NameTags.visible(labels, columns)
     val height = gridCardHeight(icon, columns, labels)
     SharedGrid(
         items = items,
@@ -222,23 +221,6 @@ private fun ResultCard(
             },
         ) {
             ItemIcon(item, icon, iconSize, badgeAtStart = iconOnRight, actions, iconEpoch, checked)
-        }
-        tile -> Column(
-            cardModifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            ItemIcon(item, icon, iconSize, badgeAtStart = iconOnRight, actions, iconEpoch, checked)
-            Spacer(Modifier.height(TileLabelSpacing))
-            Text(
-                text = item.label,
-                modifier = Modifier.fillMaxWidth(),
-                color = labelColor,
-                style = MaterialTheme.typography.labelMedium.let { if (cardColor != null && !card.labelShadow) it else it.copy(shadow = LabelShadow) },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         else -> Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
             val label: @Composable (TextAlign) -> Unit = { align ->

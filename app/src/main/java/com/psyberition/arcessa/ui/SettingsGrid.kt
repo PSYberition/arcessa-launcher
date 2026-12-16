@@ -103,6 +103,8 @@ data class SettingEntry(
     val grid: GridCardState? = null,
     /** The Settings category this row belongs to (1.6). */
     val category: SettingsCategory = SettingsCategory.General,
+    /** The note an unavailable row's info panel starts with ("Disabled for your device" unless the row says otherwise). */
+    val unavailablePrefix: String = SettingAvailability.DISABLED_PREFIX,
 ) {
     val unavailable: Boolean get() = unavailableReason != null
 }
@@ -274,11 +276,21 @@ fun buildSettingEntries(
         )
     }
 
+    /** The columns [surface] is drawn with now; Hidden apps uses the app drawer's grid. */
+    fun drawnColumns(surface: GridSurface): Int? {
+        val grid = if (surface == GridSurface.HiddenApps) GridSurface.Drawer else surface
+        val state = GridCards.state(grid, gridSettings, gridEnv)
+        return state.shownColumns ?: state.columns ?: state.autoColumns ?: state.defaultColumns
+    }
+
     fun nameTags(category: SettingsCategory, surface: GridSurface, title: String = "Name tags"): SettingEntry = SettingEntry(
         SettingId.nameTags(surface), title, SettingKind.Choice, category = category,
         subtitle = NameTags.summary(gridSettings.labelChoice(surface), gridSettings.cardsLabels),
         description = "Show each name with its icon. Auto follows Name tags under Cards. Off shows icons only, and names stay in the long-press menu",
         keywords = "name tags labels names icons only auto " + surface.label.lowercase(),
+        // #96: from 3 columns no name tags show, so the row is disabled and says why.
+        unavailableReason = NameTags.unavailableReason(drawnColumns(surface)),
+        unavailablePrefix = NameTags.UNAVAILABLE_PREFIX,
     )
 
     fun header(category: SettingsCategory) = SettingEntry("header_" + category.id, category.label, SettingKind.Header, category = category)
@@ -674,8 +686,8 @@ internal fun InfoButton(title: String, onClick: () -> Unit) {
 internal const val DisabledAlpha = 0.4f
 
 /** The text of a setting's info panel: the description, preceded by the "disabled" note when the device can't support it. */
-internal fun settingInfoText(description: String?, unavailableReason: String?): String {
-    val note = unavailableReason?.let { SettingAvailability.DISABLED_PREFIX + ".\n" + it }
+internal fun settingInfoText(description: String?, unavailableReason: String?, prefix: String = SettingAvailability.DISABLED_PREFIX): String {
+    val note = unavailableReason?.let { prefix + ".\n" + it }
     return listOfNotNull(note, description?.takeIf { it.isNotEmpty() }).joinToString("\n\n")
 }
 
@@ -684,7 +696,7 @@ private fun SettingInfoDialog(entry: SettingEntry, onDismiss: () -> Unit) {
     LauncherDialog(onDismiss) {
         DialogTitle(entry.title)
         Text(
-            text = settingInfoText(entry.description, entry.unavailableReason),
+            text = settingInfoText(entry.description, entry.unavailableReason, entry.unavailablePrefix),
             modifier = Modifier.padding(horizontal = 24.dp),
             color = LocalSurface.current.contentMuted,
             style = MaterialTheme.typography.bodyMedium,
