@@ -10,6 +10,8 @@ import com.psyberition.arcessa.data.CardFillSpec
 import com.psyberition.arcessa.data.cardFillSpec
 import com.psyberition.arcessa.data.DARK_CARD_LABEL
 import com.psyberition.arcessa.data.RenderedIcon
+import androidx.compose.ui.graphics.toArgb
+import com.psyberition.arcessa.data.contrastRatio
 
 /** The card background choice (Settings > Icons) and the colour used when it is Custom. */
 @Immutable
@@ -74,17 +76,38 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
     val borderOn = choice.border ?: (surface.border != null)
     if (!borderOn) return if (fill.border == null) fill else fill.copy(border = null)
     if (fill.border != null) return fill
-    val solid = spec is CardFillSpec.Solid
-    return fill.copy(border = fill.label.copy(alpha = cardBorderAlpha(solid)))
+    if (spec is CardFillSpec.Solid && fill.fill != null) {
+        // Adaptive and Custom cards: the outline is a shade of the card's own fill (#108).
+        return fill.copy(border = Color(solidCardBorder(fill.fill.toArgb())))
+    }
+    return fill.copy(border = fill.label.copy(alpha = com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA))
 }
 
 /**
- * The outline alpha of a card with Border on: surfaces use [com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA],
- * which reads fine on their dark or see-through fill. Adaptive and Custom cards are a solid, often
- * mid-tone icon colour, where 35% of the label colour barely shows, so their outline is stronger (#82).
+ * The outline of an Adaptive or Custom card whose opaque fill is [fill] (ARGB) (#108): a tint of the
+ * fill's own hue. It moves toward white while the fill is dark enough for white to reach 3:1, and
+ * otherwise toward black, stopping at the smallest step that gives at least 3:1 against the fill, so the
+ * outline stays close to the card and keeps its hue (grey fills get a grey outline).
  */
-internal fun cardBorderAlpha(solid: Boolean): Float =
-    if (solid) SOLID_CARD_BORDER_ALPHA else com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA
+fun solidCardBorder(fill: Int): Int {
+    val f = fill or (0xFF shl 24)
+    val target = if (contrastRatio(0xFFFFFFFF.toInt(), f) >= SOLID_BORDER_CONTRAST) 0xFF else 0x00
+    var best = f
+    for (step in 1..255) {
+        best = mixChannel(f, target, step)
+        if (contrastRatio(best, f) >= SOLID_BORDER_CONTRAST) break
+    }
+    return best
+}
 
-/** Outline alpha of Adaptive and Custom cards: the label colour at 80%, at least 3:1 against any fill. */
-internal const val SOLID_CARD_BORDER_ALPHA = 0.8f
+private fun mixChannel(color: Int, target: Int, step: Int): Int {
+    var out = 0xFF shl 24
+    for (shift in intArrayOf(16, 8, 0)) {
+        val c = (color shr shift) and 0xFF
+        out = out or (Math.round(c + (target - c) * step / 255f) shl shift)
+    }
+    return out
+}
+
+/** Minimum contrast of an Adaptive or Custom card outline against its fill (#108). */
+const val SOLID_BORDER_CONTRAST = 3.0
