@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -709,6 +710,8 @@ fun HiddenAppsScreen(
     // The lock picker and what it leads to. The page is already unlocked while it is open.
     var lockDialog by remember { mutableStateOf<HiddenLockDialog?>(null) }
     var confirmUnhideAll by remember { mutableStateOf(false) }
+    // The add picker (#112) that hides more apps. It lives on this screen, which only shows once unlocked.
+    var pickerOpen by remember { mutableStateOf(false) }
     val gridState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -765,6 +768,19 @@ fun HiddenAppsScreen(
             onDismiss = { lockDialog = null },
         )
         null -> Unit
+    }
+    if (pickerOpen) {
+        HideAppsPickerDialog(
+            directory = directory,
+            columns = drawerColumns,
+            vm = viewModel,
+            iconEpoch = iconEpoch,
+            onHide = { keys ->
+                directory.appResults("").filterIsInstance<AppItem>().filter { it.key in keys }.forEach { viewModel.hideApp(it.app) }
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false },
+        )
     }
     if (confirmUnhideAll) {
         UnhideAllDialog(
@@ -846,6 +862,18 @@ fun HiddenAppsScreen(
                     lockButton()
                 }
             }
+            // The add button (#112): the thumb's bottom corner, just above the search bar. Its side comes
+            // from HandOrder: right-handed rows are mirrored, so the thumb is on the right.
+            RoundIconButton(
+                iconRes = R.drawable.ic_add,
+                description = "Hide more apps",
+                onClick = { pickerOpen = true },
+                size = 52.dp,
+                iconSize = 26.dp,
+                modifier = Modifier
+                    .align(if (HandOrder.mirrored(leftHanded)) Alignment.BottomEnd else Alignment.BottomStart)
+                    .padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 12.dp),
+            )
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {
