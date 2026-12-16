@@ -76,7 +76,7 @@ app when nothing matches.
 
 Turn on Contacts and search for a name to open a small contact card. It shows every saved
 number with call and message buttons, email addresses, and postal addresses that open in your
-maps app. With the Adaptive card background, a contact with a photo gets a light pastel color taken from it. You can also link an app,
+maps app. With Colored cards on, a contact with a photo gets a light pastel color taken from it. You can also link an app,
 a shortcut or a custom link to a person, so everything about them lives in one place.
 
 </td>
@@ -95,7 +95,7 @@ a shortcut or a custom link to a person, so everything about them lives in one p
 </td>
 <td width="62%" valign="middle">
 
-Use an icon pack, pick an icon shape, switch on large icons, choose a card background (Surface style, Adaptive or Custom color), and choose a
+Use an icon pack, pick an icon shape, switch on large icons or colored cards, and choose a
 surface style, including **For you**, which takes Material You colors from your wallpaper.
 Go single column, mirror the layout for left-handed use, or set a new wallpaper right from
 Settings. Settings has its own search, so any option is a few letters away.
@@ -204,7 +204,7 @@ Pressing Home returns to History and clears the search.
 - Arcessa hides itself from its own lists.
 
 **Look and layout**
-- **Icon packs** (ADW, Nova, Apex and Go style packs), icon shapes (system default, circle, square, squircle, rounded square, teardrop, random teardrop), **Force shape**, **Large icons** and **Card background** (Surface style, Adaptive or Custom color). Tablets and unfolded foldables start with Large icons on.
+- **Icon packs** (ADW, Nova, Apex and Go style packs), icon shapes (system default, circle, square, squircle, rounded square, teardrop, random teardrop), **Force shape**, **Large icons** and **Colored cards**. Tablets and unfolded foldables start with Large icons on.
 - **Surface styles**: For you, Amoled, Dark, Transparent, Light and Flashbang, applied to the search bar, Settings cards, dialogs and menus. Optional **Compact search bar**.
 - **Single column** mode: one card per row everywhere, including Settings. It starts on when the screen's smallest width divided by the font size is under 400, and off otherwise, until you choose. In two-column mode a card with no neighbor stretches to full width.
 - **Left-handed** mode mirrors the layout; right-handed is the default.
