@@ -732,6 +732,13 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 }
+                // A Home card being dragged is drawn here, above Home, the dock and the bar, which it would
+                // otherwise be drawn behind.
+                ProvideAreaSurface(SurfaceArea.Home) {
+                    com.psyberition.arcessa.ui.DragGhostLayer(homeDrag.ghost) {
+                        pagesCoords[0]?.takeIf { it.isAttached }?.localToWindow(androidx.compose.ui.geometry.Offset.Zero) ?: androidx.compose.ui.geometry.Offset.Zero
+                    }
+                }
                 // Keep the update prompt above the search pill, the dock spot above it and the keyboard / navigation bar.
                 val promptBottomInset = WindowInsets.ime.union(WindowInsets.navigationBars)
                     .asPaddingValues().calculateBottomPadding()

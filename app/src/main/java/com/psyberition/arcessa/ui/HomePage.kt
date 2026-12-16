@@ -39,6 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -213,6 +218,12 @@ class HomeDragSource(
     /** The dock as a drop target for Home items (Grid home); null when there is no dock to drop on. */
     var homeToDock: HomeToDockTarget? = null
 
+    /**
+     * The card of a Home item being dragged, to draw as an overlay at the top of the launcher, above Home, the
+     * dock and the bar (which the card would otherwise be drawn behind). Null while no Home item is dragged.
+     */
+    var ghost by mutableStateOf<DragGhost?>(null)
+
     /** A Home item of its own is being dragged: Home is drawn above the dock so the card isn't hidden behind it. */
     var homeItemDragging by mutableStateOf(false)
 
@@ -324,6 +335,46 @@ class RemoveTarget {
 
     /** Whether [windowPoint] is on the button. */
     fun contains(windowPoint: Offset): Boolean = bounds?.contains(windowPoint) == true
+}
+
+/** A Home card being dragged, drawn as an overlay above everything. [bounds] is its slot on the window. */
+class DragGhost(
+    val item: HomeItem,
+    val bounds: androidx.compose.ui.geometry.Rect,
+    val offset: Offset,
+    val shape: Shape,
+    val iconSize: Dp,
+    val labels: Boolean,
+    val leftHanded: Boolean,
+    val iconEpoch: Int,
+    val actions: ResultActions,
+)
+
+/** The overlay of a dragged Home card ([DragGhost]): the same card, lifted, following the finger. */
+@Composable
+fun DragGhostLayer(ghost: DragGhost?, rootWindowOffset: () -> Offset) {
+    val g = ghost ?: return
+    val density = LocalDensity.current
+    val origin = g.bounds.topLeft + g.offset - rootWindowOffset()
+    val icon by rememberRenderedIcon(g.item.iconKey, g.actions, g.iconEpoch)
+    val fill = cardFill(icon)
+    Box(
+        Modifier
+            .offset { IntOffset(origin.x.roundToInt(), origin.y.roundToInt()) }
+            .size(with(density) { g.bounds.width.toDp() }, with(density) { g.bounds.height.toDp() })
+            .graphicsLayer {
+                scaleX = 1.08f
+                scaleY = 1.08f
+                shadowElevation = 14.dp.toPx()
+                shape = g.shape
+            }
+            .padding(CardSpacing / 2)
+            .clip(g.shape)
+            .then(fill.fill?.let { Modifier.background(it) } ?: Modifier)
+            .then(fill.border?.let { Modifier.border(1.dp, it, g.shape) } ?: Modifier),
+    ) {
+        HomeTile(g.item, g.actions, g.iconSize, g.iconEpoch, g.leftHanded, g.labels)
+    }
 }
 
 private class CoordsHolder {
@@ -566,7 +617,8 @@ fun FreeArrangeHome(
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
-        state.hideLifted = { dragSource.fromDock }
+        // A Home item's own card is drawn by the overlay on top of everything, so the original is hidden.
+        state.hideLifted = { dragSource.fromDock || dragSource.ghost != null }
         // Down past the page is the dock (Grid home): a Home item dropped there moves to the dock, never removed.
         val dockTarget = dragSource.homeToDock
         state.otherTarget = if (dockTarget == null) null else { window, release, cancel ->
@@ -657,6 +709,30 @@ fun FreeArrangeHome(
             val occupied = shownKeys.take(capacity).map { !isEmptySlotKey(it) }
             val groups = remember(occupied, columns, leftHanded) { slotGridCorners(occupied, columns, leftHanded) }
             val target = state.targetSlot
+        val liftedOwn = state.liftedKey?.takeIf { !external && isCurrent }?.let { k -> byKey[k]?.let { k to it } }
+        if (liftedOwn != null) {
+            val (liftedKey, liftedItem) = liftedOwn
+            val liftedIndex = state.shownKeys.indexOf(liftedKey)
+            val bounds = if (liftedIndex >= 0) state.slotBoundsInWindow(liftedIndex) else null
+            val point = state.dragPoint
+            val liftedShape = slotGridCorners(state.shownKeys.take(capacity).map { !isEmptySlotKey(it) }, columns, leftHanded).getOrElse(liftedIndex) { CardCorners.All }.toShape()
+            SideEffect {
+                dragSource.ghost = if (bounds == null || point == null) null else DragGhost(
+                    item = liftedItem,
+                    bounds = bounds,
+                    offset = state.liftOffset(liftedKey, liftedIndex),
+                    shape = liftedShape,
+                    iconSize = tileIcon,
+                    labels = labels,
+                    leftHanded = leftHanded,
+                    iconEpoch = iconEpoch,
+                    actions = actions,
+                )
+            }
+        }
+        DisposableEffect(liftedOwn != null) {
+            onDispose { if (liftedOwn != null) dragSource.ghost = null }
+        }
             SharedSlotGrid(
                 count = shownKeys.size,
                 columns = columns,

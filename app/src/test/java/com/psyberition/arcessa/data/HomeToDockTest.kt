@@ -60,4 +60,25 @@ class HomeToDockTest {
             }
         }
     }
+
+    @Test fun oneRowAutoDockDrawsOnlyItsFavoriteButHasRoom() {
+        // Manny's repro: 1-row Auto dock with Browser only. It draws 1 slot, but holds several: not full.
+        val dock = listOf("browser")
+        assertEquals(listOf("clock", "browser"), placed(HomeToDock.drop(dock, "clock", 0, canReorder = true, dynamic = false, capacity = 5)))
+        assertEquals(listOf("browser", "clock"), placed(HomeToDock.drop(dock, "clock", null, canReorder = true, dynamic = false, capacity = 5)))
+    }
+
+    @Test fun dynamicDockWithRoomTakesTheItemAndGrowsByOneSlot() {
+        val dock = listOf("browser")
+        val out = placed(HomeToDock.drop(dock, "clock", 0, canReorder = true, dynamic = true, capacity = 10))
+        assertEquals(listOf("clock", "browser"), out)
+        assertEquals(dock.size + 1, out.size)
+    }
+
+    @Test fun genuinelyFullDockIsStillRefused() {
+        assertTrue(HomeToDock.drop(listOf("browser", "maps", "a", "b", "c"), "clock", 0, canReorder = true, dynamic = false, capacity = 5) is HomeToDock.Drop.Full)
+        assertTrue(HomeToDock.drop(listOf("browser"), "clock", 0, canReorder = true, dynamic = true, capacity = 1) is HomeToDock.Drop.Full)
+        // One row on Auto, full: as many favorites as fit.
+        assertTrue(HomeToDock.drop(listOf("a", "b", "c", "d", "e"), "clock", 2, canReorder = true, dynamic = false, capacity = 5) is HomeToDock.Drop.Full)
+    }
 }

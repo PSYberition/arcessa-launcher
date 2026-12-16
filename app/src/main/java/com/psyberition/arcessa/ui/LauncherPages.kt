@@ -376,6 +376,7 @@ fun HistoryScreen(
                     perRow = if (dockDynamic) capacity else dockPerRow,
                     dynamic = dockDynamic,
                     homeToDock = if (freeArrange) homeToDock else null,
+                    favoriteCapacity = viewModel.favoriteCapacity(),
                     onDragActive = { dockDragging.value = it },
                     actions = dockActions,
                     iconEpoch = iconEpoch,

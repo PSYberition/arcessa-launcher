@@ -102,6 +102,11 @@ fun FavoritesDock(
     onDragActive: (Boolean) -> Unit = {},
     /** Home items dragged onto the dock (Grid home mode); null leaves the dock as a target out. */
     homeToDock: HomeToDockTarget? = null,
+    /**
+     * How many favorites the dock holds (the same capacity adding a favorite checks). The slots drawn can be
+     * fewer (a 1-row Auto dock and a Dynamic dock draw only their favorites), so they can't say whether it is full.
+     */
+    favoriteCapacity: Int = Int.MAX_VALUE,
 ) {
     val fromHome = homeToDock
     val content = remember(slotItems) { DockSlots.content(slotItems) }
@@ -150,12 +155,17 @@ fun FavoritesDock(
     SideEffect { onDragActive(busyNow) }
     val incoming = fromHome?.hover
     val incomingSlot = incoming?.slot
-    val incomingPreview = remember(incoming, incomingSlot, keys, dynamic, reorderEnabled) {
-        incoming?.let { HomeToDock.drop(keys.map { k -> k.takeUnless(::isDockEmptyKey) }, it.key, incomingSlot, reorderEnabled, dynamic, grid.slotCount) }
+    val incomingPreview = remember(incoming, incomingSlot, keys, dynamic, reorderEnabled, favoriteCapacity) {
+        incoming?.let { HomeToDock.drop(keys.map { k -> k.takeUnless(::isDockEmptyKey) }, it.key, incomingSlot, reorderEnabled, dynamic, favoriteCapacity) }
     }
     val previewKeys = (incomingPreview as? HomeToDock.Drop.Place)?.slots?.mapIndexed { i, k -> k ?: dockEmptyKey(i) }
     val shownKeys = previewKeys ?: reorder.shownKeys
-    val columns = grid.columns
+    // A 1-row Auto dock (and a Dynamic one) draws only its favorites: while a Home item hovers and would add a
+    // slot, the dock is laid out for that many, so the landing slot shows.
+    val layoutGrid = if (shownKeys.size <= grid.slotCount) grid else remember(shownKeys.size, slots, perRow, rows, dynamic) {
+        if (dynamic) DockGrid.dynamic(shownKeys.size, perRow) else DockGrid.of(shownKeys.size, slots, perRow, rows)
+    }
+    val columns = layoutGrid.columns
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
     val dragging = reorder.liftedKey != null
@@ -166,7 +176,8 @@ fun FavoritesDock(
     if (!reorder.isBusy) restCount[0] = shownKeys.size
     val frozenCount = if (dynamic) DockGrid.dynamicSizingCount(shownKeys.size, restCount[0], reorder.isBusy).takeIf { reorder.isBusy } else null
     val frozenRows = frozenCount?.let { DockGrid.dynamic(it, perRow).usedRows }
-    val cornerCount = frozenCount ?: occupied.size
+    // Grown by a hovering Home item's landing slot: corners follow the slots drawn.
+    val cornerCount = frozenCount ?: if (shownKeys.size > occupied.size) shownKeys.size else occupied.size
     val corners = remember(occupied, cornerCount, columns, rows, leftHanded, dynamic, perRow) {
         if (dynamic) dynamicDockCorners(cornerCount, perRow, leftHanded) else dockSlotCorners(occupied, columns, rows, leftHanded)
     }
@@ -188,7 +199,7 @@ fun FavoritesDock(
             .then(
                 if (fromHome == null) Modifier else Modifier
                     .onGloballyPositioned { fromHome.bounds = it.boundsInWindow() }
-                    .onPlaced { fromHome.report(reorder, keys, grid.slotCount, reorderEnabled, dynamic, byKey) },
+                    .onPlaced { fromHome.report(reorder, keys, favoriteCapacity, reorderEnabled, dynamic, byKey) },
             ),
         rowGap = CardSpacing,
         wrapHeight = true,
@@ -421,7 +432,7 @@ class HomeToDockTarget {
 
     internal var state: ReorderState<String>? = null
     internal var keys: List<String> = emptyList()
-    internal var slotCount = 0
+    internal var capacity = Int.MAX_VALUE
     internal var canReorder = true
     internal var dynamic = false
     internal var byKey: Map<String, HomeItem> = emptyMap()
@@ -432,10 +443,10 @@ class HomeToDockTarget {
     /** Tells the user why a drop on the dock didn't happen. */
     var onToast: (String) -> Unit = {}
 
-    internal fun report(state: ReorderState<String>, keys: List<String>, slotCount: Int, canReorder: Boolean, dynamic: Boolean, byKey: Map<String, HomeItem>) {
+    internal fun report(state: ReorderState<String>, keys: List<String>, capacity: Int, canReorder: Boolean, dynamic: Boolean, byKey: Map<String, HomeItem>) {
         this.state = state
         this.keys = keys
-        this.slotCount = slotCount
+        this.capacity = capacity
         this.canReorder = canReorder
         this.dynamic = dynamic
         this.byKey = byKey
@@ -467,7 +478,7 @@ class HomeToDockTarget {
         hover = null
         if (!over) return false
         val slots = keys.map { k -> k.takeUnless(::isDockEmptyKey) }
-        return when (val drop = HomeToDock.drop(slots, key, slot, canReorder, dynamic, slotCount)) {
+        return when (val drop = HomeToDock.drop(slots, key, slot, canReorder, dynamic, capacity)) {
             is HomeToDock.Drop.Place -> { onPlace(drop.slots, byKey, item); true }
             HomeToDock.Drop.AlreadyThere -> { onToast("ITEM is already in the dock".replace("ITEM", item.label)); false }
             HomeToDock.Drop.Full -> { onToast("The dock is full. ITEM stays on Home".replace("ITEM", item.label)); false }
