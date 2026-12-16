@@ -64,6 +64,9 @@ class AppRepository(
         PrefsTagStorage(appContext.getSharedPreferences("arcessa_tag_names", Context.MODE_PRIVATE)),
     )
 
+    /** Every custom name, by [AppEntry.key] for apps and by link key for contacts, shortcuts and custom links (#65). */
+    val customNamesFlow: StateFlow<Map<String, String>> = customNames.asStateFlow()
+
     /** The apps with custom names and tags applied, sorted by the name shown. */
     val apps: StateFlow<List<AppEntry>> = combine(rawApps, customNames, tags.book) { raw, names, book ->
         raw.withCustomizations(names, book.byApp)
@@ -84,8 +87,6 @@ class AppRepository(
     val iconPack: StateFlow<String?> = _iconPack.asStateFlow()
 
     /** Icon size, shape, force-shape and colored-cards options. */
-    /** Whether the user ever chose "Large icons" (or changed another icon option, which saves it too). */
-    private var largeIconsChosen = prefs.contains(PREF_ICON_LARGE)
     private val _iconStyle = MutableStateFlow(loadIconStyle())
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
 
@@ -180,25 +181,6 @@ class AppRepository(
         prefs.edit().putInt(DockRows.PREF, value).apply()
     }
 
-    /**
-     * Re-applies the screen-size default for "Large icons" after a configuration change (for example
-     * unfolding a foldable). Does nothing once the user has chosen.
-     */
-    fun refreshLargeIconsDefault() {
-        // 1.6: Large icons is dropped; the 56dp size is the only icon size, so there is no default to re-apply.
-        return
-    }
-
-    @Suppress("unused")
-    private fun legacyRefreshLargeIcons() {
-        val current = _iconStyle.value
-        val large = LargeIconsDefault.resolve(null, appContext.resources.configuration.smallestScreenWidthDp)
-        if (large == current.large) return
-        val style = current.copy(large = large)
-        _iconStyle.value = style
-        config = RenderConfig(config.pack, style, sizePxFor(style))
-        _iconEpoch.value++
-    }
 
     /** "Left-handed": off by default, so the layout leans right; on mirrors it to the left. */
     private val _leftHanded = MutableStateFlow(prefs.getBoolean(PREF_LEFT_HANDED, false))
@@ -302,8 +284,17 @@ class AppRepository(
         prefs.edit().putString(PREF_SURFACE_STYLE, style.name).apply()
     }
 
-    /** "Border": an outline on surfaces and cards, independent of the surface style. Off by default. */
-    private val _surfaceBorder = MutableStateFlow(prefs.getBoolean(SurfaceStyle.PREF_BORDER, false))
+    /**
+     * "Border": an outline on surfaces and cards, independent of the surface style. Off by default. The first
+     * load writes the result of the one-time migration (see [SurfaceStyle.migrateBorder]), so it never runs again.
+     */
+    private fun loadSurfaceBorder(): Boolean {
+        val saved = if (prefs.contains(SurfaceStyle.PREF_BORDER)) prefs.getBoolean(SurfaceStyle.PREF_BORDER, false) else null
+        val border = SurfaceStyle.migrateBorder(saved, prefs.getString(PREF_SURFACE_STYLE, null))
+        if (saved == null) prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, border).apply()
+        return border
+    }
+    private val _surfaceBorder = MutableStateFlow(loadSurfaceBorder())
     val surfaceBorder: StateFlow<Boolean> = _surfaceBorder.asStateFlow()
 
     fun setSurfaceBorder(on: Boolean) {
@@ -526,8 +517,6 @@ class AppRepository(
         }
     }
 
-    fun setLargeIcons(large: Boolean) = updateStyle { it.copy(large = large) }
-
     fun setIconShape(shape: IconShape) = updateStyle { it.copy(shape = shape) }
 
     fun setForceShape(force: Boolean) = updateStyle { it.copy(force = force) }
@@ -577,7 +566,6 @@ class AppRepository(
     }
 
     private fun updateStyle(change: (IconStyle) -> IconStyle) {
-        largeIconsChosen = true
         val style = change(_iconStyle.value)
         prefs.edit()
             .putBoolean(PREF_ICON_LARGE, style.large)
@@ -673,6 +661,16 @@ class AppRepository(
         val name = cleanAppName(typed, entry.originalLabel)
         namePrefs.edit().apply { if (name == null) remove(entry.key) else putString(entry.key, name) }.apply()
         customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(entry.key) else it[entry.key] = name }
+    }
+
+    /**
+     * Gives the contact, shortcut or custom link [key] the custom name [typed], or goes back to its
+     * default name [original] if that is blank or unchanged. Same store as app names.
+     */
+    fun setItemName(key: String, typed: String, original: String) {
+        val name = cleanAppName(typed, original)
+        namePrefs.edit().apply { if (name == null) remove(key) else putString(key, name) }.apply()
+        customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(key) else it[key] = name }
     }
 
     /** Returns the app icon (shaped per the icon style), loading it off the main thread and caching it. */
