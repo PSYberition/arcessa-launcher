@@ -13,6 +13,7 @@ class GridSizeTest {
         override fun contains(key: String) = key in values
         override fun getInt(key: String) = values[key] as Int
         override fun getBoolean(key: String, default: Boolean) = values[key] as? Boolean ?: default
+        override fun hasAny() = values.isNotEmpty()
         override fun edit(block: GridStoreEditor.() -> Unit) {
             edits++
             object : GridStoreEditor {
@@ -93,6 +94,38 @@ class GridSizeTest {
         assertFalse(existing[GridSurface.Dock].labels)
         assertEquals(false, existing.labelChoice(GridSurface.Dock))
         for (surface in lists) assertTrue(settings[surface].labels)
+    }
+
+    @Test fun anUpgradeFrom140KeepsItsDockWithoutNames() {
+        // 1.4.0 wrote none of the grid keys or grid_size_migrated. Its prefs hold what it did write, such as
+        // the seen packages, the history and the basics tutorial flag.
+        val from140 = mutableMapOf<String, Any>(
+            "seen_launchable_packages" to "com.example.one\ncom.example.two",
+            "history" to "com.example.one",
+            "tutorial_seen_basics" to true,
+        )
+        val upgraded = GridSettingsStore(MapStore(from140), existingInstall = true).load(singleColumnChoice = null)
+        assertFalse(upgraded[GridSurface.Dock].labels)
+        assertEquals(false, upgraded.labelChoice(GridSurface.Dock))
+        // The same prefs without the app's word: anything stored already marks an existing install.
+        val stored = GridSettingsStore(MapStore(HashMap(from140))).load(singleColumnChoice = null)
+        assertFalse(stored[GridSurface.Dock].labels)
+    }
+
+    @Test fun anUpdatedInstallWithNothingStoredKeepsItsDockWithoutNames() {
+        // Updated from 1.4.0 but nothing stored yet: the app knows it from the package's update time.
+        val upgraded = GridSettingsStore(MapStore(), existingInstall = true).load(null)
+        assertFalse(upgraded[GridSurface.Dock].labels)
+    }
+
+    @Test fun aFreshInstallKeepsTheDockOnAutoEvenWhenLoadedAgain() {
+        val store = MapStore()
+        val first = GridSettingsStore(store, existingInstall = false).load(null)
+        assertTrue(first[GridSurface.Dock].labels)
+        // The first load wrote its migration flags; a second load must not take those for earlier data.
+        val again = GridSettingsStore(store, existingInstall = false).load(null)
+        assertTrue(again[GridSurface.Dock].labels)
+        assertNull(again.labelChoice(GridSurface.Dock))
     }
 
     @Test fun autoIsSavedAsNoValue() {
