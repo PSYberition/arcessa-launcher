@@ -382,7 +382,11 @@ fun DragGhostLayer(ghost: DragGhost?, rootWindowOffset: () -> Offset) {
             }
             .padding(CardSpacing / 2)
             .clip(g.shape)
-            .cardSurface(fill.fill, g.shape, fill.border),
+            .cardSurface(
+                if (folderShowsMicroCards(g.item)) null else fill.fill,
+                g.shape,
+                if (folderShowsMicroCards(g.item)) null else fill.border,
+            ),
     ) {
         HomeTile(g.item, g.actions, g.iconSize, g.iconEpoch, g.leftHanded, g.labels, g.iconOnRight)
     }
@@ -839,8 +843,8 @@ fun FreeArrangeHome(
                         shape = tileShape,
                         label = item.label,
                         modifier = Modifier.padding(CardSpacing / 2),
-                        fill = tileFill.fill,
-                        border = tileFill.border,
+                        fill = if (folderShowsMicroCards(item)) null else tileFill.fill,
+                        border = if (folderShowsMicroCards(item)) null else tileFill.border,
                         overlay = Modifier
                             .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
                             .then(if (state.folderPreviewSlot == index) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
@@ -955,6 +959,35 @@ private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconE
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
     val fill = cardFill(icon)
     val card = fill.fill
+    if (item is FolderItem && folderShowsMicroCards(item)) {
+        // A folder card is its micro cards (#154): they fill the whole slot, and the name tag, when shown,
+        // sits over them on the side where a card's name tag goes.
+        Box(Modifier.fillMaxSize()) {
+            FolderMicroCardsView(item, actions, iconEpoch)
+            if (labels) {
+                Text(
+                    text = item.label,
+                    modifier = Modifier
+                        .align(if (iconOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = FolderNameOnMicroCards,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = if (iconOnRight) TextAlign.Start else TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
+    if (item is FolderItem && !labels) {
+        // An empty folder on an icon-only tile: the glyph fills the tile.
+        FolderMicroCardsView(item, actions, iconEpoch, Modifier.padding(6.dp))
+        return
+    }
     if (!labels) {
         // Without name tags the slot still gives the screen reader the name.
         Box(
@@ -1139,8 +1172,8 @@ fun AutoFillHome(
                         shape = tileShape,
                         label = item.label,
                         modifier = Modifier.padding(CardSpacing / 2),
-                        fill = tileFill.fill,
-                        border = tileFill.border,
+                        fill = if (folderShowsMicroCards(item)) null else tileFill.fill,
+                        border = if (folderShowsMicroCards(item)) null else tileFill.border,
                         overlay = Modifier.selectedAccent(item.key == selectedKey, tileShape),
                         onClick = { actions.onClick(item) },
                         onLongClick = { actions.onLongClick(item) },

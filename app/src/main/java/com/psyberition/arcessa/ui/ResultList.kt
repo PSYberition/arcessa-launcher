@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.LocalIndication
@@ -175,7 +176,9 @@ private fun ResultCard(
     val press = rememberPressMotion()
     // The card is filled by the card background choice (Surface style, Adaptive or Custom color).
     val card = cardFill(icon)
-    val cardColor = card.fill
+    // A folder card is its micro cards (#154), so it draws no card fill of its own.
+    val microFolder = folderShowsMicroCards(item)
+    val cardColor = if (microFolder) null else card.fill
     val labelColor = card.label
     // Large corners only on the outer corners of the block of cards (see [cardCorners]); the card fill
     // and the press highlight both follow this shape.
@@ -186,7 +189,7 @@ private fun ResultCard(
         .selectedAccent(selected, shape)
         .then(press.modifier)
         .clip(shape)
-        .cardSurface(cardColor, shape, card.border)
+        .cardSurface(cardColor, shape, if (microFolder) null else card.border)
         .then(
             // With the free-arranged home page on, holding a card can also drag it there, so the
             // menu opens when the finger lifts without moving (like the dock), not at the hold time.
@@ -211,10 +214,32 @@ private fun ResultCard(
         )
         // Without a drawn name, the screen reader still reads it.
         .then(if (labels) Modifier else Modifier.semantics { contentDescription = item.label })
-        .padding(horizontal = if (tile) TileHorizontalPadding else CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding)
+    val innerPadding = Modifier.padding(horizontal = if (tile) TileHorizontalPadding else CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding)
+    if (item is FolderItem) {
+        // The micro cards fill the whole card; an empty folder keeps a little room around its glyph.
+        Box(cardModifier) {
+            FolderMicroCardsView(item, actions, iconEpoch, if (microFolder) Modifier else innerPadding)
+            if (labels && microFolder) {
+                Text(
+                    text = item.label,
+                    modifier = Modifier
+                        .align(if (iconOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = FolderNameOnMicroCards,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
     when {
         !labels -> Box(
-            cardModifier,
+            cardModifier.then(innerPadding),
             contentAlignment = when {
                 tile -> Alignment.Center
                 iconOnRight -> Alignment.CenterEnd
@@ -223,7 +248,7 @@ private fun ResultCard(
         ) {
             ItemIcon(item, icon, iconSize, badgeAtStart = iconOnRight, actions, iconEpoch, checked)
         }
-        else -> Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
+        else -> Row(cardModifier.then(innerPadding), verticalAlignment = Alignment.CenterVertically) {
             val label: @Composable (TextAlign) -> Unit = { align ->
                 CardLabel(item.label, align, labelColor, onCard = cardColor != null && !card.labelShadow, Modifier.weight(1f))
             }
@@ -287,7 +312,7 @@ internal fun ItemIcon(
     checked: Boolean = false,
 ) {
     Box(Modifier.size(size)) {
-        if (item is FolderItem) FolderPreview(item, size, actions, iconEpoch)
+        if (item is FolderItem) FolderMicroCardsView(item, actions, iconEpoch, Modifier.padding(size * 0.04f))
         else if (icon != null) Image(bitmap = icon.image, contentDescription = null, modifier = Modifier.fillMaxSize())
         else if (item is CustomLinkItem) Image(
             painter = painterResource(R.drawable.ic_link), contentDescription = null,
