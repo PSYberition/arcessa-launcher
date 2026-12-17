@@ -103,4 +103,46 @@ class MinimalHomeTest {
         resets.run()
         assertEquals(listOf("query", "history", "history2"), ran)
     }
+
+    @Test fun gridGetsTheHistorySliderLikeMinimalAndHistoryModeDoesNot() {
+        assertTrue(MinimalHome.hasSlider(HomeMode.Minimal))
+        assertTrue(MinimalHome.hasSlider(HomeMode.Grid))
+        assertFalse(MinimalHome.hasSlider(HomeMode.History))
+    }
+
+    @Test fun gridSummaryMentionsTheSwipeUp() {
+        assertTrue(HomeMode.Grid.summary.contains("Swipe up"))
+    }
+
+    @Test fun gridSwipeUpRevealsOnlyWhenNothingElseUsedTheDrag() {
+        val watch = MinimalHome.SwipeUpWatch()
+        watch.start()
+        watch.onMove(-30f, consumed = false)
+        watch.onMove(-30f, consumed = false)
+        assertTrue(watch.end())
+
+        // Too short, or downward.
+        watch.start()
+        watch.onMove(-20f, consumed = false)
+        assertFalse(watch.end())
+        watch.start()
+        watch.onMove(200f, consumed = false)
+        assertFalse(watch.end())
+
+        // A page swipe, item drag or scroll took the drag.
+        watch.start()
+        watch.onMove(-80f, consumed = false)
+        watch.onMove(-10f, consumed = true)
+        assertFalse(watch.end())
+        watch.start()
+        watch.onMove(-80f, consumed = false)
+        watch.takenByOther()
+        assertFalse(watch.end())
+
+        // The next drag starts clean.
+        watch.start()
+        watch.onMove(-60f, consumed = false)
+        assertTrue(watch.end())
+        assertFalse(watch.end())
+    }
 }

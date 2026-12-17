@@ -567,8 +567,11 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
                 if (tag != null) onFolder(tag) else dismiss()
             }
             if (count < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES) {
-                ActionRow(R.drawable.ic_add, "Add a page after this one") {
-                    vm.addHomePage(page + 1, kept = true)?.let(vm::requestHomePage)
+                // The new page goes on the side farther from the active hand (#147).
+                val leftHanded = LocalHandedness.current == Handedness.Left
+                ActionRow(R.drawable.ic_add, if (leftHanded) "Add a page after this one" else "Add a page before this one") {
+                    vm.addHomePage(com.psyberition.arcessa.data.HomeLayout.newPageAt(page, leftHanded), kept = true)
+                        ?.let(vm::requestHomePage)
                     dismiss()
                 }
             }
