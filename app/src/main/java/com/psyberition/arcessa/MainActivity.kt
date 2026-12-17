@@ -239,8 +239,29 @@ class MainActivity : FragmentActivity() {
             callback?.invoke(result.resultCode == android.app.Activity.RESULT_OK)
         }
 
+    /** The widget host (#139): made in onCreate, listening while the launcher is started. */
+    private lateinit var widgetHost: com.psyberition.arcessa.ui.WidgetHostController
+
+    override fun onStart() {
+        super.onStart()
+        widgetHost.startListening()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        widgetHost.save(outState)
+    }
+
+    // The widget host starts a widget's configure activity with a request code, so its answer comes here.
+    @Deprecated("Deprecated in ComponentActivity")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgetHost.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onStop() {
         super.onStop()
+        widgetHost.stopListening()
         if (!isChangingConfigurations) viewModel.factoryResetAuthorized = false
         // A rotation or other configuration change is not leaving the app.
         if (!isChangingConfigurations) {
@@ -430,6 +451,14 @@ class MainActivity : FragmentActivity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         keepSystemBarIconsLight()
         applyOrientation(viewModel.forcePortrait.value)
+        widgetHost = com.psyberition.arcessa.ui.WidgetHostController(this) { viewModel.toast(it) }
+        widgetHost.restore(savedInstanceState)
+        widgetHost.place = { id, info, surface, page ->
+            viewModel.placeNewWidget(id, info.provider.flattenToString(), { grid -> widgetHost.defaultSpan(info, grid) }, surface, page)
+        }
+        viewModel.deleteWidgetId = widgetHost::delete
+        // Ids left behind (a crash mid-add, a reset, a restore from another phone) go back to the system.
+        if (savedInstanceState == null) widgetHost.cleanOrphans(viewModel.keptWidgetIds())
 
         setContent {
             ArcessaTheme {
@@ -446,7 +475,20 @@ class MainActivity : FragmentActivity() {
                     LocalSurfaceChoices provides SurfaceChoices(surfaceStyle, topCustomColor, surfaceBorder, topAreas),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
                     LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor, topAreas[SurfaceArea.Cards]?.border),
+                    com.psyberition.arcessa.ui.LocalWidgetHost provides widgetHost,
                 ) {
+                // The widget picker (#139), asked for by the Home page menu, the History home menu or Settings > Home mode.
+                val widgetPick by viewModel.widgetPick.collectAsState()
+                widgetPick?.let { pick ->
+                    com.psyberition.arcessa.ui.WidgetPickerDialog(
+                        grid = viewModel.widgetGrid(pick.surface),
+                        onPick = { info ->
+                            viewModel.closeWidgetPicker()
+                            widgetHost.add(info, pick.surface, pick.page)
+                        },
+                        onDismiss = viewModel::closeWidgetPicker,
+                    )
+                }
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
                 var page by rememberSaveable { mutableStateOf(Page.Home) }
@@ -1088,6 +1130,10 @@ private fun SettingsScreen(
                 dialog = null
             },
             onDismiss = { dialog = null },
+            onAddWidget = {
+                dialog = null
+                viewModel.openWidgetPicker(viewModel.widgetSurfaceFor(homeMode))
+            },
         )
         SettingsDialog.ResetHistory -> ResetHistoryDialog(
             onConfirm = {

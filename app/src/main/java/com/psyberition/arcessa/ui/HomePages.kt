@@ -111,12 +111,20 @@ fun FreeArrangePages(
     fixedColumns: Int? = null,
     labels: Boolean = true,
     fixedRows: Int? = null,
+    /** The Grid home's widgets (#139), each on its page. */
+    widgets: List<com.psyberition.arcessa.data.HomeWidget> = emptyList(),
+    widgetActions: WidgetActions? = null,
+    resizingWidget: Int? = null,
 ) {
     val pageCount = pages.size.coerceAtLeast(1)
     val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
     val currentPages by rememberUpdatedState(pages)
     val callbacks by rememberUpdatedState(pagesActions)
+    // A widget being dragged holds the pager still, like any other Home item.
+    val pageWidgetActions = remember(widgetActions) {
+        widgetActions?.let { a -> WidgetActions(a.onMenu, a.onMove, a.onResize, a.onRemove, a.onEdge, a.onGrid, a.onResizeDone, onDragging = { dragging = it }) }
+    }
 
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { callbacks.onPageSettled(it) } }
     LaunchedEffect(request) {
@@ -191,7 +199,10 @@ fun FreeArrangePages(
                 pageCount = pageCount,
                 isCurrent = isCurrent,
                 pages = control,
-                homeEmpty = pages.all { p -> p.all { it == null } },
+                homeEmpty = pages.all { p -> p.all { it == null } } && widgets.isEmpty(),
+                widgets = widgets.filter { it.page == page },
+                widgetActions = pageWidgetActions,
+                resizingWidget = resizingWidget,
             )
         }
         if (pageCount > 1) {

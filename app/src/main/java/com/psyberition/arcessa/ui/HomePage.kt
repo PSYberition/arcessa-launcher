@@ -3,6 +3,7 @@ package com.psyberition.arcessa.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +70,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HomeWidget
+import com.psyberition.arcessa.data.WidgetLayout
+import androidx.compose.ui.layout.onPlaced
 import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.ScreenMoves
@@ -583,6 +587,10 @@ fun FreeArrangeHome(
     homeEmpty: Boolean = items.all { it == null },
     /** Rows of the grid (Settings > Grid size); null (Auto) is as many as fit. More than fit are capped. */
     fixedRows: Int? = null,
+    /** The widgets on this page (#139): the cells they cover take no item. */
+    widgets: List<HomeWidget> = emptyList(),
+    widgetActions: WidgetActions? = null,
+    resizingWidget: Int? = null,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -615,11 +623,24 @@ fun FreeArrangeHome(
         LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
         // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
         val slots = remember(items, capacity) { List(capacity) { items.getOrNull(it) } }
-        val full = slots.none { it == null }
+        // Cells under a widget (#139): never a place for an item, and never empty.
+        val widgetCells = remember(widgets, columns, rows, leftHanded) { WidgetLayout.mask(widgets.map { it.rect }, columns, rows, leftHanded) }
+        var widgetDragging by remember { mutableStateOf(false) }
+        val layerActions = remember(widgetActions) {
+            widgetActions?.let { a ->
+                WidgetActions(a.onMenu, a.onMove, a.onResize, a.onRemove, a.onEdge, a.onGrid, a.onResizeDone, onDragging = {
+                    widgetDragging = it
+                    a.onDragging(it)
+                })
+            }
+        }
+        val full = slots.indices.none { slots[it] == null && it !in widgetCells }
 
         val byKey = remember(slots) { slots.filterNotNull().associateBy { dragSource.key(it) } }
         // Every slot has a key; an empty one has a placeholder that is never an item.
-        val keys = remember(slots) { slots.mapIndexed { i, item -> item?.let(dragSource::key) ?: emptySlotKey(i) } }
+        val keys = remember(slots, widgetCells) {
+            slots.mapIndexed { i, item -> if (i in widgetCells) widgetCellKey(i) else item?.let(dragSource::key) ?: emptySlotKey(i) }
+        }
         val incoming = dragSource.item
         val incomingKey = incoming?.let(dragSource::key)
         fun itemFor(key: String): HomeItem? = byKey[key] ?: incoming?.takeIf { key == incomingKey }
@@ -627,7 +648,7 @@ fun FreeArrangeHome(
         val state = rememberReorderState(
             keys = keys,
             enabled = true,
-            onReorder = { keys -> homeActions.onReorder(page, keys.map { k -> k.takeUnless(::isEmptySlotKey) }) },
+            onReorder = { keys -> homeActions.onReorder(page, keys.map { k -> k.takeUnless { isEmptySlotKey(it) || isWidgetCellKey(it) } }) },
             onClick = { key -> byKey[key]?.let(actions.onClick) },
             onLongClick = { key -> byKey[key]?.let(homeActions.onLongClick) },
         )
@@ -699,8 +720,11 @@ fun FreeArrangeHome(
         SideEffect {
             if (isCurrent) {
                 dragSource.homeItemDragging = dragging && !external
-                dragSource.trash.active = dragging
-                dragSource.trash.over = overTrash
+                // A dragged widget drives the remove button itself (#139).
+                if (!widgetDragging) {
+                    dragSource.trash.active = dragging
+                    dragSource.trash.over = overTrash
+                }
                 dragSource.fullForNew = fullForNew
             }
         }
@@ -768,14 +792,17 @@ fun FreeArrangeHome(
             ) { index ->
                 val key = shownKeys[index]
                 val item = itemFor(key)
-                if (item == null) {
+                if (isWidgetCellKey(key)) {
+                    // Drawn by the widget layer on top; the slot only reports its place, so a drag can tell it is taken.
+                    Box(Modifier.fillMaxSize().onPlaced { state.reportSlot(index, it) })
+                } else if (item == null) {
                     EmptySlot(state, index, showing = dragging, target = target == index)
                 } else {
                     val tileShape = groups.getOrElse(index) { CardCorners.All }.toShape()
                     // The card fill and outline are drawn by the slot, which clips them to the grouped corners.
                     val tileIconState by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
                     val tileFill = cardFill(tileIconState)
-                    val moves = moveActions(state, key, index, columns, capacity, leftHanded) +
+                    val moves = moveActions(state, key, index, columns, capacity, leftHanded, widgetCells) +
                         pageMoveActions(pages, key, item.label, page, pageCount, byKey.size) +
                         CustomAccessibilityAction("Remove from Home") {
                             homeActions.onRemove(key, item.label)
@@ -796,7 +823,23 @@ fun FreeArrangeHome(
                     }
                 }
             }
-            if (byKey.isEmpty() && !dragging) {
+            if (layerActions != null && widgets.isNotEmpty()) {
+                WidgetLayer(
+                    widgets = widgets,
+                    columns = columns,
+                    rows = rows,
+                    sideMargin = HomeSideMargin,
+                    resizing = resizingWidget,
+                    actions = layerActions,
+                    trash = dragSource.trash,
+                    pages = pages != null,
+                )
+            } else if (widgetActions != null) {
+                // Nothing placed yet: still tell the store the grid's size, so a new widget is sized in its cells.
+                val grid = WidgetGrid(columns, rows, ((this@BoxWithConstraints.maxWidth - HomeSideMargin * 2) / columns).value, cellHeight.value)
+                LaunchedEffect(grid) { widgetActions.onGrid(grid) }
+            }
+            if (byKey.isEmpty() && widgets.isEmpty() && !dragging) {
                 if (homeEmpty) {
                     EmptyHome(Modifier.align(Alignment.BottomCenter))
                 } else if (isCurrent) {
@@ -826,7 +869,8 @@ private fun moveActions(
     columns: Int,
     count: Int,
     leftHanded: Boolean,
-): List<CustomAccessibilityAction> = ScreenMoves.forSlot(index, columns, count, leftHanded).map { move ->
+    blocked: Set<Int> = emptySet(),
+): List<CustomAccessibilityAction> = ScreenMoves.forSlot(index, columns, count, leftHanded).filter { it.target !in blocked }.map { move ->
     CustomAccessibilityAction(move.label) { state.moveBy(key, move.target - index) }
 }
 
@@ -981,4 +1025,152 @@ private fun isEmptySlotKey(key: String): Boolean = key.startsWith('\u0000')
 private var emptySlotCounter = 0
 
 /** The empty slots of the Grid home, for [ReorderState.free]. */
-private val FreeHomeSlots = FreeSlots<String>(isEmpty = ::isEmptySlotKey, newEmpty = { "\u0000gap:" + emptySlotCounter++ })
+private val FreeHomeSlots = FreeSlots<String>(isEmpty = ::isEmptySlotKey, newEmpty = { "\u0000gap:" + emptySlotCounter++ }, isBlocked = ::isWidgetCellKey)
+
+/** The key of a cell a widget covers (#139): not an item and not empty, so nothing lands there. */
+private fun widgetCellKey(index: Int): String = "\u0001widget:$index"
+
+private fun isWidgetCellKey(key: String): Boolean = key.startsWith('\u0001')
+
+
+/**
+ * The History home with widgets on it (#139): a fixed grid of [columns] (the History grid size) by as many rows as
+ * fit, where [widgets] reserve the cells they cover and the history [items] fill every other cell by the one
+ * thumb-first order ([WidgetLayout.fill], the rule of [HandOrder]), most recent in the thumb corner. Adding,
+ * moving, resizing or removing a widget reflows the fill at once. Without widgets History keeps its own list.
+ * Press and hold an empty cell for the Home menu (add a widget).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun AutoFillHome(
+    items: List<HomeItem>,
+    actions: ResultActions,
+    iconSize: Dp,
+    iconEpoch: Int,
+    leftHanded: Boolean,
+    contentPadding: PaddingValues,
+    columns: Int,
+    labels: Boolean,
+    widgets: List<HomeWidget>,
+    widgetActions: WidgetActions,
+    resizingWidget: Int?,
+    selectedKey: String?,
+    undo: HomeUndo?,
+    onUndo: () -> Unit,
+    onDismissRemoval: (Long) -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val top = contentPadding.calculateTopPadding()
+        val bottom = contentPadding.calculateBottomPadding()
+        val g = autoFillGeometry(maxWidth, maxHeight, contentPadding, iconSize, columns, labels)
+        val cols = g.columns
+        val rows = g.rows
+        val shownLabels = g.labels
+        val cellHeight = g.cellHeight
+        val rowIcon = g.icon
+        val capacity = rows * cols
+        val reserved = remember(widgets, cols, rows, leftHanded) { WidgetLayout.mask(widgets.map { it.rect }, cols, rows, leftHanded) }
+        val slots = remember(items, reserved, capacity) { WidgetLayout.fill(items, reserved, capacity) }
+        val occupied = slots.map { it != null }
+        val groups = remember(occupied, cols, leftHanded) { slotGridCorners(occupied, cols, leftHanded) }
+        val menu by rememberUpdatedState(onMenu)
+        Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
+            SharedSlotGrid(
+                count = capacity,
+                columns = cols,
+                maxRows = rows,
+                leftHanded = leftHanded,
+                cellHeight = cellHeight,
+                sizing = SlotSizing.Equal(HomeSideMargin),
+                modifier = Modifier.fillMaxSize(),
+                slotKey = { i -> slots[i]?.key ?: "\u0000cell:$i" },
+            ) { index ->
+                val item = slots[index]
+                if (item == null) {
+                    if (index !in reserved) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClickLabel = null,
+                                    onLongClickLabel = "Home menu",
+                                    onClick = {},
+                                    onLongClick = { menu() },
+                                ),
+                        )
+                    }
+                } else {
+                    val tileShape = groups.getOrElse(index) { CardCorners.All }.toShape()
+                    val tileIconState by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
+                    val tileFill = cardFill(tileIconState)
+                    GridSlot(
+                        shape = tileShape,
+                        label = item.label,
+                        modifier = Modifier.padding(CardSpacing / 2),
+                        fill = tileFill.fill,
+                        border = tileFill.border,
+                        overlay = Modifier.selectedAccent(item.key == selectedKey, tileShape),
+                        onClick = { actions.onClick(item) },
+                        onLongClick = { actions.onLongClick(item) },
+                    ) {
+                        HomeTile(item, actions, rowIcon, iconEpoch, leftHanded, shownLabels, NameTags.sideIconOnRight(cols, HomeGrid.cellOf(index, cols, leftHanded).column, leftHanded))
+                    }
+                }
+            }
+            WidgetLayer(
+                widgets = widgets,
+                columns = cols,
+                rows = rows,
+                sideMargin = HomeSideMargin,
+                resizing = resizingWidget,
+                actions = widgetActions,
+                trash = null,
+                pages = false,
+            )
+            if (undo != null) {
+                UndoBar(
+                    undo = undo,
+                    onUndo = onUndo,
+                    onTimeout = { onDismissRemoval(undo.id) },
+                    modifier = Modifier
+                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                        .padding(bottom = cellHeight + 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The grid of the History home with widgets ([AutoFillHome]), worked out the same way as the Grid home's. */
+private class AutoFillGeometry(val columns: Int, val rows: Int, val cellHeight: Dp, val icon: Dp, val labels: Boolean)
+
+private fun autoFillGeometry(maxWidth: Dp, maxHeight: Dp, contentPadding: PaddingValues, iconSize: Dp, columns: Int, labels: Boolean): AutoFillGeometry {
+    val gridHeight = (maxHeight - contentPadding.calculateTopPadding() - contentPadding.calculateBottomPadding()).coerceAtLeast(0.dp)
+    val cols = columns.coerceAtLeast(1)
+    val shownLabels = NameTags.visible(labels, cols)
+    val tileInset = HomeTileSidePadding + CardSpacing / 2
+    val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, cols, HomeSideMargin.value, tileInset.value).dp
+    val naturalCellHeight = tileIcon + if (shownLabels) 18.dp else 12.dp
+    val rows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value).coerceAtLeast(1)
+    val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
+    val icon = minOf(tileIcon, (cellHeight - if (shownLabels) 18.dp else 12.dp).coerceAtLeast(24.dp))
+    return AutoFillGeometry(cols, rows, cellHeight, icon, shownLabels)
+}
+
+/**
+ * Measures the grid the History home would have with a widget on it, while it has none and shows its own list,
+ * so the first widget added to it (from Settings > Home mode) is sized in its cells (#139). Draws nothing.
+ */
+@Composable
+fun AutoFillGridProbe(iconSize: Dp, contentPadding: PaddingValues, columns: Int, labels: Boolean, onGrid: (WidgetGrid) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val g = autoFillGeometry(maxWidth, maxHeight, contentPadding, iconSize, columns, labels)
+        val grid = WidgetGrid(g.columns, g.rows, ((maxWidth - HomeSideMargin * 2) / g.columns).value, g.cellHeight.value)
+        val report by rememberUpdatedState(onGrid)
+        LaunchedEffect(grid) { report(grid) }
+    }
+}
