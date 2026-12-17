@@ -33,6 +33,15 @@ class TutorialStore(context: Context) {
     companion object {
         const val BASICS = "basics"
 
+        /**
+         * #136: the current tutorials are temporarily hidden and disabled until they are reworked.
+         * While false, no tutorial auto-launches (basics or tag editor) or can be replayed, and the
+         * "Replay tutorial" row is left out of Settings > System and Settings search. The tutorial
+         * code and the seen flags (including import/export) stay as they are; set this back to true
+         * to restore the tutorials.
+         */
+        const val TUTORIAL_ENABLED = false
+
         /** The tag editor's own short tutorial, shown the first time it is opened. */
         const val TAG_EDITOR = "tag_editor"
         private const val PREFS = "arcessa"

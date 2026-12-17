@@ -507,7 +507,8 @@ fun buildSettingEntries(
             keywords = "reload restart force restart reboot refresh rescan apps icons debug system",
             iconRes = R.drawable.ic_refresh,
         ),
-        SettingEntry(
+        // #136: hidden while the tutorials are temporarily disabled (kept for the rework).
+        if (!com.psyberition.arcessa.data.TutorialStore.TUTORIAL_ENABLED) null else SettingEntry(
             SettingId.ReplayTutorial, "Replay tutorial", SettingKind.Action, category = SettingsCategory.System,
             description = "Show the basics tutorial again. You can skip it at any time",
             keywords = "replay tutorial tour basics introduction help guide system",
