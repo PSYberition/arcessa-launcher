@@ -55,7 +55,9 @@ import com.psyberition.arcessa.data.CustomLink
 import com.psyberition.arcessa.data.DockFullPrompt
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HomeFolders
 import com.psyberition.arcessa.data.HomeLayout
+import com.psyberition.arcessa.data.cleanTag
 import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.HomeSlot
 import com.psyberition.arcessa.data.HomeMode
@@ -169,7 +171,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         visibility.hidden,
         visibility.historyExcluded,
         repository.customNamesFlow,
-    ) { catalog, hidden, excluded, names ->
+        repository.tags.book,
+    ) { catalog, hidden, excluded, names, book ->
         // Custom names of contacts, shortcuts and custom links (#65) are laid over the sources here, so
         // automatic linking and the stored links still see the default names.
         Directory(
@@ -180,6 +183,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
                 l.copy(custom = l.custom.mapValues { (id, link) -> names[ItemKeys.custom(id)]?.let { link.copy(label = it) } ?: link })
             },
             hidden, excluded, catalog.deviceSettings,
+            tagNames = book.names.toSet(),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
 
@@ -399,12 +403,20 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
+        val links = directory.value.links
+        // A folder lives on Home or in the dock, not both (#143): one already in the dock has no room to find.
+        if (item is FolderItem && DockSlots.indexOf(favoriteStore.entries.value, item.historyKey, links) != null) {
+            toast("ITEM is already in the dock".replace("ITEM", item.label))
+            return
+        }
         // Only truly empty slots are room: a hidden or unloaded favorite holds its slot, and a #empty gap is room.
         if (!DockSlots.hasRoom(favoriteStore.entries.value, directory.value.links, capacity)) {
             _dockFullPrompt.value = DockFullPrompt(capacity, System.nanoTime())
             return
         }
         favoriteStore.change { Favorites.add(it, item.historyKey, directory.value.links) }
+        // A folder put in the dock leaves Home (one copy).
+        if (item is FolderItem) homeStore.change { HomeLayout.remove(it, item.historyKey, links).first }
     }
 
     /**
@@ -714,6 +726,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun setHomeOrder(page: Int, slots: List<String?>) {
         val capacity = _homeCapacity.value.takeIf { it != Int.MAX_VALUE }
         homeStore.change { HomeLayout.applySlots(it, slots, directory.value.links, page, capacity) }
+        // A folder lives on Home or in the dock, not both (#143): one that landed on Home leaves the dock.
+        val folders = slots.filterNotNull().filter(HomeFolders::isFolder)
+        if (folders.isNotEmpty()) {
+            favoriteStore.change { stored -> folders.fold(stored) { acc, key -> Favorites.remove(acc, key, directory.value.links) } }
+        }
     }
 
     /**
@@ -1041,6 +1058,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             stillInstalled = { pkg -> runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess },
             // Apps of a work profile or Private Space vanish from the list while it is paused or locked; they are not gone.
             mainUser = android.os.Process.myUserHandle().hashCode().toString(),
+            tagNames = repository.tags.book.value.names.toSet(),
         )
         val current = homeStore.entries.value
         if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
@@ -1077,6 +1095,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         showTutorialIfUnseen(TutorialStore.TAG_EDITOR)
     }
 
+    private val _drawerFolderTag = MutableStateFlow<String?>(null)
+
+    /**
+     * The folder whose tag the app drawer is filtered to (#143 review): tapping a folder on Home or in the
+     * dock opens the drawer showing that tag's apps. Null when the drawer shows everything.
+     */
+    val drawerFolderTag: StateFlow<String?> = _drawerFolderTag.asStateFlow()
+
+    /** Opens the app drawer filtered to folder [tag]'s apps. */
+    fun openFolder(tag: String) {
+        stopTagEdit()
+        _drawerFolderTag.value = tag
+    }
+
+    /** Leaves the folder view of the drawer (Back or closing it). */
+    fun closeFolder() {
+        _drawerFolderTag.value = null
+    }
+
     fun stopTagEdit() {
         _editingTag.value = null
     }
@@ -1089,11 +1126,99 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Creates an empty tag; returns its name, or null if it is blank or already exists. */
     fun createTag(typed: String): String? = repository.tags.create(typed)
 
-    fun renameTag(old: String, typed: String): Boolean = repository.tags.rename(old, typed)
+    /** Renames tag [old]; its Home folders (#143) follow. False if the new name is blank or taken. */
+    fun renameTag(old: String, typed: String): Boolean {
+        if (!repository.tags.rename(old, typed)) return false
+        val new = cleanTag(typed) ?: return true
+        homeStore.change { HomeFolders.renamed(it, old, new) }
+        favoriteStore.change { HomeFolders.renamedDock(it, old, new) }
+        if (_drawerFolderTag.value == old) _drawerFolderTag.value = new
+        if (_editingTag.value == old) _editingTag.value = new
+        return true
+    }
 
+    /** Deletes [tag] from every app; its Home folders (#143) leave their slots empty. */
     fun deleteTag(tag: String) {
         if (_editingTag.value == tag) _editingTag.value = null
         repository.tags.delete(tag)
+        homeStore.change { HomeFolders.withoutTag(it, tag) }
+        favoriteStore.change { HomeFolders.withoutTagDock(it, tag) }
+        if (_drawerFolderTag.value == tag) _drawerFolderTag.value = null
+    }
+
+    // ---- Home folders (#143): a folder is a tag shown on Home ----
+
+    /**
+     * Renames folder [tag] from a tap on its title (renames the tag). Returns the new name, or null when
+     * [typed] is blank or another tag has that name (said in a toast).
+     */
+    fun renameFolder(tag: String, typed: String): String? {
+        val new = cleanTag(typed)
+        if (new == null) {
+            toast("A folder needs a name")
+            return null
+        }
+        if (new == tag) return tag
+        if (!renameTag(tag, typed)) {
+            toast("There is already a tag called $new")
+            return null
+        }
+        return new
+    }
+
+    /**
+     * Makes a new, empty folder on Home page [page] (its page menu): a new tag, placed in the first free
+     * slot. Returns its tag, or null when the page is full (said in a toast).
+     */
+    fun createFolder(page: Int): String? {
+        val counts = homeShownCounts()
+        if (page < counts.size && counts[page] >= _homeCapacity.value) {
+            toast("This page is full. Remove something first.")
+            return null
+        }
+        val name = HomeFolders.newName(repository.tags.book.value.names)
+        val tag = repository.tags.create(name) ?: return null
+        homeStore.change { HomeLayout.add(it, HomeFolders.key(tag), directory.value.links, page = page) }
+        return tag
+    }
+
+    /**
+     * Makes a folder of [first] and [second] on Home (#143): a new tag, both apps tagged with it, the
+     * tile put in [at] of [page] (where the drop landed). The apps leave any other Home slots they had.
+     * Returns the new tag, or null when [first] and [second] are the same app.
+     */
+    fun createFolderFromApps(first: AppEntry, second: AppEntry, page: Int, at: Int): String? {
+        if (first.key == second.key) return null
+        val name = HomeFolders.newName(repository.tags.book.value.names)
+        val tag = repository.tags.create(name) ?: return null
+        repository.setAppTags(first, first.tags + tag)
+        repository.setAppTags(second, second.tags + tag)
+        val folder = HomeFolders.key(tag)
+        val links = directory.value.links
+        homeStore.change { pages ->
+            // Both apps leave Home (they live in the folder now); the folder takes the drop slot.
+            var next = HomeLayout.remove(pages, first.linkKey, links).first
+            next = HomeLayout.remove(next, second.linkKey, links).first
+            HomeLayout.add(next, folder, links, at = at, page = page)
+        }
+        toast("Folder $tag")
+        return tag
+    }
+
+    /** Puts [app] in folder [tag] (tags it). Said in a toast; already there says so. */
+    fun addToFolder(tag: String, app: AppEntry) {
+        if (tag in app.tags) {
+            toast("${app.label} is already in $tag")
+            return
+        }
+        repository.setAppTags(app, app.tags + tag)
+        toast("Added ${app.label} to $tag")
+    }
+
+    /** Takes [app] out of folder [tag] (untags it); the tag itself stays. */
+    fun removeFromFolder(tag: String, app: AppEntry) {
+        repository.setAppTags(app, app.tags - tag)
+        toast("Removed ${app.label} from $tag")
     }
 
     /** Replaces the user's tags on [entry]. */

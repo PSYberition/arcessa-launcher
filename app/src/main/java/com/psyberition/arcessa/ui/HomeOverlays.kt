@@ -48,7 +48,7 @@ enum class MenuSource { Grid, History, Dock, Home }
 /** The dialog currently open over the apps page, if any. [fromCard] returns to the contact card afterwards. */
 sealed interface Overlay {
     /** The long-press menu of a card. */
-    data class Menu(val item: HomeItem, val source: MenuSource = MenuSource.Grid) : Overlay
+    data class Menu(val item: HomeItem, val source: MenuSource = MenuSource.Grid, val folderTag: String? = null) : Overlay
 
     /** Edit an app's tags (by [AppEntry.linkKey]). */
     data class EditTags(val appKey: String) : Overlay
@@ -112,8 +112,8 @@ fun HomeOverlays(
                 onDismiss = dismiss,
             )
         }
-        is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay)
-        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss)
+        is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay, overlay.folderTag)
+        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss, onFolder = { dismiss(); vm.openFolder(it) })
         is Overlay.WidgetMenu -> {
             val widgets by vm.homeWidgets.collectAsState()
             val widget = widgets.firstOrNull { it.id == overlay.widgetId }
@@ -241,6 +241,8 @@ private fun ItemMenuDialog(
     dir: Directory,
     vm: AppListViewModel,
     setOverlay: (Overlay?) -> Unit,
+    /** Set when the card was pressed inside this folder's overlay (#143). */
+    folderTag: String? = null,
 ) {
     val dismiss = { setOverlay(null) }
     val links = dir.links
@@ -263,6 +265,12 @@ private fun ItemMenuDialog(
         }
     }
     val placeable = item !is DeviceSettingItem && item !is CustomLinkItem
+    if (folderTag != null && item is AppItem) {
+        cards[ItemMenuAction.RemoveFromFolder] = MenuCard("Remove from $folderTag", R.drawable.ic_close, true) {
+            vm.removeFromFolder(folderTag, item.app)
+            dismiss()
+        }
+    }
     if (placeable) {
         if (isFavorite) {
             cards[ItemMenuAction.RemoveFromFavorites] = MenuCard("Remove from favorites", R.drawable.ic_star, true) {
@@ -324,6 +332,13 @@ private fun ItemMenuDialog(
             }
         }
         is DeviceSettingItem, is CustomLinkItem -> Unit
+        is FolderItem -> {
+            // The folder's apps are its tag's: the tag editor picks them (#143).
+            cards[ItemMenuAction.EditFolderApps] = MenuCard("Add or remove apps", R.drawable.ic_edit, false) {
+                dismiss()
+                vm.startTagEdit(item.tag)
+            }
+        }
         is ShortcutItem -> {
             val childKey = item.shortcut.key
             val owner = links.primaryOf(childKey)
@@ -365,6 +380,8 @@ private fun ItemMenuDialog(
         isShortcut = item is ShortcutItem,
         linked = linked,
         canUninstall = ItemMenuAction.Uninstall in cards,
+        isFolder = item is FolderItem,
+        inFolder = folderTag != null && item is AppItem,
     )
     val ordered = ItemMenu.slots(facts).map { a -> a?.let { cards[it] } }
     // The pressed card's own colour tints the menu's cards, like the grid it came from.
@@ -376,7 +393,21 @@ private fun ItemMenuDialog(
     LauncherDialog(dismiss) {
         val renameKey = if (item is AppItem) item.app.key else item.key
         val original = dir.originalLabelOf(renameKey)
-        if (original != null && com.psyberition.arcessa.data.Rename.canRename(renameKey)) {
+        if (item is FolderItem) {
+            // A folder is its tag: tapping the title renames the tag, and every tile of it follows (#143).
+            InlineRenameName(
+                name = item.tag,
+                original = item.tag,
+                onCommit = {
+                    vm.renameFolder(item.tag, it)
+                    dismiss()
+                },
+                style = dialogTitleStyle(),
+                color = LocalSurface.current.content,
+                textAlign = if (leftHanded) TextAlign.Start else TextAlign.End,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            )
+        } else if (original != null && com.psyberition.arcessa.data.Rename.canRename(renameKey)) {
             // Tap the title to rename the item in place (#65); replaces the Rename card.
             // Its restore button sits on the side away from the thumb.
             InlineRenameName(
@@ -516,7 +547,7 @@ private fun SearchAppMenuDialog(
  * it left or right, or remove it (with Undo when it held anything). Pages run left to right in either hand.
  */
 @Composable
-private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> Unit) {
+private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> Unit, onFolder: (String) -> Unit) {
     val homeKeys by vm.homeKeys.collectAsState()
     val count = homeKeys.size.coerceAtLeast(1)
     if (page !in 0 until count) {
@@ -529,6 +560,11 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
             ActionRow(R.drawable.ic_cards, "Add a widget") {
                 dismiss()
                 vm.openWidgetPicker(com.psyberition.arcessa.data.WidgetSurface.Grid, page)
+            }
+            // A new folder is a new tag, placed on this page; its overlay opens to name it and add apps (#143).
+            ActionRow(R.drawable.ic_apps, "New folder") {
+                val tag = vm.createFolder(page)
+                if (tag != null) onFolder(tag) else dismiss()
             }
             if (count < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES) {
                 ActionRow(R.drawable.ic_add, "Add a page after this one") {

@@ -273,4 +273,17 @@ class SettingsBackupTest {
         val sneaky = SettingsBackup.plan(SettingsBackup.MAIN, emptyMap(), mapOf("favorites" to Value.S("app:$secret")), hidden)
         assertEquals(Value.S("#empty"), sneaky["favorites"])
     }
+
+    @Test fun importKeepsFolderTilesAndEmptiesMalformedOnes() {
+        // #143: folder tiles ride in the home layout; one that names no valid tag can't be shown.
+        val layout = HomeLayout.encode(listOf(listOf("folder:games", "folder:Not Clean", "app:com.a/.A#0")))
+        val plan = SettingsBackup.plan(SettingsBackup.MAIN, emptyMap(), mapOf(SettingsBackup.PREF_HOME_LAYOUT to Value.S(layout)), emptySet())
+        val written = (plan[SettingsBackup.PREF_HOME_LAYOUT] as Value.S).v
+        assertEquals(listOf(listOf("folder:games", HomeLayout.EMPTY, "app:com.a/.A#0")), HomeLayout.decode(written))
+    }
+
+    @Test fun aFileWithoutTheHomeLayoutKeepsTheCurrentFolders() {
+        val current = mapOf(SettingsBackup.PREF_HOME_LAYOUT to Value.S("folder:games"))
+        assertFalse(SettingsBackup.PREF_HOME_LAYOUT in SettingsBackup.plan(SettingsBackup.MAIN, current, mapOf("surface_style" to Value.S("frost")), emptySet()))
+    }
 }

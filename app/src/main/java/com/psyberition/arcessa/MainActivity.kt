@@ -635,6 +635,16 @@ class MainActivity : FragmentActivity() {
                         query = ""
                     }
                 }
+                // Opening a folder (Home or dock) opens the app drawer filtered to its tag (#143 review).
+                val drawerFolderTag by viewModel.drawerFolderTag.collectAsState()
+                LaunchedEffect(drawerFolderTag) {
+                    if (drawerFolderTag != null && page != Page.Drawer) {
+                        page = Page.Drawer
+                        query = ""
+                    }
+                }
+                // Leaving the drawer any other way also ends its folder view.
+                LaunchedEffect(page) { if (page != Page.Drawer) viewModel.closeFolder() }
                 // Reset in onStop itself (not from an effect), so the first frame back is already reset.
                 DisposableEffect(Unit) {
                     stopResets.register(this) {

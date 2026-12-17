@@ -219,6 +219,8 @@ object HomeLayout {
          * while without them being gone. Null prunes every user, which is only right when the lists cover all.
          */
         val mainUser: String? = null,
+        /** Every tag that exists (#143: folder tiles), or null while not known. A folder of a deleted tag is gone. */
+        val tagNames: Set<String>? = null,
     )
 
     /** What [key] is stored as: a linked item counts as its contact, but a custom link stays its own tile. */
@@ -611,6 +613,7 @@ object HomeLayout {
             ItemKeys.isContact(key) -> catalog.contactKeys?.let { key !in it } ?: false
             ItemKeys.isDeviceSetting(key) -> key !in catalog.deviceSettingKeys
             ItemKeys.isCustom(key) -> catalog.customKeys?.let { key !in it } ?: false
+            HomeFolders.isFolder(key) -> HomeFolders.tagOf(key)?.let { tag -> catalog.tagNames?.let { tag !in it } ?: false } ?: true
             else -> false
         }
     }

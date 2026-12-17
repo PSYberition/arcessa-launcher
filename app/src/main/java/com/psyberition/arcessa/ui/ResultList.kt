@@ -287,7 +287,8 @@ internal fun ItemIcon(
     checked: Boolean = false,
 ) {
     Box(Modifier.size(size)) {
-        if (icon != null) Image(bitmap = icon.image, contentDescription = null, modifier = Modifier.fillMaxSize())
+        if (item is FolderItem) FolderPreview(item, size, actions, iconEpoch)
+        else if (icon != null) Image(bitmap = icon.image, contentDescription = null, modifier = Modifier.fillMaxSize())
         else if (item is CustomLinkItem) Image(
             painter = painterResource(R.drawable.ic_link), contentDescription = null,
             colorFilter = ColorFilter.tint(Color.White), modifier = Modifier.fillMaxSize().padding(size / 4),
@@ -299,7 +300,7 @@ internal fun ItemIcon(
         when (item) {
             is ShortcutItem -> AppBadge(item.shortcut, actions, iconEpoch, corner)
             is ContactItem -> if (item.linkedCount > 0) LinkBadge(corner)
-            is AppItem, is DeviceSettingItem, is CustomLinkItem -> Unit
+            is AppItem, is DeviceSettingItem, is CustomLinkItem, is FolderItem -> Unit
         }
         if (checked) {
             CheckBadge(

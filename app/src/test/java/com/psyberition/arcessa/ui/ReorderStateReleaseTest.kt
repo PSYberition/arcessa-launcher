@@ -128,4 +128,62 @@ class ReorderStateReleaseTest {
         assertEquals(oldSlot - targetSlot, Reorder.placementShift(snap = false, ready = true, animated = oldSlot, target = targetSlot))
         assertEquals(androidx.compose.ui.unit.IntOffset.Zero, Reorder.placementShift(snap = false, ready = false, animated = oldSlot, target = targetSlot))
     }
+
+    @Test fun freeDropOntoAFolderGoesInAndLeavesItsSlotEmpty() {
+        // #143: an app let go over a folder goes into it; nothing swaps.
+        var sent: List<String>? = null
+        var into: Pair<String, String>? = null
+        val s = ReorderState<String>(CoroutineScope(EmptyCoroutineContext + TestFrameClock), haptics, 48f)
+        s.update(listOf("app", "folder:games", "other"), true, haptics, 48f, { sent = it }, {}, {}, {})
+        s.free = FreeSlots(isEmpty = { it.startsWith('\u0000') }, newEmpty = { "\u0000gap" })
+        s.canDropOnto = { _, onto -> onto.startsWith("folder:") }
+        s.onDropOnto = { dragged, onto -> into = dragged to onto }
+        s.liftFreeForTest("app", target = 1)
+        s.drop()
+        assertEquals("app" to "folder:games", into)
+        assertEquals(listOf("\u0000gap", "folder:games", "other"), sent)
+    }
+
+    @Test fun freeDropOntoAnItemThatTakesNothingStillSwaps() {
+        var sent: List<String>? = null
+        var into: Pair<String, String>? = null
+        val s = ReorderState<String>(CoroutineScope(EmptyCoroutineContext + TestFrameClock), haptics, 48f)
+        s.update(listOf("app", "folder:games", "other"), true, haptics, 48f, { sent = it }, {}, {}, {})
+        s.free = FreeSlots(isEmpty = { it.startsWith('\u0000') }, newEmpty = { "\u0000gap" })
+        s.canDropOnto = { _, onto -> onto.startsWith("folder:") }
+        s.onDropOnto = { dragged, onto -> into = dragged to onto }
+        s.liftFreeForTest("app", target = 2)
+        s.drop()
+        assertEquals(null, into)
+        assertEquals(listOf("other", "folder:games", "app"), sent)
+    }
+
+    @Test fun cancelledDropOverAFolderPutsNothingIn() {
+        var into: Pair<String, String>? = null
+        val s = ReorderState<String>(CoroutineScope(EmptyCoroutineContext + TestFrameClock), haptics, 48f)
+        s.update(listOf("app", "folder:games"), true, haptics, 48f, {}, {}, {}, {})
+        s.free = FreeSlots(isEmpty = { it.startsWith('\u0000') }, newEmpty = { "\u0000gap" })
+        s.canDropOnto = { _, onto -> onto.startsWith("folder:") }
+        s.onDropOnto = { dragged, onto -> into = dragged to onto }
+        s.liftFreeForTest("app", target = 1)
+        s.drop(cancel = true)
+        assertEquals(null, into)
+    }
+
+    @Test fun quickDropOfAnAppOntoAnotherAppSwapsAndMakesNoFolder() {
+        // #143 review: without a dwell over the center, an app dropped on another app swaps, and nothing goes into it.
+        var sent: List<String>? = null
+        var into: Pair<String, String>? = null
+        val s = ReorderState<String>(CoroutineScope(EmptyCoroutineContext + TestFrameClock), haptics, 48f)
+        s.update(listOf("app", "other", "third"), true, haptics, 48f, { sent = it }, {}, {}, {})
+        s.free = FreeSlots(isEmpty = { it.startsWith('\u0000') }, newEmpty = { "\u0000gap" })
+        s.canDropOnto = { dragged, onto -> !dragged.startsWith("contact") && !onto.startsWith("folder") || onto.startsWith("folder") }
+        s.dropOntoNeedsDwell = { onto -> !onto.startsWith("folder") }
+        s.onDropOnto = { dragged, onto -> into = dragged to onto }
+        s.liftFreeForTest("app", target = 1)
+        s.drop()
+        assertEquals(null, into)
+        assertEquals(listOf("other", "app", "third"), sent)
+        assertEquals(null, s.folderPreviewSlot)
+    }
 }
