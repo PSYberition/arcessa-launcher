@@ -169,4 +169,21 @@ class ReorderStateReleaseTest {
         s.drop(cancel = true)
         assertEquals(null, into)
     }
+
+    @Test fun quickDropOfAnAppOntoAnotherAppSwapsAndMakesNoFolder() {
+        // #143 review: without a dwell over the center, an app dropped on another app swaps, and nothing goes into it.
+        var sent: List<String>? = null
+        var into: Pair<String, String>? = null
+        val s = ReorderState<String>(CoroutineScope(EmptyCoroutineContext + TestFrameClock), haptics, 48f)
+        s.update(listOf("app", "other", "third"), true, haptics, 48f, { sent = it }, {}, {}, {})
+        s.free = FreeSlots(isEmpty = { it.startsWith('\u0000') }, newEmpty = { "\u0000gap" })
+        s.canDropOnto = { dragged, onto -> !dragged.startsWith("contact") && !onto.startsWith("folder") || onto.startsWith("folder") }
+        s.dropOntoNeedsDwell = { onto -> !onto.startsWith("folder") }
+        s.onDropOnto = { dragged, onto -> into = dragged to onto }
+        s.liftFreeForTest("app", target = 1)
+        s.drop()
+        assertEquals(null, into)
+        assertEquals(listOf("other", "app", "third"), sent)
+        assertEquals(null, s.folderPreviewSlot)
+    }
 }

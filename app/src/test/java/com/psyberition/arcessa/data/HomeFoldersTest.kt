@@ -141,4 +141,52 @@ class HomeFoldersTest {
         val bad = HomeLayout.encode(listOf(listOf("folder:Games", "folder:games", K)))
         assertEquals(listOf(listOf(E, "folder:games", K)), HomeLayout.decode(HomeFolders.sanitizeLayout(bad)))
     }
+
+    @Test fun centerZoneIsTheMiddleOfTheSlot() {
+        // A 100 x 100 slot: the middle half of each side, 25..75.
+        assertTrue(HomeFolders.inCenterZone(50f, 50f, 0f, 0f, 100f, 100f))
+        assertTrue(HomeFolders.inCenterZone(25f, 75f, 0f, 0f, 100f, 100f))
+        assertFalse(HomeFolders.inCenterZone(20f, 50f, 0f, 0f, 100f, 100f))
+        assertFalse(HomeFolders.inCenterZone(50f, 80f, 0f, 0f, 100f, 100f))
+        assertFalse(HomeFolders.inCenterZone(5f, 5f, 0f, 0f, 100f, 100f))
+    }
+
+    @Test fun onlyADwellInTheCenterMakesAFolder() {
+        val dwell = HomeFolders.FOLDER_DWELL_MS
+        assertTrue(HomeFolders.createsFolder(inCenter = true, hoveredMs = dwell))
+        assertTrue(HomeFolders.createsFolder(inCenter = true, hoveredMs = dwell + 300))
+        // Quick drop in the center: swap.
+        assertFalse(HomeFolders.createsFolder(inCenter = true, hoveredMs = dwell - 1))
+        assertFalse(HomeFolders.createsFolder(inCenter = true, hoveredMs = 0))
+        // On the edge, however long: swap.
+        assertFalse(HomeFolders.createsFolder(inCenter = false, hoveredMs = dwell * 4))
+    }
+
+    @Test fun dockFoldersSurviveSavingAndLoading() {
+        val dock = listOf("app:a", "folder:games", E, "folder:work")
+        assertEquals(dock, Favorites.decode(Favorites.encode(dock)))
+    }
+
+    @Test fun dockImportEmptiesMalformedFolderSlots() {
+        val text = Favorites.encode(listOf("folder:Games", "app:a", "folder:games"))
+        assertEquals(listOf(E, "app:a", "folder:games"), Favorites.decode(HomeFolders.sanitizeDock(text)))
+        val clean = Favorites.encode(listOf("folder:games", "app:a"))
+        assertEquals(clean, HomeFolders.sanitizeDock(clean))
+    }
+
+    @Test fun renamingAndDeletingATagSyncDockFolders() {
+        val dock = listOf("folder:games", "app:a", "folder:work")
+        assertEquals(listOf("folder:play", "app:a", "folder:work"), HomeFolders.renamedDock(dock, "games", "play"))
+        assertEquals(dock, HomeFolders.renamedDock(dock, "games", "games"))
+        assertEquals(listOf(E, "app:a", "folder:work"), HomeFolders.withoutTagDock(dock, "games"))
+        assertEquals(dock, HomeFolders.withoutTagDock(dock, "none"))
+    }
+
+    @Test fun aDockFolderIsFoundAndRemovedByItsKey() {
+        val dock = listOf("app:a", "folder:games")
+        assertEquals(1, DockSlots.indexOf(dock, "folder:games", links))
+        assertEquals(listOf("app:a"), DockSlots.remove(dock, "folder:games", links))
+        // Home holds one copy: a folder in the dock added to Home lands once.
+        assertEquals(listOf(listOf("folder:games")), HomeLayout.add(listOf(emptyList()), "folder:games", links))
+    }
 }
