@@ -66,4 +66,58 @@ object HomeFolders {
 
     /** How many apps the tile's mini grid shows (2 x 2). */
     const val PREVIEW_COUNT = 4
+
+    /**
+     * Dropping an app on another app on Home (#143 review): hovering over the CENTER of the other app for
+     * [FOLDER_DWELL_MS] arms making a folder of the two. A quick drop, or one on the edge, swaps them.
+     */
+    const val FOLDER_DWELL_MS = 500L
+
+    /** The center zone of a slot, as a share of its width and height (0.5: the middle half of each). */
+    const val FOLDER_CENTER_FRACTION = 0.5f
+
+    /** Whether ([x], [y]) is in the center zone of the slot ([left], [top]) to ([right], [bottom]). */
+    fun inCenterZone(
+        x: Float,
+        y: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        fraction: Float = FOLDER_CENTER_FRACTION,
+    ): Boolean {
+        val halfW = (right - left) * fraction / 2f
+        val halfH = (bottom - top) * fraction / 2f
+        val cx = (left + right) / 2f
+        val cy = (top + bottom) / 2f
+        return kotlin.math.abs(x - cx) <= halfW && kotlin.math.abs(y - cy) <= halfH
+    }
+
+    /**
+     * Whether releasing an app over another app makes a folder of the two: only when it was held over the
+     * center zone ([inCenter]) for at least [dwellMs] ([hoveredMs]). Otherwise the two swap, and no tag is made.
+     */
+    fun createsFolder(inCenter: Boolean, hoveredMs: Long, dwellMs: Long = FOLDER_DWELL_MS): Boolean =
+        inCenter && hoveredMs >= dwellMs
+
+    /**
+     * The saved dock [text] with folder keys that name no valid tag left as empty slots (on import), as
+     * [sanitizeLayout] does for Home.
+     */
+    fun sanitizeDock(text: String): String {
+        val slots = Favorites.decode(text)
+        if (slots.none(::isMalformed)) return text
+        return Favorites.encode(slots.map { if (isMalformed(it)) HomeLayout.EMPTY else it })
+    }
+
+    /** Dock [stored] with every tile of folder [old] now showing [new] (the tag was renamed). */
+    fun renamedDock(stored: List<String>, old: String, new: String): List<String> =
+        if (old == new) stored else stored.map { if (it == key(old)) key(new) else it }
+
+    /** Dock [stored] without the tiles of folder [tag] (the tag was deleted); each leaves its slot empty. */
+    fun withoutTagDock(stored: List<String>, tag: String): List<String> {
+        val gone = key(tag)
+        if (gone !in stored) return stored
+        return HomeLayout.trimSlots(stored.map { if (it == gone) HomeLayout.EMPTY else it })
+    }
 }
