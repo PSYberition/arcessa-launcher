@@ -54,6 +54,25 @@ object DockSlots {
         return HomeLayout.trimSlots(out.first()) + out.drop(1).flatten().filter { it != EMPTY }
     }
 
+    /**
+     * The dock's stored slots after a drag or a Move action (#113). [slots] is every slot on screen (slot 0 first,
+     * null = empty). A packed screen list (Dynamic, which draws no empty slots) is written back only into the
+     * stored slots that hold a favorite on screen, in order, so gaps and hidden or unloaded favorites keep their
+     * slots; otherwise [apply] puts the slots as on screen.
+     */
+    fun applyReorder(stored: List<String>, slots: List<String?>, links: LinkState, capacity: Int = slots.size): List<String> {
+        val normalized = Favorites.normalize(stored, links)
+        if (slots.any { it == null }) return apply(normalized, slots, links, capacity)
+        val wanted = slots.filterNotNull().map { HomeLayout.canonicalKey(it, links) }.distinct()
+        val onScreen = wanted.toSet()
+        val places = normalized.indices.filter { normalized[it] != EMPTY && normalized[it] in onScreen }
+        // Something on screen isn't stored (not a reorder of this dock): fall back to the plain rule.
+        if (places.size != wanted.size) return apply(normalized, slots, links, capacity)
+        val next = normalized.toMutableList()
+        places.forEachIndexed { i, place -> next[place] = wanted[i] }
+        return HomeLayout.trimSlots(next)
+    }
+
     /** How many of the first [capacity] slots hold something (a hidden or unloaded favorite counts: it is there). */
     fun usedCount(stored: List<String>, links: LinkState, capacity: Int): Int =
         HomeLayout.usedCounts(listOf(stored), links, capacity).first()
@@ -76,6 +95,12 @@ object DockSlots {
      * overflow row, so a favorite displaced there by a resize stays reachable.
      */
     fun <T : Any> drawn(slots: List<T?>): List<T?> = content(slots)
+
+    /**
+     * What a drag in Dynamic mode saves: the slots in their new order with the empty ones dropped, so only a
+     * packed order is stored and no gap shows up when Dynamic is turned off again.
+     */
+    fun <T : Any> packed(slots: List<T?>): List<T?> = slots.filterNotNull()
 
     /** The slots up to the last one that holds something: what the dock draws (empty slots after it are implied). */
     fun <T : Any> content(slots: List<T?>): List<T?> = slots.take(slots.indexOfLast { it != null } + 1)
@@ -105,5 +130,51 @@ data class DockGrid(val columns: Int, val rows: Int, val slotCount: Int, val use
             val columns = (if (r > 1) perRow else fixedColumns ?: perRow).coerceAtLeast(1)
             return DockGrid(columns, r, maxOf(content, columns * r), SlotPlacement.usedRows(content, columns, r))
         }
+
+        /**
+         * Dock > Grid size > Dynamic (#74): the fixed grid is ignored and the cards share the dock's width.
+         * [content] favorites are packed (no empty slots: [slotCount] is [content]) into as few rows as hold
+         * them at [fit] a row. Each row is sized on its own and fills the full width (see [dynamicRowSizes]):
+         * every row but the top one holds [fit], and the top row holds the rest, stretched across the width
+         * (7 with 5 fitting: 5 below and 2 above, each half the width). [columns] is the widest row's count.
+         */
+        fun dynamic(content: Int, fit: Int): DockGrid {
+            val n = content.coerceAtLeast(0)
+            val perRow = fit.coerceAtLeast(1)
+            val rows = if (n == 0) 1 else (n + perRow - 1) / perRow
+            val columns = minOf(n, perRow).coerceAtLeast(1)
+            return DockGrid(columns, rows, n, if (n > 0) rows else 0)
+        }
+
+        /**
+         * How many cards each row of a Dynamic dock of [content] favorites holds, bottom row first. Rows fill
+         * from the bottom up ([HandOrder]), so the bottom rows are full ([fit] each) and only the top row,
+         * the last to fill, can be partial.
+         */
+        fun dynamicRowSizes(content: Int, fit: Int): List<Int> {
+            val n = content.coerceAtLeast(0)
+            val perRow = fit.coerceAtLeast(1)
+            if (n == 0) return emptyList()
+            return List((n + perRow - 1) / perRow) { row -> minOf(perRow, n - row * perRow) }
+        }
+
+        /**
+         * The rows the dock takes at most (#91): while a drag is on it shows every row of its grid, empty ones
+         * too, so the Home grid above keeps clear of [rows], the grid's rows. A Dynamic dock has no empty rows,
+         * so its most is what it draws ([usedRows]).
+         */
+        fun fullRows(dynamic: Boolean, rows: Int, usedRows: Int): Int = if (dynamic) usedRows else rows
+
+        /**
+         * The slot count a Dynamic dock's rows are sized by (#87): while a drag is on ([busy], from pickup until
+         * the drop has settled) the count [atRest] it had before pickup, otherwise the [shown] slots.
+         */
+        fun dynamicSizingCount(shown: Int, atRest: Int, busy: Boolean): Int = if (busy) atRest else shown
+
+        /**
+         * The room Home keeps for the dock (#91): while a drag is on, the value [held] from before pickup, whatever
+         * the dock does meanwhile, so Home never resizes mid-drag; otherwise the [live] one.
+         */
+        fun <T> heldWhileDragging(live: T, held: T?, dragging: Boolean): T = if (dragging && held != null) held else live
     }
 }

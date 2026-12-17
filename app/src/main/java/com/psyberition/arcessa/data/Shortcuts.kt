@@ -19,8 +19,15 @@ class ShortcutEntry(
     internal val info: ShortcutInfo,
     /** Platform categories of the shortcut (a chat app's conversation shortcuts carry one). */
     val categories: Set<String> = emptySet(),
+    /** The shortcut's own label: [label] unless the user renamed it (#65). */
+    val originalLabel: String = label,
 ) {
     val key: String = ItemKeys.SHORTCUT + packageName + "/" + shortcutId + "#" + user.hashCode()
+
+    /** This shortcut shown as [newLabel], keeping its own label as [originalLabel]. */
+    fun withLabel(newLabel: String) = ShortcutEntry(
+        shortcutId, packageName, user, newLabel, appLabel, info, categories, originalLabel,
+    )
 }
 
 /**

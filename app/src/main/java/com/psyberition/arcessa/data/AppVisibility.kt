@@ -153,7 +153,7 @@ class AppVisibilityStore(context: Context) {
         prefs.edit().putString(pref, AppVisibility.encode(next)).apply()
     }
 
-    private companion object {
+    internal companion object {
         const val PREF_HIDDEN = "hidden_apps"
         const val PREF_EXCLUDED = "history_excluded_apps"
     }

@@ -10,12 +10,16 @@ import com.psyberition.arcessa.data.CardFillSpec
 import com.psyberition.arcessa.data.cardFillSpec
 import com.psyberition.arcessa.data.DARK_CARD_LABEL
 import com.psyberition.arcessa.data.RenderedIcon
+import androidx.compose.ui.graphics.toArgb
+import com.psyberition.arcessa.data.contrastRatio
 
 /** The card background choice (Settings > Icons) and the colour used when it is Custom. */
 @Immutable
 data class CardBackgroundChoice(
     val mode: CardBackground = CardBackground.Surface,
     val customColor: Int = DEFAULT_CUSTOM_COLOR,
+    /** Cards > Border: true or false, or null to follow the Border of the screen the card is on. */
+    val border: Boolean? = null,
 )
 
 /** Provided once at the top (see MainActivity), so every card on every screen follows it. */
@@ -48,7 +52,8 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
         appColor = icon?.cardColor,
         appDarkLabel = icon?.darkLabel == true,
     )
-    return when (spec) {
+    val styled = (spec as? CardFillSpec.Style)?.let { rememberSurfacePalette(it.style) }
+    val fill = when (spec) {
         CardFillSpec.Surface -> CardFill(
             fill = surface.fill,
             label = surface.content,
@@ -60,5 +65,59 @@ internal fun cardFill(icon: RenderedIcon?): CardFill {
             fill = Color(spec.color),
             label = if (spec.darkLabel) Color(DARK_CARD_LABEL) else Color.White,
         )
+        is CardFillSpec.Style -> CardFill(
+            fill = styled!!.fill,
+            label = styled.content,
+            labelShadow = styled.contentShadow != null || styled.fill.alpha < 0.9f,
+        )
     }
+    // Cards > Border, once set, decides the outline of every card; until then it follows the screen's
+    // Border. Only Surface-style cards carry that outline already, so the others take it from here.
+    val borderOn = choice.border ?: (surface.border != null)
+    if (!borderOn) return if (fill.border == null) fill else fill.copy(border = null)
+    if (fill.border != null) return fill
+    val opaqueFill = fill.fill?.takeIf { it.alpha >= OPAQUE_FILL_ALPHA }
+    if (opaqueFill != null) {
+        // Adaptive and Custom cards, and opaque Surface-style cards (Custom, For you) (#108, #122):
+        // the outline is a shade of the card's own fill.
+        return fill.copy(border = Color(solidCardBorder(opaqueFill.toArgb())))
+    }
+    return fill.copy(border = fill.label.copy(alpha = com.psyberition.arcessa.data.SurfaceStyle.BORDER_ALPHA))
 }
+
+/**
+ * The outline of a card or surface whose opaque fill is [fill] (ARGB) (#108, #122): a tint of the
+ * fill's own hue. It moves toward white while the fill is dark enough for white to reach the minimum, and
+ * otherwise toward black, stopping at the smallest step that gives at least [SOLID_BORDER_CONTRAST]
+ * against the fill, so the
+ * outline stays close to the card and keeps its hue (grey fills get a grey outline).
+ */
+fun solidCardBorder(fill: Int): Int {
+    val f = fill or (0xFF shl 24)
+    val target = if (contrastRatio(0xFFFFFFFF.toInt(), f) >= SOLID_BORDER_CONTRAST) 0xFF else 0x00
+    var best = f
+    for (step in 1..255) {
+        best = mixChannel(f, target, step)
+        if (contrastRatio(best, f) >= SOLID_BORDER_CONTRAST) break
+    }
+    return best
+}
+
+private fun mixChannel(color: Int, target: Int, step: Int): Int {
+    var out = 0xFF shl 24
+    for (shift in intArrayOf(16, 8, 0)) {
+        val c = (color shr shift) and 0xFF
+        out = out or (Math.round(c + (target - c) * step / 255f) shl shift)
+    }
+    return out
+}
+
+/**
+ * Minimum contrast of a card or surface outline against its fill. 3:1 for #108; raised to 3.75:1 by #122
+ * so Adaptive outlines stand out as clearly as the others. Higher targets push mid-tone outlines to
+ * near-black and lose the hue to rounding; 3.75 keeps it.
+ */
+const val SOLID_BORDER_CONTRAST = 3.75
+
+/** Fills at least this opaque get an outline derived from their own colour; see-through ones keep the text-colour outline. */
+internal const val OPAQUE_FILL_ALPHA = 0.9f

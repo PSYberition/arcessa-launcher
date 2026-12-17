@@ -18,14 +18,6 @@ object History {
     const val MAX_ENTRIES = 100
 
     /**
-     * What a typed "Max history" means: a whole number from 1 up to [MAX_ENTRIES] (the most the
-     * history stores), or null when the text isn't one.
-     */
-    fun parseLimit(text: String): Int? =
-        text.trim().takeIf { it.isNotEmpty() && it.length <= 4 && it.all(Char::isDigit) }
-            ?.toInt()?.takeIf { it in 1..MAX_ENTRIES }
-
-    /**
      * How many cards of [cardDp] (with [spacingDp] between them) fit in [availableDp] of height, in [columns]
      * columns. At least one row, so the page is never empty on a tiny window.
      */
@@ -33,12 +25,6 @@ object History {
         val rows = ((availableDp + spacingDp) / (cardDp + spacingDp)).toInt().coerceAtLeast(1)
         return rows * columns.coerceAtLeast(1)
     }
-
-    /** How many entries the page shows: the chosen maximum, or what [fit]s when none was chosen (null). */
-    fun limit(chosenMax: Int?, fit: Int): Int = (chosenMax ?: fit).coerceAtLeast(1)
-
-    /** The page scrolls only when it is allowed to show more entries than [fit]. */
-    fun scrolls(limit: Int, fit: Int): Boolean = limit > fit
 
     /**
      * What a launch of [key] is recorded as: linked shortcuts, secondary contacts and custom links
@@ -229,7 +215,7 @@ class HistoryStore(context: Context, private val scope: CoroutineScope) {
         return value
     }
 
-    private companion object {
+    internal companion object {
         const val PREF_HISTORY = "history"
     }
 }

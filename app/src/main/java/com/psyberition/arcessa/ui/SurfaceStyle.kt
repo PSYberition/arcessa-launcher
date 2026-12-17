@@ -6,12 +6,16 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.psyberition.arcessa.data.ResolvedSurface
+import com.psyberition.arcessa.data.darkLabelOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.unit.dp
@@ -26,11 +30,9 @@ import com.psyberition.arcessa.data.SurfaceStyle
 /** The colours for this surface style. */
 val SurfaceStyle.palette: SurfacePalette
     get() = when (this) {
-        SurfaceStyle.Amoled -> DarkSurfaces.copy(fill = Color.Black)
         SurfaceStyle.Dark -> DarkSurfaces
-        SurfaceStyle.Transparent -> DarkSurfaces.copy(fill = Color.Transparent, border = Color.White.copy(alpha = 0.35f))
-        SurfaceStyle.Light -> LightSurfaces.copy(fill = Color.White.copy(alpha = 0.55f), contentShadow = LightShadow)
-        SurfaceStyle.Flashbang -> LightSurfaces.copy(fill = Color.White)
+        SurfaceStyle.Transparent -> DarkSurfaces.copy(fill = Color.Transparent)
+        SurfaceStyle.Custom -> customSurfacePalette(SurfaceStyle.DEFAULT_CUSTOM_COLOR)
         // For you is dynamic; see [rememberSurfacePalette]. Outside composition it falls back to Dark.
         SurfaceStyle.ForYou -> DarkSurfaces
     }
@@ -41,7 +43,8 @@ val SurfaceStyle.palette: SurfacePalette
  * fills and primary for accents. Other styles use their fixed [palette].
  */
 @Composable
-fun rememberSurfacePalette(style: SurfaceStyle): SurfacePalette {
+fun rememberSurfacePalette(style: SurfaceStyle, customColor: Int = SurfaceStyle.DEFAULT_CUSTOM_COLOR): SurfacePalette {
+    if (style == SurfaceStyle.Custom) return remember(customColor) { customSurfacePalette(customColor) }
     if (style != SurfaceStyle.ForYou || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         return if (style == SurfaceStyle.ForYou) SurfaceStyle.Default.palette else style.palette
     }
@@ -122,6 +125,51 @@ internal val SwitchInk = Color(0xFF1B1B20)
 /** The surface palette of the whole launcher. Provided once at the top (see MainActivity). */
 val LocalSurface = staticCompositionLocalOf { SurfaceStyle.Default.palette }
 
+/**
+ * This palette with the Border toggle applied: an outline in the surface's text colour at
+ * [SurfaceStyle.BORDER_ALPHA] when [border] is on, no outline when it is off, whatever the surface style.
+ */
+fun SurfacePalette.withBorder(border: Boolean): SurfacePalette =
+    copy(
+        border = when {
+            !border -> null
+            // Opaque surfaces (Custom, For you) take a shade of their own fill, like Adaptive cards (#122).
+            fill.alpha >= OPAQUE_FILL_ALPHA -> Color(solidCardBorder(fill.toArgb()))
+            // See-through surfaces (Dark, Transparent) keep the text-colour outline, since what shows
+            // behind them is the wallpaper.
+            else -> content.copy(alpha = SurfaceStyle.BORDER_ALPHA)
+        },
+    )
+
 /** Paints the surface fill (and its outline, if the style has one) in [shape]. Clip to [shape] first. */
 fun Modifier.surfaceFill(palette: SurfacePalette, shape: Shape): Modifier =
-    background(palette.fill).then(if (palette.border != null) Modifier.border(1.dp, palette.border, shape) else Modifier)
+    cardSurface(palette.fill, shape, palette.border)
+
+/**
+ * The Custom style's palette: [color] (made opaque) as the fill, with dark or light text picked by
+ * contrast, so any colour stays readable.
+ */
+fun customSurfacePalette(color: Int): SurfacePalette {
+    val opaque = color or (0xFF shl 24)
+    val fill = Color(opaque)
+    return if (darkLabelOn(opaque)) {
+        LightSurfaces.copy(fill = fill, control = Ink.copy(alpha = 0.12f))
+    } else {
+        DarkSurfaces.copy(fill = fill, contentShadow = null)
+    }
+}
+
+/** The palette of a resolved area surface, with its Border applied. */
+@Composable
+fun rememberSurfacePalette(surface: ResolvedSurface): SurfacePalette =
+    rememberSurfacePalette(surface.style, surface.customColor).withBorder(surface.border)
+
+/** Every area's Surface style choice, provided once at the top (see MainActivity). */
+val LocalSurfaceChoices = staticCompositionLocalOf { com.psyberition.arcessa.data.SurfaceChoices() }
+
+/** Draws [content] with [area]'s own Surface style and Border (General's when the area is on Auto). */
+@Composable
+fun ProvideAreaSurface(area: com.psyberition.arcessa.data.SurfaceArea, content: @Composable () -> Unit) {
+    val palette = rememberSurfacePalette(LocalSurfaceChoices.current.resolve(area))
+    androidx.compose.runtime.CompositionLocalProvider(LocalSurface provides palette, content = content)
+}

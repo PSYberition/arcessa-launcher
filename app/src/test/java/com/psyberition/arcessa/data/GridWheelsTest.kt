@@ -1,46 +1,168 @@
 package com.psyberition.arcessa.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The scroll-wheel grid size pickers: stops, Auto mapping, leaving Auto at the shown size, limits, defaults, saved settings. */
+/** The scroll-wheel grid size pickers: a plain Auto stop that replaces the default number (#98, #100), limits, defaults, saved settings. */
 class GridWheelsTest {
     private val env = GridEnv(maxColumns = 6, smallestWidthDp = 360, dockRows = 1, dockRowsAuto = false, dockRowsMax = 3, dockFitPerRow = 5)
 
     private fun card(surface: GridSurface, settings: GridSettings = GridSettings(), e: GridEnv = env) = GridCards.state(surface, settings, e)
 
-    private fun numbers(stops: List<WheelStop>) = stops.map { it.number }
+    private fun numbers(stops: List<WheelStop>) = stops.map { if (it.readsAuto) "Auto" else it.number.toString() }
 
-    // ---- Wheel value <-> Auto mapping ----
+    private fun autoStops(stops: List<WheelStop>) = stops.filter { it.readsAuto }.map { it.number }
 
-    @Test fun eachWheelStartsWithAutoThenOneUpToTheScreensMost() {
+    /** The value stop [index] of [axis] on [state] picks. */
+    private fun pick(state: GridCardState, axis: WheelAxis, index: Int) =
+        GridWheels.valueAt(index, GridWheels.autoNumber(state, axis), GridWheels.max(state, axis))
+
+    private fun index(state: GridCardState, axis: WheelAxis) =
+        GridWheels.indexOf(GridWheels.value(state, axis), GridWheels.autoNumber(state, axis), GridWheels.max(state, axis))
+
+    // ---- Stops ----
+
+    @Test fun eachWheelRunsFromOneToTheScreensMostWithAutoReplacingTheDefaultNumber() {
         val home = card(GridSurface.Home)
-        assertEquals(listOf(null, 1, 2, 3, 4, 5, 6), numbers(GridWheels.stops(home, WheelAxis.Columns)))
-        assertEquals(listOf(null) + (1..GridSize.MAX_HOME_ROWS).toList(), numbers(GridWheels.stops(home, WheelAxis.Rows)))
-        val dock = card(GridSurface.Dock)
-        assertEquals(listOf(null, 1, 2, 3), numbers(GridWheels.stops(dock, WheelAxis.Rows)))
+        assertEquals(listOf("1", "2", "3", "Auto", "5", "6"), numbers(GridWheels.stops(home, WheelAxis.Columns)))
+        assertEquals(listOf("1", "2", "3", "4", "Auto") + (6..GridSize.MAX_HOME_ROWS).map { it.toString() }, numbers(GridWheels.stops(home, WheelAxis.Rows)))
+        assertEquals(listOf("Auto", "2", "3"), numbers(GridWheels.stops(card(GridSurface.Dock), WheelAxis.Rows)))
         // A card list has no rows wheel.
         assertTrue(GridWheels.stops(card(GridSurface.Drawer), WheelAxis.Rows).isEmpty())
-        assertEquals(listOf(null, 1, 2, 3, 4, 5, 6), numbers(GridWheels.stops(card(GridSurface.Drawer), WheelAxis.Columns)))
+        assertEquals(listOf("1", "Auto", "3", "4", "5", "6"), numbers(GridWheels.stops(card(GridSurface.Drawer), WheelAxis.Columns)))
     }
 
-    @Test fun autoIsStopZeroAndNumbersAreTheirOwnStop() {
-        for (max in listOf(1, 3, 6, 10)) {
-            assertEquals(0, GridWheels.indexOf(null, max))
-            assertNull(GridWheels.valueAt(0, max))
-            assertNull(GridWheels.valueAt(-3, max))
-            for (n in 1..max) {
-                assertEquals(n, GridWheels.indexOf(n, max))
-                assertEquals(n, GridWheels.valueAt(n, max))
-            }
-            // Out of range values stay on the wheel.
-            assertEquals(max, GridWheels.indexOf(max + 4, max))
-            assertEquals(max, GridWheels.valueAt(max + 4, max))
+    // ---- Auto on the default stop ----
+
+    @Test fun autoReplacesTheDefaultNumberOnEachWheel() {
+        val home = card(GridSurface.Home)
+        assertEquals(listOf(4), autoStops(GridWheels.stops(home, WheelAxis.Columns)))
+        assertEquals(listOf(5), autoStops(GridWheels.stops(home, WheelAxis.Rows)))
+        assertEquals("Auto", GridWheels.label(GridWheels.defaultStop(home, WheelAxis.Columns)!!))
+        assertEquals("Auto", GridWheels.label(GridWheels.defaultStop(home, WheelAxis.Rows)!!))
+        assertEquals("3", GridWheels.label(WheelStop(3)))
+        // Auto replaces the default number: it is not a separate stop.
+        assertEquals("6", numbers(GridWheels.stops(home, WheelAxis.Rows))[5])
+        val bigHome = card(GridSurface.Home, GridSettings(), env.copy(smallestWidthDp = 900, maxColumns = 10))
+        assertEquals(listOf(8), autoStops(GridWheels.stops(bigHome, WheelAxis.Columns)))
+        assertEquals(listOf(6), autoStops(GridWheels.stops(bigHome, WheelAxis.Rows)))
+        // The out-of-box dock: Auto columns (what fits a row, 5 here) and one row.
+        val dock = card(GridSurface.Dock)
+        assertEquals(5, GridWheels.autoNumber(dock, WheelAxis.Columns))
+        assertEquals(listOf("1", "2", "3", "4", "Auto", "6"), numbers(GridWheels.stops(dock, WheelAxis.Columns)))
+        assertEquals(listOf(1), autoStops(GridWheels.stops(dock, WheelAxis.Rows)))
+        // A list's default is its Auto columns: 2, or 1 on a single-column screen.
+        assertEquals(listOf(2), autoStops(GridWheels.stops(card(GridSurface.History), WheelAxis.Columns)))
+        assertEquals(listOf(1), autoStops(GridWheels.stops(card(GridSurface.History, GridSettings(), env.copy(autoSingleColumn = true)), WheelAxis.Columns)))
+        assertNull(GridWheels.defaultStop(card(GridSurface.History), WheelAxis.Rows))
+        // The dock before what fits a row is known: what it draws at now.
+        val unmeasured = card(GridSurface.Dock, GridSettings(), env.copy(dockFitPerRow = null, dockShownColumns = 4))
+        assertEquals(4, GridWheels.autoNumber(unmeasured, WheelAxis.Columns))
+    }
+
+    @Test fun pickingTheAutoStopMeansAutoAndEveryOtherNumberSetsThatNumber() {
+        val home = card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(columns = 6, rows = 2)))
+        // Home defaults: 4 columns, 5 rows. Columns: 1 2 3 Auto 5 6; rows: 1 2 3 4 Auto 6..
+        assertNull(pick(home, WheelAxis.Columns, 3))
+        assertNull(pick(home, WheelAxis.Rows, 4))
+        for (n in (1..6).filter { it != 4 }) assertEquals(n, pick(home, WheelAxis.Columns, n - 1))
+        for (n in (1..GridSize.MAX_HOME_ROWS).filter { it != 5 }) assertEquals("$n", n, pick(home, WheelAxis.Rows, n - 1))
+        // A list: Auto replaces 2.
+        val drawer = card(GridSurface.Drawer, GridSettings().with(GridSurface.Drawer, GridSpec(columns = 4)))
+        assertNull(pick(drawer, WheelAxis.Columns, 1))
+        assertEquals(1, pick(drawer, WheelAxis.Columns, 0))
+        assertEquals(3, pick(drawer, WheelAxis.Columns, 2))
+        // The dock: columns Auto replaces 5, rows Auto replaces 1.
+        val dock = card(GridSurface.Dock)
+        assertNull(pick(dock, WheelAxis.Columns, 4))
+        assertEquals(6, pick(dock, WheelAxis.Columns, 5))
+        assertEquals(1, pick(dock, WheelAxis.Columns, 0))
+        assertNull(pick(dock, WheelAxis.Rows, 0))
+        assertEquals(2, pick(dock, WheelAxis.Rows, 1))
+        assertEquals(3, pick(dock, WheelAxis.Rows, 2))
+    }
+
+    @Test fun aSavedAutoSitsOnTheAutoStopAndSavedNumbersOnTheirOwn() {
+        for (surface in GridSurface.entries.filter { it.configurable }) {
+            val fresh = card(surface)
+            assertNull(fresh.columns)
+            assertEquals("$surface", GridWheels.autoNumber(fresh, WheelAxis.Columns) - 1, index(fresh, WheelAxis.Columns))
         }
-        assertEquals("Auto", GridWheels.label(WheelStop.Auto))
-        assertEquals("4", GridWheels.label(WheelStop(4)))
+        val home = card(GridSurface.Home)
+        assertEquals(4, index(home, WheelAxis.Rows))
+        // The dock's rows are 1 unless changed, and Auto only when dock_rows_auto is set.
+        assertEquals(1, card(GridSurface.Dock).rows)
+        assertEquals(0, index(card(GridSurface.Dock), WheelAxis.Rows))
+        val dockAutoRows = card(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = true))
+        assertNull(dockAutoRows.rows)
+        assertEquals(0, index(dockAutoRows, WheelAxis.Rows))
+        // Saved numbers, capped for the screen like before; a saved number equal to the default shares the Auto stop.
+        val saved = GridSettings()
+            .with(GridSurface.Home, GridSpec(columns = 5, rows = 7))
+            .with(GridSurface.Dock, GridSpec(columns = 9))
+            .with(GridSurface.Drawer, GridSpec(columns = 1))
+            .with(GridSurface.History, GridSpec(columns = 2))
+        val savedHome = card(GridSurface.Home, saved)
+        assertEquals(4, index(savedHome, WheelAxis.Columns))
+        assertEquals(6, index(savedHome, WheelAxis.Rows))
+        assertEquals(6, card(GridSurface.Dock, saved).columns)
+        assertEquals(0, index(card(GridSurface.Drawer, saved), WheelAxis.Columns))
+        assertEquals(1, index(card(GridSurface.History, saved), WheelAxis.Columns))
+    }
+
+    @Test fun indexAndValueRoundTripForEveryStop() {
+        for (max in listOf(1, 3, 6, 10)) {
+            for (auto in 1..max) {
+                for (n in 1..max) {
+                    val i = GridWheels.indexOf(n, auto, max)
+                    assertEquals(n - 1, i)
+                    if (n != auto) assertEquals(n, GridWheels.valueAt(i, auto, max)) else assertNull(GridWheels.valueAt(i, auto, max))
+                }
+                val a = GridWheels.indexOf(null, auto, max)
+                assertEquals(auto - 1, a)
+                assertNull(GridWheels.valueAt(a, auto, max))
+                // Out of range stays on the wheel.
+                assertEquals(max - 1, GridWheels.indexOf(max + 4, auto, max))
+                assertEquals(0, GridWheels.indexOf(-2, auto, max))
+                assertNull(GridWheels.valueAt(-3, auto, max).takeIf { a == 0 })
+            }
+        }
+    }
+
+    @Test fun stepsAndTapsStayOnTheWheel() {
+        // Stops 0..5 on a wheel of 6 numbers.
+        assertEquals(3, GridWheels.step(from = 2, up = true, max = 6))
+        assertEquals(1, GridWheels.step(from = 2, up = false, max = 6))
+        assertEquals(5, GridWheels.step(from = 5, up = true, max = 6))
+        assertEquals(0, GridWheels.step(from = 0, up = false, max = 6))
+        assertEquals(0, GridWheels.step(from = 0, up = true, max = 1))
+        assertEquals(1, GridWheels.tap(1, 6))
+        assertEquals(5, GridWheels.tap(9, 6))
+        assertEquals(0, GridWheels.tap(-1, 6))
+    }
+
+    @Test fun theHomeRowsWheelMapsEachStopToItsOwnRowCount() {
+        // #100: each stop maps to its own row count; Auto replaces 5.
+        val home = card(GridSurface.Home)
+        val stops = numbers(GridWheels.stops(home, WheelAxis.Rows))
+        assertEquals(listOf("4", "Auto", "6", "7", "8"), stops.subList(3, 8))
+        assertNull(pick(home, WheelAxis.Rows, 4))
+        assertEquals(6, pick(home, WheelAxis.Rows, 5))
+        assertEquals(8, pick(home, WheelAxis.Rows, 7))
+        val eight = card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(rows = 8)))
+        assertEquals(8, eight.rows)
+        assertEquals(7, index(eight, WheelAxis.Rows))
+        // A fixed 5 saved by typing stays 5 and sits on the Auto stop, which then reads "5".
+        val five = card(GridSurface.Home, GridSettings().with(GridSurface.Home, GridSpec(rows = 5)))
+        assertEquals(5, five.rows)
+        assertEquals(4, index(five, WheelAxis.Rows))
+        assertEquals(listOf("4", "5", "6"), numbers(GridWheels.displayStops(GridWheels.stops(five, WheelAxis.Rows), five.rows)).subList(3, 6))
+        // On Auto the stop reads "Auto"; other saved numbers don't change it.
+        assertEquals("Auto", numbers(GridWheels.displayStops(GridWheels.stops(home, WheelAxis.Rows), null))[4])
+        assertEquals("Auto", numbers(GridWheels.displayStops(GridWheels.stops(eight, WheelAxis.Rows), eight.rows))[4])
     }
 
     @Test fun pickingAStopChangesOnlyThatAxis() {
@@ -52,46 +174,6 @@ class GridWheelsTest {
         val drawer = card(GridSurface.Drawer)
         assertNull(GridWheels.spec(drawer, WheelAxis.Rows, 3).rows)
         assertEquals(3, GridWheels.spec(drawer, WheelAxis.Columns, 3).columns)
-    }
-
-    @Test fun scrollingBackToTheAutoStopAndUndoBothGiveAuto() {
-        // Landing on stop 0 is Auto, wherever the scroll began.
-        for (from in 0..6) assertEquals(0, GridWheels.settle(from, 0, shownWhenAuto = 4, max = 6))
-        // Undo puts back the saved Auto, which is stop 0 again.
-        val home = card(GridSurface.Home)
-        assertNull(home.columns)
-        assertEquals(0, GridWheels.indexOf(home.columns, home.maxColumns))
-    }
-
-    // ---- Auto -> number starts at the shown value ----
-
-    @Test fun leavingAutoLandsOnTheShownSize() {
-        // Auto rows drawn as 2 (the Auto max is 3): one stop toward the numbers lands on 2, not 1 or 3.
-        assertEquals(2, GridWheels.settle(from = 0, landed = 1, shownWhenAuto = 2, max = 3))
-        assertEquals(3, GridWheels.settle(from = 0, landed = 2, shownWhenAuto = 2, max = 3))
-        assertEquals(3, GridWheels.settle(from = 0, landed = 3, shownWhenAuto = 2, max = 3))
-        // Auto columns drawn as 3: one stop lands on 3.
-        assertEquals(3, GridWheels.settle(0, 1, shownWhenAuto = 3, max = 6))
-        assertEquals(4, GridWheels.settle(0, 2, shownWhenAuto = 3, max = 6))
-        assertEquals(6, GridWheels.settle(0, 6, shownWhenAuto = 3, max = 6))
-        // From a number, the stop landed on is the number picked.
-        assertEquals(1, GridWheels.settle(from = 4, landed = 1, shownWhenAuto = 3, max = 6))
-        assertEquals(5, GridWheels.settle(from = 2, landed = 5, shownWhenAuto = 3, max = 6))
-    }
-
-    @Test fun stepsFromAutoGoToTheShownSizeAndBackToAutoBelowOne() {
-        assertEquals(2, GridWheels.step(from = 0, up = true, shownWhenAuto = 2, max = 3))
-        assertEquals(0, GridWheels.step(from = 0, up = false, shownWhenAuto = 2, max = 3))
-        assertEquals(3, GridWheels.step(from = 2, up = true, shownWhenAuto = 2, max = 3))
-        assertEquals(3, GridWheels.step(from = 3, up = true, shownWhenAuto = 2, max = 3))
-        assertEquals(1, GridWheels.step(from = 2, up = false, shownWhenAuto = 2, max = 3))
-        assertEquals(0, GridWheels.step(from = 1, up = false, shownWhenAuto = 2, max = 3))
-    }
-
-    @Test fun aTapPicksTheTappedStopItself() {
-        assertEquals(1, GridWheels.tap(1, 6))
-        assertEquals(0, GridWheels.tap(0, 6))
-        assertEquals(6, GridWheels.tap(9, 6))
     }
 
     @Test fun theShownSizeIsTheChosenNumberOrWhatIsDrawnOnAuto() {
@@ -120,97 +202,22 @@ class GridWheelsTest {
 
     @Test fun wheelsStopAtEachScreensLimits() {
         val tablet = env.copy(maxColumns = 8)
-        assertEquals(9, GridWheels.stops(card(GridSurface.Home, GridSettings(), tablet), WheelAxis.Columns).size)
+        assertEquals(8, GridWheels.stops(card(GridSurface.Home, GridSettings(), tablet), WheelAxis.Columns).size)
         val large = env.copy(maxColumns = 10)
-        assertEquals(11, GridWheels.stops(card(GridSurface.Drawer, GridSettings(), large), WheelAxis.Columns).size)
+        assertEquals(10, GridWheels.stops(card(GridSurface.Drawer, GridSettings(), large), WheelAxis.Columns).size)
         // A short screen allows the dock fewer rows.
-        assertEquals(listOf(null, 1, 2), numbers(GridWheels.stops(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsMax = 2)), WheelAxis.Rows)))
-        assertEquals(listOf(null, 1), numbers(GridWheels.stops(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsMax = 1)), WheelAxis.Rows)))
+        assertEquals(listOf("Auto", "2"), numbers(GridWheels.stops(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsMax = 2)), WheelAxis.Rows)))
+        assertEquals(listOf("Auto"), numbers(GridWheels.stops(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsMax = 1)), WheelAxis.Rows)))
+        assertEquals(listOf(1), autoStops(GridWheels.stops(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsMax = 1)), WheelAxis.Rows)))
         // Picks past the end are clamped.
         val home = card(GridSurface.Home)
         assertEquals(6, GridWheels.spec(home, WheelAxis.Columns, 99).columns)
         assertEquals(1, GridWheels.spec(home, WheelAxis.Columns, 0).columns)
         assertEquals(GridSize.MAX_HOME_ROWS, GridWheels.spec(home, WheelAxis.Rows, 99).rows)
         assertEquals(3, GridWheels.spec(card(GridSurface.Dock), WheelAxis.Rows, 7).rows)
-    }
-
-    // ---- Defaults ----
-
-    @Test fun theDefaultStopIsRingedOnEachWheel() {
-        val home = card(GridSurface.Home)
-        assertEquals(WheelStop(4), GridWheels.defaultStop(home, WheelAxis.Columns))
-        assertEquals(WheelStop(5), GridWheels.defaultStop(home, WheelAxis.Rows))
-        val bigHome = card(GridSurface.Home, GridSettings(), env.copy(smallestWidthDp = 900, maxColumns = 10))
-        assertEquals(WheelStop(8), GridWheels.defaultStop(bigHome, WheelAxis.Columns))
-        assertEquals(WheelStop(6), GridWheels.defaultStop(bigHome, WheelAxis.Rows))
-        // The out-of-box dock: Auto columns and one row.
-        val dock = card(GridSurface.Dock, GridSettings().with(GridSurface.Dock, GridSpec(columns = 2)))
-        assertEquals(WheelStop.Auto, GridWheels.defaultStop(dock, WheelAxis.Columns))
-        assertEquals(WheelStop(1), GridWheels.defaultStop(dock, WheelAxis.Rows))
-        // A list's default is Auto columns.
-        assertEquals(WheelStop.Auto, GridWheels.defaultStop(card(GridSurface.History), WheelAxis.Columns))
-        assertNull(GridWheels.defaultStop(card(GridSurface.History), WheelAxis.Rows))
-    }
-
-    // ---- Migration: saved settings read the same as before ----
-
-    @Test fun savedAutoFlagsAndSizesShowOnTheWheelsUnchanged() {
-        // Never set: Auto on every axis, as on a fresh install.
-        for (surface in GridSurface.entries.filter { it.configurable }) {
-            val fresh = card(surface)
-            assertNull(fresh.columns)
-            assertEquals(0, GridWheels.indexOf(fresh.columns, fresh.maxColumns))
-            if (fresh.rowsChoosable && surface == GridSurface.Home) assertEquals(0, GridWheels.indexOf(fresh.rows, fresh.maxRows))
-        }
-        // The dock's rows are 1 unless changed, and Auto only when dock_rows_auto is set.
-        assertEquals(1, card(GridSurface.Dock).rows)
-        assertNull(card(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = true)).rows)
-        // Saved numbers sit on their own stops, capped for the screen like before.
-        val saved = GridSettings()
-            .with(GridSurface.Home, GridSpec(columns = 5, rows = 7))
-            .with(GridSurface.Dock, GridSpec(columns = 9))
-            .with(GridSurface.Drawer, GridSpec(columns = 1))
-        val home = card(GridSurface.Home, saved)
-        assertEquals(5, GridWheels.indexOf(home.columns, home.maxColumns))
-        assertEquals(7, GridWheels.indexOf(home.rows, home.maxRows))
-        val dock = card(GridSurface.Dock, saved, env.copy(dockRows = 2))
-        assertEquals(6, dock.columns)
-        assertEquals(6, GridWheels.indexOf(dock.columns, dock.maxColumns))
-        assertEquals(2, GridWheels.indexOf(dock.rows, dock.maxRows))
-        assertEquals(1, card(GridSurface.Drawer, saved).columns)
-    }
-
-    // ---- One step off Auto lands on the N of the card's "Auto (N)" label (#58 review) ----
-
-    @Test fun oneStepOffAutoLandsOnTheNumberTheAutoLabelShows() {
-        fun landed(state: GridCardState, axis: WheelAxis) =
-            GridWheels.valueAt(GridWheels.settle(0, 1, GridWheels.leaveAuto(state, axis), GridWheels.max(state, axis)), GridWheels.max(state, axis))
-        fun labelN(label: String) = Regex("\\d+").find(label)!!.value.toInt()
-
-        // The dock, Auto columns, one row, 8 favorites drawn: the drawn slots are 8, but the label says "Auto (5)".
-        val dock = card(GridSurface.Dock, GridSettings(), env.copy(dockRows = 1, dockShownColumns = 8, dockShownRows = 1))
-        assertEquals("Auto (5)", GridPicker.columnsLabel(dock))
-        assertEquals(labelN(GridPicker.columnsLabel(dock)), landed(dock, WheelAxis.Columns))
-        assertEquals(5, landed(dock, WheelAxis.Columns))
-        // Not measured yet, or drawn as what fits: still 5.
-        assertEquals(5, landed(card(GridSurface.Dock), WheelAxis.Columns))
-
-        // The dock's Auto rows read "Auto (up to 3)", a maximum: one step off keeps the 2 rows on screen.
-        val dockRows = card(GridSurface.Dock, GridSettings(), env.copy(dockRowsAuto = true, dockShownColumns = 4, dockShownRows = 2))
-        assertEquals("Auto (up to 3)", GridPicker.rowsLabel(dockRows))
-        assertEquals(2, landed(dockRows, WheelAxis.Rows))
-
-        // Home's Auto has no N: one step off keeps what the home grid draws.
-        val home = card(GridSurface.Home, GridSettings(), env.copy(homeShownColumns = 4, homeShownRows = 6))
-        assertEquals("Auto", GridPicker.columnsLabel(home))
-        assertEquals(4, landed(home, WheelAxis.Columns))
-        assertEquals(6, landed(home, WheelAxis.Rows))
-        // Not measured: the default size.
-        assertEquals(4, landed(card(GridSurface.Home), WheelAxis.Columns))
-        assertEquals(5, landed(card(GridSurface.Home), WheelAxis.Rows))
-
-        // A list's "Auto (2)" / "Auto (1)" is where its wheel lands too.
-        val drawer = card(GridSurface.Drawer)
-        assertEquals(labelN(GridPicker.columnsLabel(drawer)), landed(drawer, WheelAxis.Columns))
+        // A default past the screen's most is clamped onto the wheel.
+        val narrow = card(GridSurface.Home, GridSettings(), env.copy(maxColumns = 3))
+        assertEquals(3, GridWheels.autoNumber(narrow, WheelAxis.Columns))
+        assertFalse(GridWheels.stops(narrow, WheelAxis.Columns).none { it.readsAuto })
     }
 }

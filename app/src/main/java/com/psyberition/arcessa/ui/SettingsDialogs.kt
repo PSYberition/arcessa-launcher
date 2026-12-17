@@ -1,5 +1,7 @@
 package com.psyberition.arcessa.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 
 import androidx.compose.foundation.Canvas
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -41,7 +44,10 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
@@ -59,8 +65,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.text.input.ImeAction
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.AppEntry
-import com.psyberition.arcessa.data.History
 import com.psyberition.arcessa.data.IconPackInfo
+import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.IconShape
 import com.psyberition.arcessa.data.DockSort
 import com.psyberition.arcessa.data.SurfaceStyle
@@ -68,11 +74,10 @@ import com.psyberition.arcessa.data.WallpaperTarget
 import com.psyberition.arcessa.data.filterByLabel
 import com.psyberition.arcessa.data.iconShapePath
 import com.psyberition.arcessa.data.SettingAvailability
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.alpha
 
 /** Which settings dialog is open. */
-enum class SettingsDialog { IconPack, HistoryMax, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
+enum class SettingsDialog { IconPack, DefaultCall, DefaultMessage, IconShape, SurfaceStyle, ResetHistory, FactoryReset, DefaultSearch, SearchApps, WallpaperTarget, Tags, HistoryExcluded, DockOrder, HomeMode, CardBackground }
 
 internal val DialogShape = RoundedCornerShape(28.dp)
 internal val DialogOptionIconSize = 32.dp
@@ -100,8 +105,27 @@ fun IconPackDialog(
                 }
             }
         }
-        DialogNote("Try Pix Material Expressive")
+        DialogLinkNote("Try Pix Material Expressive", IconPacks.PIX_MATERIAL_EXPRESSIVE_URL)
     }
+}
+
+/** A [DialogNote] that is a link: tapping it opens [url]. */
+@Composable
+private fun DialogLinkNote(text: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        text = text,
+        modifier = Modifier
+            .clickable(role = Role.Button) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics { contentDescription = "$text, opens the Play Store" },
+        color = LocalSurface.current.content,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+    )
 }
 
 /**
@@ -178,55 +202,6 @@ private fun PickerAppIcon(iconKey: String, vm: AppListViewModel, iconEpoch: Int)
     val shown = icon
     if (shown != null) Image(shown.image, contentDescription = null, modifier = Modifier.size(DialogOptionIconSize))
     else Spacer(Modifier.size(DialogOptionIconSize))
-}
-
-/**
- * Sets how many entries History shows: a number from 1 to 100 typed in a field, or Default, which goes
- * back to what fits the screen ([fit], when known). History scrolls only when the number is more than fits.
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun HistoryMaxDialog(
-    current: Int?,
-    fit: Int?,
-    onSave: (Int?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var text by rememberSaveable { mutableStateOf((current ?: fit)?.toString().orEmpty()) }
-    val parsed = History.parseLimit(text)
-    val invalid = text.isNotEmpty() && parsed == null
-    LauncherDialog(onDismiss) {
-        DialogTitle("Max history")
-        Column(Modifier.padding(horizontal = 24.dp)) {
-            DialogTextField(
-                value = text,
-                onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) text = it },
-                hint = "Number of entries",
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                onDone = { parsed?.let(onSave) },
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = when {
-                    invalid -> "Enter a number from 1 to ${History.MAX_ENTRIES}."
-                    fit != null -> "Default: $fit, which is what fits on your screen. History scrolls only if the number is higher."
-                    else -> "Default: as many as fit on your screen. History scrolls only if the number is higher."
-                },
-                color = if (invalid) androidx.compose.ui.graphics.Color(0xFFE57373) else LocalSurface.current.contentMuted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillButton("Default", { onSave(null) })
-            PillButton("Cancel", onDismiss)
-            PillButton("Save", { parsed?.let(onSave) }, primary = true, enabled = parsed != null)
-        }
-    }
 }
 
 /**
@@ -433,7 +408,8 @@ fun HomeModeDialog(
 /** Small swatch of a surface style. */
 @Composable
 private fun SurfacePreview(style: SurfaceStyle) {
-    val palette = rememberSurfacePalette(style)
+    // Previews follow the Border toggle, which is on exactly when the current surface has an outline.
+    val palette = rememberSurfacePalette(style).withBorder(LocalSurface.current.border != null)
     val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier
@@ -492,13 +468,21 @@ internal fun DialogOptionRow(
     leading: @Composable () -> Unit,
 ) {
     val unavailable = unavailableReason != null
+    val context = LocalContext.current
     val rowShape = RoundedCornerShape(CardCornerRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
             .then(if (selected) Modifier.background(LocalSurface.current.selected) else Modifier)
-            .clickable(enabled = !unavailable, onClick = onClick)
+            // An option this device can't support still answers a tap, with a toast saying why.
+            .clickable {
+                if (unavailableReason != null) {
+                    Toast.makeText(context, SettingAvailability.DISABLED_PREFIX + ". " + unavailableReason, Toast.LENGTH_SHORT).show()
+                } else {
+                    onClick()
+                }
+            }
             .alpha(if (unavailable) 0.4f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -621,8 +605,11 @@ fun FactoryResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, forgotPinHi
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, LocalHandedness.current.horizontalAlignment),
         ) {
-            PillButton("Cancel", onDismiss)
-            PillButton("Reset", onConfirm, destructive = true)
+            // Cancel nearest the thumb, the destructive Reset away from it, by the shared HandOrder rule (#124).
+            val leftHanded = LocalHandedness.current == Handedness.Left
+            val cancel: @Composable () -> Unit = { PillButton("Cancel", onDismiss) }
+            val reset: @Composable () -> Unit = { PillButton("Reset", onConfirm, destructive = true) }
+            HandOrder.arrange(listOf(cancel, reset), leftHanded).forEach { it() }
         }
     }
 }

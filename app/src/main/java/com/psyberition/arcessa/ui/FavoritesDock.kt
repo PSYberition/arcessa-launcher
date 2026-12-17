@@ -2,7 +2,10 @@ package com.psyberition.arcessa.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -18,6 +22,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import com.psyberition.arcessa.data.HomeToDock
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -32,6 +43,8 @@ import com.psyberition.arcessa.data.DockGrid
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.HandOrder
+import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.NameTags
 import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SlotMetrics
@@ -72,7 +85,7 @@ fun FavoritesDock(
     modifier: Modifier = Modifier,
     /** The dock's grid size (Settings > Grid size): null (Auto) spreads the items over the row as always. */
     slots: Int? = null,
-    /** Name tags under the icons. */
+    /** Name tags beside the icons (1 or 2 columns only, see [NameTags.visible]). */
     labels: Boolean = false,
     /** Rows (Settings > Grid size > Dock), already within what the screen allows. One is the classic dock. */
     rows: Int = 1,
@@ -85,23 +98,45 @@ fun FavoritesDock(
     dockToHome: DockToHomeDrag? = null,
     /** The screen reader's "Move to Home" on a favorite (Grid home mode); null leaves it out. */
     onMoveToHome: ((HomeItem) -> Unit)? = null,
+    /**
+     * Dock > Grid size > Dynamic (#74): each row is sized on its own and fills the full width ([perRow] is what
+     * fits a row), there are no empty slots, and a drag saves only the packed order.
+     */
+    dynamic: Boolean = false,
+    /** Told whether a drag is on (from pickup until the drop has settled), so Home holds its size meanwhile (#91). */
+    onDragActive: (Boolean) -> Unit = {},
+    /** Home items dragged onto the dock (Grid home mode); null leaves the dock as a target out. */
+    homeToDock: HomeToDockTarget? = null,
+    /**
+     * How many favorites the dock holds (the same capacity adding a favorite checks). The slots drawn can be
+     * fewer (a 1-row Auto dock and a Dynamic dock draw only their favorites), so they can't say whether it is full.
+     */
+    favoriteCapacity: Int = Int.MAX_VALUE,
 ) {
+    val fromHome = homeToDock
     val content = remember(slotItems) { DockSlots.content(slotItems) }
     if (content.isEmpty()) return
     val leftHanded = LocalHandedness.current == Handedness.Left
-    val grid = remember(content.size, slots, perRow, rows) { DockGrid.of(content.size, slots, perRow, rows) }
+    val grid = remember(content.size, slots, perRow, rows, dynamic) {
+        if (dynamic) DockGrid.dynamic(content.size, perRow) else DockGrid.of(content.size, slots, perRow, rows)
+    }
     val byKey = remember(content) { content.filterNotNull().associateBy { it.key } }
     // Every slot of the grid has a key; an empty one has a placeholder that is never an item.
     val keys = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it)?.key ?: dockEmptyKey(it) } }
     val reorder = rememberReorderState(
         keys = keys,
         enabled = reorderEnabled,
-        onReorder = { newKeys -> onReorder(newKeys.map { byKey[it] }) },
+        onReorder = { newKeys -> newKeys.map { byKey[it] }.let { onReorder(if (dynamic) DockSlots.packed(it) else it) } },
         onClick = { key -> byKey[key]?.let(actions.onClick) },
         onLongClick = { key -> byKey[key]?.let(actions.onLongClick) },
         onBlocked = onReorderBlocked,
     )
     reorder.free = FreeDockSlots
+    // Hovering over a favorite inserts the dragged one there and shifts the ones between, as the drop does (#126).
+    reorder.previewSwap = true
+    reorder.onMenuInterrupted = actions.onMenuInterrupted
+    // A sorted dock can't be rearranged, but in Grid home mode its favorites can still be dragged out to Home (#90).
+    reorder.dragOutWhenDisabled = dockToHome != null
     reorder.allowSingle = true
     val toHome by rememberUpdatedState(dockToHome)
     val draggedItem = remember { arrayOfNulls<HomeItem>(1) }
@@ -121,15 +156,40 @@ fun FavoritesDock(
         val key = reorder.liftedKey
         out != null && key != null && out.released(cancel, overDock = !reorder.isDraggingOutside)
     }
-    val shownKeys = reorder.shownKeys
-    val columns = grid.columns
+    val busyNow = reorder.isBusy
+    SideEffect { onDragActive(busyNow) }
+    val incoming = fromHome?.hover
+    val incomingSlot = incoming?.slot
+    val incomingPreview = remember(incoming, incomingSlot, keys, dynamic, reorderEnabled, favoriteCapacity) {
+        incoming?.let { HomeToDock.drop(keys.map { k -> k.takeUnless(::isDockEmptyKey) }, it.key, incomingSlot, reorderEnabled, dynamic, favoriteCapacity) }
+    }
+    val previewKeys = (incomingPreview as? HomeToDock.Drop.Place)?.slots?.mapIndexed { i, k -> k ?: dockEmptyKey(i) }
+    val shownKeys = previewKeys ?: reorder.shownKeys
+    // A 1-row Auto dock (and a Dynamic one) draws only its favorites: while a Home item hovers and would add a
+    // slot, the dock is laid out for that many, so the landing slot shows.
+    val layoutGrid = if (shownKeys.size <= grid.slotCount) grid else remember(shownKeys.size, slots, perRow, rows, dynamic) {
+        if (dynamic) DockGrid.dynamic(shownKeys.size, perRow) else DockGrid.of(shownKeys.size, slots, perRow, rows)
+    }
+    val columns = layoutGrid.columns
+    // Name tags sit beside the icon, so only at 1 or 2 columns (#96).
+    val labels = NameTags.visible(labels, columns)
     val sizing = dockSizing(columns)
     val occupied = remember(content, grid.slotCount) { List(grid.slotCount) { content.getOrNull(it) != null } }
-    val corners = remember(occupied, columns, rows, leftHanded) { dockSlotCorners(occupied, columns, rows, leftHanded) }
     val dragging = reorder.liftedKey != null
     val target = reorder.targetSlot
+    // Dynamic dock (#87): from pickup until the drop has settled, the rows keep the sizes, corners and height
+    // they had before pickup, whatever the slots do meanwhile. The count before pickup is kept at rest.
+    val restCount = remember { intArrayOf(shownKeys.size) }
+    if (!reorder.isBusy) restCount[0] = shownKeys.size
+    val frozenCount = if (dynamic) DockGrid.dynamicSizingCount(shownKeys.size, restCount[0], reorder.isBusy).takeIf { reorder.isBusy } else null
+    val frozenRows = frozenCount?.let { DockGrid.dynamic(it, perRow).usedRows }
+    // Grown by a hovering Home item's landing slot: corners follow the slots drawn.
+    val cornerCount = frozenCount ?: if (shownKeys.size > occupied.size) shownKeys.size else occupied.size
+    val corners = remember(occupied, cornerCount, columns, rows, leftHanded, dynamic, perRow) {
+        if (dynamic) dynamicDockCorners(cornerCount, perRow, leftHanded) else dockSlotCorners(occupied, columns, rows, leftHanded)
+    }
     // The rows above the last filled one take no room at rest: they are drawn upwards out of the dock's own height.
-    val restHeight = dockHeight(iconSize, labels, grid.usedRows)
+    val restHeight = dockHeight(iconSize, labels, frozenRows ?: grid.usedRows)
     SharedSlotGrid(
         count = shownKeys.size,
         columns = columns,
@@ -142,16 +202,31 @@ fun FavoritesDock(
             .height(restHeight)
             .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .zIndex(if (reorder.isBusy) 1f else 0f)
-            .reorderContainer(reorder),
+            .reorderContainer(reorder)
+            .then(
+                if (fromHome == null) Modifier else Modifier
+                    .onGloballyPositioned { fromHome.bounds = it.boundsInWindow() }
+                    .onPlaced { fromHome.report(reorder, keys, favoriteCapacity, reorderEnabled, dynamic, byKey) },
+            ),
         rowGap = CardSpacing,
         wrapHeight = true,
-        scrollOverflow = sizing.scrolling,
+        // At rest the grid is only as tall as the rows drawn (up to the last filled one). Sized by every
+        // slot, it was as tall as all the dock's rows, and its gesture handler covered the invisible rows
+        // above, taking the taps and long-presses on the History (or Grid home) rows behind them (#77).
+        // While a drag is on, every row counts, so the rows above show and take drops.
+        heightRows = if (reorder.isBusy) null else grid.usedRows,
+        scrollOverflow = if (dynamic) null else sizing.scrolling,
+        dynamicRowCapacity = if (dynamic) perRow else null,
+        dynamicSizingCount = frozenCount,
         slotKey = { shownKeys[it] },
     ) { index ->
         val key = shownKeys[index]
+        // While a Home item hovers the dock, its own slot holds its key (it is drawn by Home, under the finger).
         val item = byKey[key]
-        if (item == null) {
-            EmptySlot(reorder, index, showing = dragging, target = target == index)
+        val incomingHere = incoming != null && key == incoming.key
+        if (item == null || incomingHere) {
+            // The Home item's landing slot is shown as the outlined slot; Home draws the item under the finger.
+            EmptySlot(reorder, index, showing = dragging || incoming != null, target = target == index || incomingHere || (incomingSlot == index && incomingPreview !is HomeToDock.Drop.Place))
             return@SharedSlotGrid
         }
         val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
@@ -162,7 +237,7 @@ fun FavoritesDock(
             label = item.label,
             fill = fill.fill,
             border = fill.border,
-            overlay = if (target == index && !reorder.isLifted(key)) Modifier.border(2.dp, Color.White, shape) else Modifier,
+            overlay = if ((target == index && !reorder.isLifted(key)) || (incomingSlot == index && !incomingHere)) Modifier.border(2.dp, Color.White, shape) else Modifier,
             reorder = SlotReorder(
                 state = reorder,
                 key = key,
@@ -177,7 +252,10 @@ fun FavoritesDock(
                 },
             ),
         ) {
-            DockCell(item.label, labels, cardFill(icon)) {
+            DockCell(
+                item.label, labels, cardFill(icon),
+                iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns.coerceAtLeast(1), leftHanded).column, leftHanded),
+            ) {
                 ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
             }
         }
@@ -206,28 +284,56 @@ private fun isDockEmptyKey(key: String): Boolean = key.startsWith('\u0000')
 
 private var dockGapCounter = 0
 
+/**
+ * The corners of a Dynamic dock's [count] cards at [perRow] a row, by logical slot: cards next to each other in
+ * a row are one group, and rows of different widths don't line up, so each row is a group of its own (like a
+ * scrolling top row).
+ */
+private fun dynamicDockCorners(count: Int, perRow: Int, leftHanded: Boolean): List<CardCorners> {
+    val out = ArrayList<CardCorners>(count)
+    for (size in DockGrid.dynamicRowSizes(count, perRow)) {
+        for (k in 0 until size) out += rowCorners(if (leftHanded) k else size - 1 - k, size)
+    }
+    return out
+}
+
 /** The empty slots of the dock, for [ReorderState.free]. */
 private val FreeDockSlots = FreeSlots<String>(isEmpty = ::isDockEmptyKey, newEmpty = { "\u0000dock-gap:" + dockGapCounter++ })
 
-/** What goes inside a dock slot: the icon, with its name under it when name tags are on (the slot already tells the screen reader the name). */
+/**
+ * What goes inside a dock slot: the icon, with its name beside it when name tags show (the slot already
+ * tells the screen reader the name). [iconOnRight]: the icon on the right, the name on the left.
+ */
 @Composable
-private fun DockCell(label: String, labels: Boolean, fill: CardFill, icon: @Composable () -> Unit) {
+private fun DockCell(label: String, labels: Boolean, fill: CardFill, iconOnRight: Boolean, icon: @Composable () -> Unit) {
     if (!labels) {
         icon()
         return
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        icon()
-        Spacer(Modifier.height(DockLabelSpacing))
-        Text(
-            text = label,
-            modifier = Modifier.clearAndSetSemantics {},
-            color = fill.label,
-            style = MaterialTheme.typography.labelSmall.let { if (fill.labelShadow) it.copy(shadow = LabelShadow) else it },
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val name: @Composable () -> Unit = {
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                color = fill.label,
+                style = MaterialTheme.typography.labelSmall.let { if (fill.labelShadow) it.copy(shadow = LabelShadow) else it },
+                textAlign = if (iconOnRight) TextAlign.End else TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (iconOnRight) {
+            name()
+            Spacer(Modifier.width(DockLabelSpacing))
+            icon()
+        } else {
+            icon()
+            Spacer(Modifier.width(DockLabelSpacing))
+            name()
+        }
     }
 }
 
@@ -273,15 +379,12 @@ fun dockHeight(iconSize: Dp, labels: Boolean, rows: Int): Dp {
     return dockRowHeight(iconSize, labels) * count + CardSpacing * (count - 1)
 }
 
-/** The height of a dock row with icons of [iconSize], with or without name tags under them. */
+/** The height of a dock row with icons of [iconSize]: name tags sit beside the icon, so they add no height. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
-fun dockRowHeight(iconSize: Dp, labels: Boolean): Dp {
-    if (!labels) return cardHeight(iconSize)
-    val line = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
-    return maxOf(cardHeight(iconSize), iconSize + DockLabelSpacing + line + CardInnerVerticalPadding * 2)
-}
+fun dockRowHeight(iconSize: Dp, labels: Boolean): Dp = cardHeight(iconSize)
 
-internal val DockLabelSpacing = 2.dp
+internal val DockLabelSpacing = 8.dp
 
 /**
  * The search apps bar: while the search pill has text it takes the favorites dock's place, same
@@ -330,6 +433,77 @@ fun SearchAppsBar(
             onLongClick = onLongPress?.let { l -> { l(app) } },
         ) {
             icon?.let { Image(bitmap = it.image, contentDescription = null, modifier = Modifier.size(iconSize)) }
+        }
+    }
+}
+
+/** A Home item hovering over the dock: its key on Home, the item, and the dock slot under the finger (null: none). */
+class HomeHover(val key: String, val item: HomeItem, val slot: Int?)
+
+/**
+ * The dock as a drop target for Grid home items: Home tells it where the finger is ([hover]) and when it lets
+ * go ([release]); the dock works out the slot and the preview. See [HomeToDock].
+ */
+@Stable
+class HomeToDockTarget {
+    /** The dock's bounds on the window, once laid out. */
+    var bounds: androidx.compose.ui.geometry.Rect? = null
+
+    var hover by mutableStateOf<HomeHover?>(null)
+        internal set
+
+    internal var state: ReorderState<String>? = null
+    internal var keys: List<String> = emptyList()
+    internal var capacity = Int.MAX_VALUE
+    internal var canReorder = true
+    internal var dynamic = false
+    internal var byKey: Map<String, HomeItem> = emptyMap()
+
+    /** Saves the dock's slots after a Home item landed ([slots]: every slot, null where empty). */
+    var onPlace: (slots: List<String?>, byKey: Map<String, HomeItem>, incoming: HomeItem) -> Unit = { _, _, _ -> }
+
+    /** Tells the user why a drop on the dock didn't happen. */
+    var onToast: (String) -> Unit = {}
+
+    internal fun report(state: ReorderState<String>, keys: List<String>, capacity: Int, canReorder: Boolean, dynamic: Boolean, byKey: Map<String, HomeItem>) {
+        this.state = state
+        this.keys = keys
+        this.capacity = capacity
+        this.canReorder = canReorder
+        this.dynamic = dynamic
+        this.byKey = byKey
+    }
+
+    fun contains(windowPoint: Offset): Boolean = bounds?.contains(windowPoint) == true
+
+    private fun slotAt(windowPoint: Offset): Int? {
+        val st = state ?: return null
+        val local = st.toWindow(Offset.Zero)?.let { windowPoint - it } ?: return null
+        return st.slotAtPoint(local)
+    }
+
+    /** The finger dragging Home item [item] ([key] on Home) moved to [windowPoint]. */
+    fun moved(key: String, item: HomeItem, windowPoint: Offset) {
+        hover = if (contains(windowPoint)) HomeHover(key, item, slotAt(windowPoint)) else null
+    }
+
+    fun clear() { hover = null }
+
+    /**
+     * Home item [item] was let go at [windowPoint] ([cancel] when the gesture was cut short). True when the dock
+     * took it, so it leaves Home; false when it didn't (cancelled, not over the dock, full, or already there in a
+     * sorted dock), and then it goes back to its Home cell.
+     */
+    fun release(key: String, item: HomeItem, windowPoint: Offset, cancel: Boolean): Boolean {
+        val over = !cancel && contains(windowPoint)
+        val slot = if (over) slotAt(windowPoint) else null
+        hover = null
+        if (!over) return false
+        val slots = keys.map { k -> k.takeUnless(::isDockEmptyKey) }
+        return when (val drop = HomeToDock.drop(slots, key, slot, canReorder, dynamic, capacity)) {
+            is HomeToDock.Drop.Place -> { onPlace(drop.slots, byKey, item); true }
+            HomeToDock.Drop.AlreadyThere -> { onToast("ITEM is already in the dock".replace("ITEM", item.label)); false }
+            HomeToDock.Drop.Full -> { onToast("The dock is full. ITEM stays on Home".replace("ITEM", item.label)); false }
         }
     }
 }

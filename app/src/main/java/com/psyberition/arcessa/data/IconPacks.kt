@@ -48,6 +48,9 @@ class IconPack(
 
 /** Finds installed icon packs and parses their appfilter.xml. Call from a background thread. */
 object IconPacks {
+    /** The Play Store listing of Pix Material Expressive Icons (package com.pashapuma.pix.material.you.iconpack). */
+    const val PIX_MATERIAL_EXPRESSIVE_URL = "https://play.google.com/store/apps/details?id=com.pashapuma.pix.material.you.iconpack"
+
 
     private val ACTIONS = listOf(
         "org.adw.launcher.THEMES",

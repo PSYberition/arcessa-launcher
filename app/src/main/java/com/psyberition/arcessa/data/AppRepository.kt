@@ -52,11 +52,27 @@ class AppRepository(
     /** Installed apps as the system names them (Arcessa itself left out). */
     private val rawApps = MutableStateFlow<List<AppEntry>>(emptyList())
 
+    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
+
     /** Custom app names by [AppEntry.key]; one preference per app, in their own file. */
     private val namePrefs = appContext.getSharedPreferences("arcessa_app_names", Context.MODE_PRIVATE)
     private val customNames = MutableStateFlow(
-        namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap(),
+        run {
+            migrateLinkLabelsCleared()
+            namePrefs.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+        },
     )
+
+    /**
+     * One-time (#106): shortcuts and custom links can't be renamed any more, so their saved custom labels
+     * are removed and they show their original names. App and contact renames are untouched.
+     */
+    private fun migrateLinkLabelsCleared() {
+        if (prefs.getBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, false)) return
+        val stale = namePrefs.all.keys.filter { LinkLabels.isLinkLabel(it) }
+        if (stale.isNotEmpty()) namePrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+        prefs.edit().putBoolean(PREF_LINK_LABELS_CLEARED_MIGRATED, true).apply()
+    }
 
     /** The user's tags: each app's own, and the tags that exist on their own. */
     val tags = TagRepository(
@@ -64,14 +80,15 @@ class AppRepository(
         PrefsTagStorage(appContext.getSharedPreferences("arcessa_tag_names", Context.MODE_PRIVATE)),
     )
 
+    /** Every custom name, by [AppEntry.key] for apps and by link key for contacts, shortcuts and custom links (#65). */
+    val customNamesFlow: StateFlow<Map<String, String>> = customNames.asStateFlow()
+
     /** The apps with custom names and tags applied, sorted by the name shown. */
     val apps: StateFlow<List<AppEntry>> = combine(rawApps, customNames, tags.book) { raw, names, book ->
         raw.withCustomizations(names, book.byApp)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    private val prefs = appContext.getSharedPreferences("arcessa", Context.MODE_PRIVATE)
 
     /** Whether this is a new install's first launch: read before anything is written (see [HomeModeMigration]). */
     private val newInstall: Boolean = run {
@@ -84,19 +101,8 @@ class AppRepository(
     val iconPack: StateFlow<String?> = _iconPack.asStateFlow()
 
     /** Icon size, shape, force-shape and colored-cards options. */
-    /** Whether the user ever chose "Large icons" (or changed another icon option, which saves it too). */
-    private var largeIconsChosen = prefs.contains(PREF_ICON_LARGE)
     private val _iconStyle = MutableStateFlow(loadIconStyle())
     val iconStyle: StateFlow<IconStyle> = _iconStyle.asStateFlow()
-
-    /** "Compact search bar": the smaller 52dp search pill instead of one as tall as a card. */
-    private val _compactSearchBar = MutableStateFlow(prefs.getBoolean(PREF_COMPACT_SEARCH_BAR, false))
-    val compactSearchBar: StateFlow<Boolean> = _compactSearchBar.asStateFlow()
-
-    fun setCompactSearchBar(on: Boolean) {
-        _compactSearchBar.value = on
-        prefs.edit().putBoolean(PREF_COMPACT_SEARCH_BAR, on).apply()
-    }
 
     /** "Force portrait": on by default, locks the launcher to portrait. */
     private val _forcePortrait = MutableStateFlow(prefs.getBoolean(PREF_FORCE_PORTRAIT, true))
@@ -132,7 +138,7 @@ class AppRepository(
      * update turns the old "Single column" choice (only written when the user flipped it, so a
      * missing key means never set) into the matching grid sizes, so no layout changes.
      */
-    private val gridStore = GridSettingsStore(PrefsGridStore(prefs))
+    private val gridStore = GridSettingsStore(PrefsGridStore(prefs), existingInstall = !newInstall)
     private val _gridSettings = MutableStateFlow(
         gridStore.load(
             SingleColumn.storedChoice(prefs.contains(PREF_SINGLE_COLUMN), prefs.getBoolean(PREF_SINGLE_COLUMN, false)),
@@ -141,8 +147,20 @@ class AppRepository(
     val gridSettings: StateFlow<GridSettings> = _gridSettings.asStateFlow()
 
     fun setGridSpec(surface: GridSurface, spec: GridSpec) {
-        _gridSettings.update { it.with(surface, spec) }
+        _gridSettings.update { it.with(surface, spec.copy(labels = it[surface].labels)) }
         gridStore.save(surface, spec)
+    }
+
+    /** A screen's Name tags: true or false, or null for Auto (follow Cards). */
+    fun setNameTags(surface: GridSurface, choice: Boolean?) {
+        _gridSettings.update { it.withLabelChoice(surface, choice) }
+        gridStore.saveLabels(surface, choice)
+    }
+
+    /** The Cards Name tags row: the app-wide default. */
+    fun setCardsNameTags(on: Boolean) {
+        _gridSettings.update { it.withCardsLabels(on) }
+        gridStore.saveCardsLabels(on)
     }
 
     /**
@@ -168,20 +186,6 @@ class AppRepository(
         prefs.edit().putInt(DockRows.PREF, value).apply()
     }
 
-    /**
-     * Re-applies the screen-size default for "Large icons" after a configuration change (for example
-     * unfolding a foldable). Does nothing once the user has chosen.
-     */
-    fun refreshLargeIconsDefault() {
-        if (largeIconsChosen) return
-        val current = _iconStyle.value
-        val large = LargeIconsDefault.resolve(null, appContext.resources.configuration.smallestScreenWidthDp)
-        if (large == current.large) return
-        val style = current.copy(large = large)
-        _iconStyle.value = style
-        config = RenderConfig(config.pack, style, sizePxFor(style))
-        _iconEpoch.value++
-    }
 
     /** "Left-handed": off by default, so the layout leans right; on mirrors it to the left. */
     private val _leftHanded = MutableStateFlow(prefs.getBoolean(PREF_LEFT_HANDED, false))
@@ -240,17 +244,6 @@ class AppRepository(
         prefs.edit().putString(PREF_DOCK_SORT, mode.id).apply()
     }
 
-    /** "Max history": how many entries the History page shows; null = as many as fit on the screen. */
-    private val _historyMax = MutableStateFlow(
-        if (prefs.contains(PREF_HISTORY_MAX)) prefs.getInt(PREF_HISTORY_MAX, 0).takeIf { it > 0 } else null,
-    )
-    val historyMax: StateFlow<Int?> = _historyMax.asStateFlow()
-
-    fun setHistoryMax(max: Int?) {
-        _historyMax.value = max
-        prefs.edit().apply { if (max == null) remove(PREF_HISTORY_MAX) else putInt(PREF_HISTORY_MAX, max) }.apply()
-    }
-
     /** "Exclude favorites": on by default, so dock favorites are hidden from the History page. */
     private val _excludeFavorites = MutableStateFlow(loadExcludeFavorites())
     val excludeFavorites: StateFlow<Boolean> = _excludeFavorites.asStateFlow()
@@ -283,6 +276,84 @@ class AppRepository(
     fun setSurfaceStyle(style: SurfaceStyle) {
         _surfaceStyle.value = style
         prefs.edit().putString(PREF_SURFACE_STYLE, style.name).apply()
+    }
+
+    /**
+     * "Border": an outline on surfaces and cards, independent of the surface style. Off by default. The first
+     * load writes the result of the one-time migration (see [SurfaceStyle.migrateBorder]), so it never runs again.
+     */
+    private fun loadSurfaceBorder(): Boolean {
+        val saved = if (prefs.contains(SurfaceStyle.PREF_BORDER)) prefs.getBoolean(SurfaceStyle.PREF_BORDER, false) else null
+        val border = SurfaceStyle.migrateBorder(saved, prefs.getString(PREF_SURFACE_STYLE, null))
+        if (saved == null) prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, border).apply()
+        return border
+    }
+    private val _surfaceBorder = MutableStateFlow(loadSurfaceBorder())
+    val surfaceBorder: StateFlow<Boolean> = _surfaceBorder.asStateFlow()
+
+    fun setSurfaceBorder(on: Boolean) {
+        _surfaceBorder.value = on
+        prefs.edit().putBoolean(SurfaceStyle.PREF_BORDER, on).apply()
+    }
+
+    /** General's Custom colour (ARGB). */
+    private val _surfaceCustomColor = MutableStateFlow(prefs.getInt(SurfaceStyle.PREF_CUSTOM_COLOR, SurfaceStyle.DEFAULT_CUSTOM_COLOR))
+    val surfaceCustomColor: StateFlow<Int> = _surfaceCustomColor.asStateFlow()
+
+    fun setSurfaceCustomColor(color: Int) {
+        val opaque = color or (0xFF shl 24)
+        _surfaceCustomColor.value = opaque
+        prefs.edit().putInt(SurfaceStyle.PREF_CUSTOM_COLOR, opaque).apply()
+    }
+
+    /** Each area's own Surface style, Custom colour and Border (1.6); Cards' style lives in the icon style (Card background). */
+    private val _areaSurfaces = MutableStateFlow(
+        SurfaceArea.entries.associateWith { area ->
+            AreaSurface(
+                style = if (area == SurfaceArea.Cards) AreaStyle.Auto else SurfaceAreas.parse(prefs.getString(area.styleKey, null), area),
+                customColor = if (area == SurfaceArea.Cards) CardBackground.DEFAULT_CUSTOM_COLOR else prefs.getInt(area.customColorKey, SurfaceStyle.DEFAULT_CUSTOM_COLOR),
+                border = SurfaceArea.parseBorder(prefs.all[area.borderKey]),
+            )
+        },
+    )
+    val areaSurfaces: StateFlow<Map<SurfaceArea, AreaSurface>> = _areaSurfaces.asStateFlow()
+
+    /** Saves [area]'s Surface style (not Cards, which is [setCardBackground]). */
+    fun setAreaStyle(area: SurfaceArea, style: AreaStyle) {
+        if (area == SurfaceArea.Cards) return
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(style = style)) }
+        prefs.edit().apply { if (style == AreaStyle.Auto) remove(area.styleKey) else putString(area.styleKey, style.name) }.apply()
+    }
+
+    fun setAreaCustomColor(area: SurfaceArea, color: Int) {
+        if (area == SurfaceArea.Cards) return setCustomCardColor(color)
+        val opaque = color or (0xFF shl 24)
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(customColor = opaque)) }
+        prefs.edit().putInt(area.customColorKey, opaque).apply()
+    }
+
+    /** Saves [area]'s Border: On, Off, or Auto (null, follows General's Border) (#101). */
+    fun setAreaBorder(area: SurfaceArea, on: Boolean?) {
+        _areaSurfaces.update { it + (area to (it[area] ?: AreaSurface()).copy(border = on)) }
+        prefs.edit().apply { if (on == null) putString(area.borderKey, SurfaceArea.BORDER_AUTO) else putBoolean(area.borderKey, on) }.apply()
+    }
+
+    /** Dock > Grid size > Dynamic (#74): the dock's cards adapt their width to the number of favorites. Off by default. */
+    private val _dockDynamic = MutableStateFlow(prefs.getBoolean(PREF_DOCK_DYNAMIC, false))
+    val dockDynamic: StateFlow<Boolean> = _dockDynamic.asStateFlow()
+
+    fun setDockDynamic(on: Boolean) {
+        _dockDynamic.value = on
+        prefs.edit().putBoolean(PREF_DOCK_DYNAMIC, on).apply()
+    }
+
+    /** Drawer > Exclude favorites (1.6): leaves dock favorites out of the app drawer. Off by default. */
+    private val _drawerExcludeFavorites = MutableStateFlow(prefs.getBoolean(PREF_DRAWER_EXCLUDE_FAVORITES, false))
+    val drawerExcludeFavorites: StateFlow<Boolean> = _drawerExcludeFavorites.asStateFlow()
+
+    fun setDrawerExcludeFavorites(on: Boolean) {
+        _drawerExcludeFavorites.value = on
+        prefs.edit().putBoolean(PREF_DRAWER_EXCLUDE_FAVORITES, on).apply()
     }
 
     /** "Default search": key of the search app used when the magnifier finds no result (null = auto). */
@@ -450,8 +521,6 @@ class AppRepository(
         }
     }
 
-    fun setLargeIcons(large: Boolean) = updateStyle { it.copy(large = large) }
-
     fun setIconShape(shape: IconShape) = updateStyle { it.copy(shape = shape) }
 
     fun setForceShape(force: Boolean) = updateStyle { it.copy(force = force) }
@@ -477,10 +546,8 @@ class AppRepository(
         val savedShape = prefs.getString(PREF_ICON_SHAPE, null)
         val legacyFullCard = savedShape == LEGACY_FULL_CARD_SHAPE
         val style = IconStyle(
-            large = LargeIconsDefault.resolve(
-                if (prefs.contains(PREF_ICON_LARGE)) prefs.getBoolean(PREF_ICON_LARGE, false) else null,
-                appContext.resources.configuration.smallestScreenWidthDp,
-            ),
+            // 1.6: Large icons is dropped; the 56dp size is the only icon size.
+            large = true,
             shape = savedShape?.let { name -> IconShape.entries.firstOrNull { it.name == name } } ?: IconShape.System,
             force = prefs.getBoolean(PREF_ICON_FORCE, false),
             cardBackground = CardBackground.resolve(
@@ -503,7 +570,6 @@ class AppRepository(
     }
 
     private fun updateStyle(change: (IconStyle) -> IconStyle) {
-        largeIconsChosen = true
         val style = change(_iconStyle.value)
         prefs.edit()
             .putBoolean(PREF_ICON_LARGE, style.large)
@@ -599,6 +665,16 @@ class AppRepository(
         val name = cleanAppName(typed, entry.originalLabel)
         namePrefs.edit().apply { if (name == null) remove(entry.key) else putString(entry.key, name) }.apply()
         customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(entry.key) else it[entry.key] = name }
+    }
+
+    /**
+     * Gives the contact, shortcut or custom link [key] the custom name [typed], or goes back to its
+     * default name [original] if that is blank or unchanged. Same store as app names.
+     */
+    fun setItemName(key: String, typed: String, original: String) {
+        val name = cleanAppName(typed, original)
+        namePrefs.edit().apply { if (name == null) remove(key) else putString(key, name) }.apply()
+        customNames.value = customNames.value.toMutableMap().also { if (name == null) it.remove(key) else it[key] = name }
     }
 
     /** Returns the app icon (shaped per the icon style), loading it off the main thread and caching it. */
@@ -815,6 +891,7 @@ class AppRepository(
         override fun contains(key: String) = prefs.contains(key)
         override fun getInt(key: String) = prefs.getInt(key, 0)
         override fun getBoolean(key: String, default: Boolean) = prefs.getBoolean(key, default)
+        override fun hasAny() = prefs.all.isNotEmpty()
         override fun edit(block: GridStoreEditor.() -> Unit) {
             val editor = prefs.edit()
             object : GridStoreEditor {
@@ -827,15 +904,15 @@ class AppRepository(
     }
 
     internal companion object {
+        /** Set once the saved shortcut and custom link labels were cleared (#106). */
+        const val PREF_LINK_LABELS_CLEARED_MIGRATED = "link_labels_cleared_migrated"
         const val PREF_ICON_PACK = "icon_pack"
-        const val PREF_HISTORY_MAX = "history_max"
         const val ICON_CACHE_SIZE = 384
         const val PRERENDER_PARALLELISM = 4
         const val PREF_ICON_LARGE = "icon_large"
         const val PREF_ICON_SHAPE = "icon_shape"
         const val PREF_ICON_FORCE = "icon_force"
         const val PREF_COLORED_CARDS = "colored_cards"
-        const val PREF_COMPACT_SEARCH_BAR = "compact_search_bar"
         const val PREF_FORCE_PORTRAIT = "force_portrait"
         const val PREF_SINGLE_COLUMN = "single_column"
         const val PREF_LEFT_HANDED = "left_handed"
@@ -844,6 +921,8 @@ class AppRepository(
         const val PREF_EXCLUDE_FAVORITES = "exclude_favorites"
         const val PREF_LEGACY_SHOW_FAVORITES_IN_HISTORY = "show_favorites_in_history"
         const val PREF_SURFACE_STYLE = "surface_style"
+        const val PREF_DRAWER_EXCLUDE_FAVORITES = "drawer_exclude_favorites"
+        const val PREF_DOCK_DYNAMIC = "dock_dynamic"
         const val PREF_ADD_NEW_APPS = "add_new_apps_to_history"
         const val PREF_SEEN_PACKAGES = "seen_launchable_packages"
 

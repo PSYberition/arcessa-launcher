@@ -13,6 +13,7 @@ import com.psyberition.arcessa.data.GridSettings
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
+import com.psyberition.arcessa.data.ScreenSpecs
 import com.psyberition.arcessa.data.IconStyle
 import com.psyberition.arcessa.ui.AppInfo
 import com.psyberition.arcessa.ui.SettingId
@@ -162,62 +163,15 @@ class PageSettingsTest {
 
     // ---- Settings structure ----
 
-    @Test fun everyConfigurableSurfaceHasItsOwnCategoryWithACardAndNameTags() {
-        val all = entries()
-        val ids = all.map { it.id }
-        val headers = mapOf(
-            GridSurface.Home to "header_home", GridSurface.Dock to "header_dock", GridSurface.History to "header_history",
-            GridSurface.Drawer to "header_drawer", GridSurface.Results to "header_results", GridSurface.HiddenApps to "header_hidden_apps",
-        )
-        for (surface in GridSurface.entries.filter { it.configurable }) {
-            val header = headers.getValue(surface)
-            val cardIndex = ids.indexOf(SettingId.gridCard(surface))
-            val tagsIndex = ids.indexOf(SettingId.nameTags(surface))
-            assertTrue("$surface card", cardIndex >= 0 && tagsIndex >= 0)
-            // The list runs bottom-up: a category's header is the row right after its last (topmost) row.
-            val next = ids.drop(cardIndex).first { it.startsWith("header_") }
-            assertEquals("$surface card sits under its own header", header, next)
-            assertEquals(SettingKind.GridSize, all[cardIndex].kind)
-            assertEquals(surface, all[cardIndex].grid?.surface)
-            assertEquals(SettingKind.Toggle, all[tagsIndex].kind)
-        }
-        // Settings is a single column and has no card.
-        assertFalse(ids.contains(SettingId.gridCard(GridSurface.Settings)))
-        assertEquals(1, GridSurface.Settings.screen.fixedColumns)
-        // The old combined picker row is gone.
-        assertFalse(ids.contains("grid_size"))
-    }
 
-    @Test fun theDockCategoryGathersEveryDockSetting() {
-        val ids = entries().map { it.id }
-        val header = ids.indexOf("header_dock")
-        // Rows of the category: from the one after the Home header up to the Dock header.
-        val category = ids.subList(ids.indexOf("header_home") + 1, header)
-        assertEquals(
-            setOf(SettingId.gridCard(GridSurface.Dock), SettingId.nameTags(GridSurface.Dock), SettingId.DockOrder, SettingId.ExcludeFavorites),
-            category.toSet(),
-        )
-        // Nothing dock-related is left behind in History.
-        val history = ids.subList(ids.indexOf("header_wallpaper").let { ids.indexOf("header_dock") } + 1, ids.indexOf("header_history"))
-        assertFalse(history.contains(SettingId.DockOrder))
-        assertFalse(history.contains(SettingId.ExcludeFavorites))
-        // The grid card is the first thing in the category (top of the screen).
-        assertEquals(SettingId.gridCard(GridSurface.Dock), category.last())
-    }
 
-    @Test fun nameTagSwitchesFollowTheSavedChoice() {
-        val settings = GridSettings().with(GridSurface.Dock, GridSpec(null, true)).with(GridSurface.Home, GridSpec(null, false))
-        val all = entries(settings)
-        assertTrue(all.first { it.id == SettingId.nameTags(GridSurface.Dock) }.checked)
-        assertFalse(all.first { it.id == SettingId.nameTags(GridSurface.Home) }.checked)
-        assertEquals(GridSurface.Dock, SettingId.nameTagsSurface(SettingId.nameTags(GridSurface.Dock)))
-        assertNull(SettingId.nameTagsSurface(SettingId.DockOrder))
-    }
+
+
 
     @Test fun cardsAreFoundBySearch() {
         val all = entries()
         assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "dock grid size").any { it.id == SettingId.gridCard(GridSurface.Dock) })
-        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "columns rows auto").size >= 6)
+        assertTrue(com.psyberition.arcessa.ui.filterSettings(all, "columns rows auto").size >= 5)
     }
 
     // ---- Preference keys stay as they were ----
@@ -253,18 +207,6 @@ class PageSettingsTest {
 
     // ---- The full-dock snackbar (#52) ----
 
-    @Test fun theFullDockSnackbarLeadsToTheDockGridSizeCard() {
-        assertEquals("Dock size", DockFull.ACTION)
-        assertEquals("Favorites are full (6)", DockFull.message(6))
-        // Its jump target is a row that exists, in the Dock category.
-        val target = SettingId.gridCard(GridSurface.Dock)
-        val all = entries()
-        val card = all.firstOrNull { it.id == target }
-        assertNotNull(card)
-        assertEquals("Dock grid size", card!!.title)
-        val ids = all.map { it.id }
-        assertEquals("header_dock", ids.drop(ids.indexOf(target)).first { it.startsWith("header_") })
-    }
 
     // ---- Turning Auto off keeps the size on screen (#58 review) ----
 

@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,9 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.IconShaper
+import com.psyberition.arcessa.data.NameTags
 import com.psyberition.arcessa.data.RenderedIcon
 import com.psyberition.arcessa.data.ShortcutEntry
 
@@ -73,21 +71,18 @@ fun cardHeight(iconSize: Dp): Dp {
 /** The icon size of cards at [columns] columns: [iconSize] shrunk for high column counts (see [GridSize.iconScale]). */
 fun gridIconSize(iconSize: Dp, columns: Int): Dp = iconSize * GridSize.iconScale(columns)
 
-/** Space between the icon and the name in a tile, and a tile's side padding. */
-private val TileLabelSpacing = 4.dp
+/** A tile's (3 or more columns) side padding. */
 private val TileHorizontalPadding = 4.dp
 
 /**
  * The one height of every card of a list at [columns] columns with icons of [iconSize] (already
- * scaled, see [gridIconSize]): a classic card ([cardHeight]) with names on, a tile's icon plus one
- * line of name from [GridSize.TILE_MIN_COLUMNS] columns, and just the icon with names off.
+ * scaled, see [gridIconSize]): a classic card ([cardHeight]) with names on, and just the icon with names
+ * off or from [GridSize.TILE_MIN_COLUMNS] columns, where no name tags show (#96).
  */
 @Composable
 fun gridCardHeight(iconSize: Dp, columns: Int, labels: Boolean): Dp {
-    if (labels && !GridSize.isTile(columns)) return cardHeight(iconSize)
-    if (!labels) return iconSize + CardInnerVerticalPadding * 2
-    val line = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
-    return iconSize + TileLabelSpacing + line + CardInnerVerticalPadding * 2
+    if (NameTags.visible(labels, columns)) return cardHeight(iconSize)
+    return iconSize + CardInnerVerticalPadding * 2
 }
 
 /** What the cards of the apps page need from the outside: pictures and taps. */
@@ -101,6 +96,13 @@ class ResultActions(
     val onLongClick: (HomeItem) -> Unit,
     /** Set while the free-arranged home page is on: press, hold and drag a card to put it there. */
     val homeDrag: HomeDragSource? = null,
+    /** A drag started from the menu a long-press opened (#92): close that menu. */
+    var onMenuInterrupted: (() -> Unit)? = null,
+    /**
+     * The cards are on a page that goes away when the drag starts (the drawer, #92): the drag is carried on to
+     * Home by [HomeDragSource.startCarried] instead of being followed by the card.
+     */
+    val carryToHome: Boolean = false,
 )
 
 /**
@@ -137,6 +139,7 @@ fun ResultList(
 ) {
     val icon = gridIconSize(iconSize, columns)
     val tile = GridSize.isTile(columns)
+    val labels = NameTags.visible(labels, columns)
     val height = gridCardHeight(icon, columns, labels)
     SharedGrid(
         items = items,
@@ -174,7 +177,6 @@ private fun ResultCard(
     val card = cardFill(icon)
     val cardColor = card.fill
     val labelColor = card.label
-    val haptics = LocalHapticFeedback.current
     // Large corners only on the outer corners of the block of cards (see [cardCorners]); the card fill
     // and the press highlight both follow this shape.
     val shape = remember(corners) { corners.toShape() }
@@ -184,8 +186,7 @@ private fun ResultCard(
         .selectedAccent(selected, shape)
         .then(press.modifier)
         .clip(shape)
-        .then(if (cardColor != null) Modifier.background(cardColor) else Modifier)
-        .then(card.border?.let { Modifier.border(1.dp, it, shape) } ?: Modifier)
+        .cardSurface(cardColor, shape, card.border)
         .then(
             // With the free-arranged home page on, holding a card can also drag it there, so the
             // menu opens when the finger lifts without moving (like the dock), not at the hold time.
@@ -198,16 +199,15 @@ private fun ResultCard(
                         interactionSource = press.interactionSource,
                         onClick = { press.click { actions.onClick(item) } },
                         onLongClick = { actions.onLongClick(item) },
+                        carry = actions.carryToHome,
                     )
-            } ?: Modifier.combinedClickable(
-                interactionSource = press.interactionSource,
-                indication = LocalIndication.current,
-                onClick = { press.click { actions.onClick(item) } },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    actions.onLongClick(item)
-                },
-            ),
+            } ?: Modifier
+                .indication(press.interactionSource, LocalIndication.current)
+                .holdThenMenuOnRelease(
+                    interactionSource = press.interactionSource,
+                    onClick = { press.click { actions.onClick(item) } },
+                    onLongClick = { actions.onLongClick(item) },
+                ),
         )
         // Without a drawn name, the screen reader still reads it.
         .then(if (labels) Modifier else Modifier.semantics { contentDescription = item.label })
@@ -222,23 +222,6 @@ private fun ResultCard(
             },
         ) {
             ItemIcon(item, icon, iconSize, badgeAtStart = iconOnRight, actions, iconEpoch, checked)
-        }
-        tile -> Column(
-            cardModifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            ItemIcon(item, icon, iconSize, badgeAtStart = iconOnRight, actions, iconEpoch, checked)
-            Spacer(Modifier.height(TileLabelSpacing))
-            Text(
-                text = item.label,
-                modifier = Modifier.fillMaxWidth(),
-                color = labelColor,
-                style = MaterialTheme.typography.labelMedium.let { if (cardColor != null && !card.labelShadow) it else it.copy(shadow = LabelShadow) },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         else -> Row(cardModifier, verticalAlignment = Alignment.CenterVertically) {
             val label: @Composable (TextAlign) -> Unit = { align ->

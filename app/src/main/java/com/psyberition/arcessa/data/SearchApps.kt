@@ -243,6 +243,12 @@ enum class SearchButtonTap {
  * opened when there is one, like pressing Enter; with no results, the default search app is used on
  * pages that allow it (History and the drawer, not the settings search).
  */
+/**
+ * The query a search app receives (#114): the text in the search pill at the moment it is sent, trimmed.
+ * Callers pass the live text (see rememberUpdatedState in LauncherPages), never a copy captured earlier.
+ */
+fun searchAppQuery(currentQuery: String): String = currentQuery.trim()
+
 fun searchButtonTap(query: String, hasTopResult: Boolean, searchAppWhenEmpty: Boolean): SearchButtonTap = when {
     query.isBlank() -> SearchButtonTap.Nothing
     hasTopResult -> SearchButtonTap.OpenTopResult

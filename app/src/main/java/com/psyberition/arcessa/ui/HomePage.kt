@@ -1,9 +1,5 @@
 package com.psyberition.arcessa.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,30 +26,35 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -67,11 +68,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.psyberition.arcessa.R
 import com.psyberition.arcessa.data.HomeGrid
+import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.ScreenMoves
 import com.psyberition.arcessa.data.HomeMode
+import com.psyberition.arcessa.data.NameTags
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -81,14 +83,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 /*
  * The home page modes (Settings > Home mode). [HomePageHost] decides what the area above the dock
  * shows while nothing is typed; typing always shows the search results instead. Free arrange is a
- * snapping grid the user fills by dragging things in from search (or with Add to Home in a menu).
+ * snapping grid the user fills by dragging things in from search, the drawer or the dock.
  * Slot 0 is in the bottom corner on the thumb's side and the grid fills away from the thumb, then
  * upwards (see [HomeGrid]). Dragging reuses the reorder system in Reorder.kt. Minimal shows nothing
  * above the dock until the history is asked for (see [MinimalHomePage]).
  */
 
 /** Height of the band at the top of the home page that appears while dragging: remove, or cancel a drop. */
-private val DropBandHeight = 56.dp
 
 /** Side margins of the home grid, the same as the search bar's. */
 private val HomeSideMargin = SearchBarSideMargin
@@ -103,8 +104,11 @@ private const val UNDO_MILLIS = 5_000L
 private val PageEdgeZone = 28.dp
 private const val PAGE_EDGE_DWELL_MILLIS = 550L
 
+/** How much a card grows once its hold registered and before the finger lifts or drags (#118). */
+private const val HOLD_CUE_SCALE = 0.04f
+
 private const val EMPTY_HOME_HINT =
-    "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here. Or hold it and choose Add to Home."
+    "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here."
 private const val EMPTY_PAGE_HINT =
     "An empty page.\nDrag something here: rest it on the screen edge to bring it over. An empty last page goes away when you leave it."
 
@@ -131,6 +135,9 @@ class HomeDragSource(
 
     /** Called after an item was dropped on the home page. */
     var onDropped: (HomeItem) -> Unit = {}
+
+    /** The drag onto Home started from the menu (#92): close the menu that the long-press opened. */
+    var onMenuInterrupted: (() -> Unit)? = null
 
     /**
      * True while [item] is a dock favorite dragged up from the dock. The dock draws it under the finger, so the
@@ -187,6 +194,52 @@ class HomeDragSource(
         fromDock = false
         return landed
     }
+
+    /**
+     * True while a drag that began on a page that has gone away (the drawer, #92) is carried onto Home: the
+     * finger's moves and its release come from [move] and [endCarried], called by the screen around the pages.
+     */
+    var carried by mutableStateOf(false)
+        private set
+
+    /** A carried drag began: show Home. */
+    var onCarryStart: () -> Unit = {}
+
+    /** Starts a carried drag of [item] (see [carried]). False when it can't go on Home. */
+    fun startCarried(item: HomeItem, windowPoint: Offset): Boolean {
+        if (!start(item, windowPoint)) return false
+        carried = true
+        onCarryStart()
+        return true
+    }
+
+    /** The finger of a carried drag lifted ([cancel] when the gesture was cut short). */
+    fun endCarried(cancel: Boolean) {
+        if (!carried) return
+        carried = false
+        end(cancel)
+    }
+
+    /** The dock as a drop target for Home items (Grid home); null when there is no dock to drop on. */
+    var homeToDock: HomeToDockTarget? = null
+
+    /**
+     * The card of a Home item being dragged, to draw as an overlay at the top of the launcher, above Home, the
+     * dock and the bar (which the card would otherwise be drawn behind). Null while no Home item is dragged.
+     */
+    var ghost by mutableStateOf<DragGhost?>(null)
+
+    /** A Home item of its own is being dragged: Home is drawn above the dock so the card isn't hidden behind it. */
+    var homeItemDragging by mutableStateOf(false)
+
+    /** The bar's button as the remove target while an item is dragged (#99). */
+    val trash = RemoveTarget()
+
+    /** The page on screen is full and the item dragged in is new to it: letting go there can't add it. */
+    var fullForNew = false
+
+    /** Tells the user why a drop didn't happen. */
+    var onToast: (String) -> Unit = {}
 
     /** The non-drag way in (the screen reader's Add to Home action on a result). */
     var onAdd: (HomeItem) -> Unit = {}
@@ -255,11 +308,78 @@ class HomeDragSource(
         val dragged = item ?: return false
         val state = target
         val landed = state != null && !cancel && state.isExternalDrag && !state.isDraggingOutside
+        val onTrash = trash.over
+        val full = fullForNew
         state?.endExternal(cancel)
+        trash.over = false
+        if (!landed && !cancel) {
+            // A drop that couldn't happen says why (#99).
+            when {
+                onTrash -> onToast("${dragged.label} isn't on Home, so there's nothing to remove")
+                full -> onToast("This page is full. Rest on a screen edge to take it to another page")
+            }
+        }
         item = null
         fromHome = false
         if (landed) onDropped(dragged)
         return landed
+    }
+}
+
+/** The bar's round button while it is the remove target (#99): where it is on the window, and whether it shows. */
+@Stable
+class RemoveTarget {
+    /** Its bounds in window coordinates, once it is laid out. */
+    var bounds: androidx.compose.ui.geometry.Rect? = null
+
+    /** A drag is on: the button is red with a trash can. */
+    var active by mutableStateOf(false)
+
+    /** The dragged item is over it. */
+    var over by mutableStateOf(false)
+
+    /** Whether [windowPoint] is on the button. */
+    fun contains(windowPoint: Offset): Boolean = bounds?.contains(windowPoint) == true
+}
+
+/** A Home card being dragged, drawn as an overlay above everything. [bounds] is its slot on the window. */
+class DragGhost(
+    val item: HomeItem,
+    val bounds: androidx.compose.ui.geometry.Rect,
+    val offset: Offset,
+    val shape: Shape,
+    val iconSize: Dp,
+    val labels: Boolean,
+    val leftHanded: Boolean,
+    val iconEpoch: Int,
+    val actions: ResultActions,
+    /** Name tag beside the icon on the right (2 columns, mirrored cell) (#96). */
+    val iconOnRight: Boolean = false,
+)
+
+/** The overlay of a dragged Home card ([DragGhost]): the same card, lifted, following the finger. */
+@Composable
+fun DragGhostLayer(ghost: DragGhost?, rootWindowOffset: () -> Offset) {
+    val g = ghost ?: return
+    val density = LocalDensity.current
+    val origin = g.bounds.topLeft + g.offset - rootWindowOffset()
+    val icon by rememberRenderedIcon(g.item.iconKey, g.actions, g.iconEpoch)
+    val fill = cardFill(icon)
+    Box(
+        Modifier
+            .offset { IntOffset(origin.x.roundToInt(), origin.y.roundToInt()) }
+            .size(with(density) { g.bounds.width.toDp() }, with(density) { g.bounds.height.toDp() })
+            .graphicsLayer {
+                scaleX = 1.08f
+                scaleY = 1.08f
+                shadowElevation = 14.dp.toPx()
+                shape = g.shape
+            }
+            .padding(CardSpacing / 2)
+            .clip(g.shape)
+            .cardSurface(fill.fill, g.shape, fill.border),
+    ) {
+        HomeTile(g.item, g.actions, g.iconSize, g.iconEpoch, g.leftHanded, g.labels, g.iconOnRight)
     }
 }
 
@@ -269,8 +389,8 @@ private class CoordsHolder {
 
 /**
  * The gesture of a search result while the free-arranged home page is on: tap opens it, press and
- * hold without moving opens its menu (when the finger lifts, like the dock), and press, hold and
- * move drags it onto the home page through [source]. Before the hold time a slide is left to the
+ * hold opens its menu at the hold time (#92), and holding on and moving drags it onto the home page
+ * through [source]. Before the hold time a slide is left to the
  * list, so the results still scroll. The press ripple and scale come from [interactionSource].
  */
 internal fun Modifier.dragToHomeSource(
@@ -279,13 +399,23 @@ internal fun Modifier.dragToHomeSource(
     interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** The card's page goes away once the drag starts (the drawer): hand the drag over to be carried to Home. */
+    carry: Boolean = false,
 ): Modifier = composed {
     val haptics = LocalHapticFeedback.current
     val holder = remember { CoordsHolder() }
     val currentItem by rememberUpdatedState(item)
     val click by rememberUpdatedState(onClick)
     val longClick by rememberUpdatedState(onLongClick)
+    // True from when the hold registers until the finger lifts or the drag starts: the card grows a little (#118).
+    val holdCue = remember { mutableStateOf(false) }
+    val cue by animateFloatAsState(if (holdCue.value) 1f else 0f, label = "holdCue")
     this
+        .graphicsLayer {
+            val s = 1f + HOLD_CUE_SCALE * cue
+            scaleX = s
+            scaleY = s
+        }
         .onGloballyPositioned { holder.coords = it }
         .pointerInput(source) {
             awaitEachGesture {
@@ -296,6 +426,7 @@ internal fun Modifier.dragToHomeSource(
                 interactionSource.tryEmit(press)
                 var pressOpen = true
                 var dragging = false
+                var carried = false
                 fun endPress(cancel: Boolean) {
                     if (!pressOpen) return
                     pressOpen = false
@@ -322,30 +453,49 @@ internal fun Modifier.dragToHomeSource(
                         null -> Unit
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    var moved = false
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            endPress(cancel = false)
-                            if (dragging) {
-                                dragging = false
-                                source.end(cancel = false)
-                            } else if (!moved) longClick()
-                            break
-                        }
-                        if (!moved && (change.position - start).getDistance() > slop) {
-                            moved = true
-                            val coords = holder.coords?.takeIf { it.isAttached }
-                            if (coords != null && source.start(currentItem, coords.localToWindow(change.position))) {
-                                dragging = true
-                                endPress(cancel = true)
+                    // Held long enough: the hold registers (haptic and a slightly bigger card); moving past the
+                    // slop starts the drag onto Home; letting go without moving opens the menu (#92, #118).
+                    val hold = HoldGesture()
+                    hold.holdReached()
+                    holdCue.value = true
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val window = { holder.coords?.takeIf { it.isAttached }?.localToWindow(change.position) }
+                            if (!change.pressed) {
+                                change.consume()
+                                endPress(cancel = false)
+                                val released = hold.released()
+                                if (released == HoldGesture.Action.SHOW_MENU) longClick()
+                                if (released == HoldGesture.Action.DROP && dragging) {
+                                    dragging = false
+                                    source.end(cancel = false)
+                                }
+                                break
                             }
+                            when (hold.moved((change.position - start).getDistance() > slop)) {
+                                HoldGesture.Action.START_DRAG -> {
+                                    holdCue.value = false
+                                    source.onMenuInterrupted?.invoke()
+                                    val w = window()
+                                    if (carry) {
+                                        // The page switches to Home, which takes the finger's moves from here on.
+                                        if (w != null && source.startCarried(currentItem, w)) {
+                                            carried = true
+                                            endPress(cancel = true)
+                                        }
+                                    } else if (w != null && source.start(currentItem, w)) {
+                                        dragging = true
+                                        endPress(cancel = true)
+                                    }
+                                }
+                                HoldGesture.Action.DRAG_TO -> if (dragging) window()?.let { source.move(it) }
+                                else -> Unit
+                            }
+                            if (dragging || carried) change.consume()
                         }
-                        if (dragging) {
-                            holder.coords?.takeIf { it.isAttached }?.let { source.move(it.localToWindow(change.position)) }
-                            change.consume()
-                        }
+                    } finally {
+                        holdCue.value = false
                     }
                 } finally {
                     endPress(cancel = true)
@@ -421,7 +571,7 @@ fun FreeArrangeHome(
     modifier: Modifier = Modifier,
     /** The page's grid size (Settings > Grid size); null (Auto) fits as many columns as the screen allows. */
     fixedColumns: Int? = null,
-    /** Name tags under the icons. */
+    /** Name tags beside the icons (1 or 2 columns only, see [NameTags.visible]). */
     labels: Boolean = true,
     /** Which home page this is, of [pageCount]; only the page on screen ([isCurrent]) takes drags from search. */
     page: Int = HomeLayout.FIRST_PAGE,
@@ -435,25 +585,32 @@ fun FreeArrangeHome(
     fixedRows: Int? = null,
 ) {
     val density = LocalDensity.current
-    val labelStyle = MaterialTheme.typography.labelMedium
-    val labelLines = if (labels) with(density) { (labelStyle.lineHeight * 2).toDp() } else 0.dp
     BoxWithConstraints(modifier.fillMaxSize()) {
         val top = contentPadding.calculateTopPadding()
         val bottom = contentPadding.calculateBottomPadding()
         // Sized without the keyboard, which only stays up for a moment once a drag from search begins:
         // the grid must not shrink (and push items off) while it closes.
         val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp) - DropBandHeight).coerceAtLeast(0.dp)
+        // No band at the top any more (#99): the bar's button is the remove target while dragging.
+        val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
         val columns = fixedColumns?.coerceAtLeast(1)
             ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+        // Name tags sit beside the icon, so only at 1 or 2 columns (#96).
+        val labels = NameTags.visible(labels, columns)
         // A chosen column count shrinks the icons when the cells get too narrow for them.
         // Colored cards inset each tile by half the card gap on every side, on top of the tile's own padding.
         val tileInset = HomeTileSidePadding + CardSpacing / 2
         val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
-        val cellHeight = tileIcon + labelLines + if (labels) 18.dp else 12.dp
-        val fitRows = HomeGrid.rows(gridHeight.value, cellHeight.value)
-        // A chosen number of rows never takes more than fits; Auto is what fits.
-        val rows = fixedRows?.coerceIn(1, fitRows.coerceAtLeast(1)) ?: fitRows
+        // The natural row height decides how many rows fit; the rows drawn then share the whole grid
+        // height, so the grid always fills its area and no space is left below (or above) it.
+        val naturalCellHeight = tileIcon + if (labels) 18.dp else 12.dp
+        val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
+        // A chosen number of rows is used as chosen (#100), even when more rows than fit at the natural
+        // size are picked; the rows share the grid height, and the icons shrink to fit a shorter row.
+        // Auto is what fits.
+        val rows = fixedRows?.coerceAtLeast(1) ?: fitRows.coerceAtLeast(1)
+        val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
+        val rowIcon = minOf(tileIcon, (cellHeight - if (labels) 18.dp else 12.dp).coerceAtLeast(24.dp))
         val capacity = rows * columns
         LaunchedEffect(capacity, columns, isCurrent) { if (isCurrent) homeActions.onCapacity(capacity, columns) }
         // Free placement: every slot of the grid, null where it is empty. Slots past the grid aren't shown.
@@ -475,17 +632,36 @@ fun FreeArrangeHome(
             onLongClick = { key -> byKey[key]?.let(homeActions.onLongClick) },
         )
         state.free = FreeHomeSlots
-        val bandPx = with(density) { DropBandHeight.toPx() }
+        state.onMenuInterrupted = dragSource.onMenuInterrupted
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
-        state.hideLifted = { dragSource.fromDock }
-        state.onDropOutside = { key -> homeActions.onRemove(key, byKey[key]?.label.orEmpty()) }
-        // Over the band at the top, or clearly off the page (past the sides, down on the dock): outside.
-        // Something new can't land on a full page: anywhere is outside (the edge still carries it on).
+        // A Home item's own card is drawn by the overlay on top of everything, so the original is hidden.
+        state.hideLifted = { dragSource.fromDock || dragSource.ghost != null }
+        // Down past the page is the dock (Grid home): a Home item dropped there moves to the dock, never removed.
+        val dockTarget = dragSource.homeToDock
+        state.otherTarget = if (dockTarget == null) null else { window, release, cancel ->
+            val key = state.liftedKey
+            val item = key?.let { byKey[it] }
+            when {
+                key == null || item == null || state.isExternalDrag -> false
+                !release -> { dockTarget.moved(item.key, item, window); dockTarget.contains(window) }
+                else -> dockTarget.release(item.key, item, window, cancel)
+            }
+        }
+        state.onDropOutside = { key ->
+            // Belt and braces: over the dock never removes.
+            if (state.dragPoint?.let(state::toWindow)?.let { dockTarget?.contains(it) } != true) {
+                homeActions.onRemove(key, byKey[key]?.label.orEmpty())
+            }
+        }
+        // Over the bar's remove button (#99), or clearly off the page (past the sides): outside,
+        // which removes a Home item and cancels one dragged in. Something new can't land on a full page:
+        // anywhere is outside (the edge still carries it on).
         state.outsideTest = { p, size ->
             (full && state.isExternalDrag && state.liftedKey !in byKey) ||
-                p.y < bandPx || p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx
+                state.toWindow(p)?.let(dragSource.trash::contains) == true ||
+                p.x < -sidePx || p.x > size.width + sidePx || p.y > size.height + belowPx
         }
         // Only the page on screen takes a drag from search (or one carried over from another page).
         DisposableEffect(state, dragSource, isCurrent) {
@@ -500,7 +676,7 @@ fun FreeArrangeHome(
                     val point = state.dragPoint
                     val size = state.containerSize
                     when {
-                        point == null || size == null || point.y < bandPx -> 0
+                        point == null || size == null -> 0
                         point.x < edgePx -> -1
                         point.x > size.width - edgePx -> 1
                         else -> 0
@@ -517,6 +693,25 @@ fun FreeArrangeHome(
         val dragging = state.liftedKey != null
         val external = state.isExternalDrag
         LaunchedEffect(dragging, isCurrent) { if (isCurrent) pages?.onDragging(dragging) }
+        // The bar's button turns into the remove target while something is dragged on this page (#99).
+        val overTrash = dragging && state.dragPoint?.let(state::toWindow)?.let(dragSource.trash::contains) == true
+        val fullForNew = full && external && state.liftedKey !in byKey
+        SideEffect {
+            if (isCurrent) {
+                dragSource.homeItemDragging = dragging && !external
+                dragSource.trash.active = dragging
+                dragSource.trash.over = overTrash
+                dragSource.fullForNew = fullForNew
+            }
+        }
+        DisposableEffect(isCurrent) {
+            onDispose {
+                if (isCurrent) {
+                    dragSource.trash.active = false
+                    dragSource.homeItemDragging = false
+                }
+            }
+        }
 
         Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
             // A quiet outline of the page while something is dragged in from search: drop it here.
@@ -524,7 +719,7 @@ fun FreeArrangeHome(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = HomeSideMargin / 2, end = HomeSideMargin / 2, top = DropBandHeight + 4.dp)
+                        .padding(start = HomeSideMargin / 2, end = HomeSideMargin / 2, top = 4.dp)
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp)),
                 )
             }
@@ -533,6 +728,31 @@ fun FreeArrangeHome(
             val occupied = shownKeys.take(capacity).map { !isEmptySlotKey(it) }
             val groups = remember(occupied, columns, leftHanded) { slotGridCorners(occupied, columns, leftHanded) }
             val target = state.targetSlot
+        val liftedOwn = state.liftedKey?.takeIf { !external && isCurrent }?.let { k -> byKey[k]?.let { k to it } }
+        if (liftedOwn != null) {
+            val (liftedKey, liftedItem) = liftedOwn
+            val liftedIndex = state.shownKeys.indexOf(liftedKey)
+            val bounds = if (liftedIndex >= 0) state.slotBoundsInWindow(liftedIndex) else null
+            val point = state.dragPoint
+            val liftedShape = slotGridCorners(state.shownKeys.take(capacity).map { !isEmptySlotKey(it) }, columns, leftHanded).getOrElse(liftedIndex) { CardCorners.All }.toShape()
+            SideEffect {
+                dragSource.ghost = if (bounds == null || point == null) null else DragGhost(
+                    item = liftedItem,
+                    bounds = bounds,
+                    offset = state.liftOffset(liftedKey, liftedIndex),
+                    shape = liftedShape,
+                    iconSize = tileIcon,
+                    labels = labels,
+                    leftHanded = leftHanded,
+                    iconEpoch = iconEpoch,
+                    actions = actions,
+                    iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(liftedIndex, columns, leftHanded).column, leftHanded),
+                )
+            }
+        }
+        DisposableEffect(liftedOwn != null) {
+            onDispose { if (liftedOwn != null) dragSource.ghost = null }
+        }
             SharedSlotGrid(
                 count = shownKeys.size,
                 columns = columns,
@@ -572,17 +792,9 @@ fun FreeArrangeHome(
                             .selectedAccent(item.key == selectedKey, tileShape),
                         reorder = SlotReorder(state, key, index, moves),
                     ) {
-                        HomeTile(item, actions, tileIcon, iconEpoch, leftHanded, labels)
+                        HomeTile(item, actions, rowIcon, iconEpoch, leftHanded, labels, NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns, leftHanded).column, leftHanded))
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = dragging,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                DropBand(over = state.isDraggingOutside, cancel = external, full = full && external && state.liftedKey !in byKey)
             }
             if (byKey.isEmpty() && !dragging) {
                 if (homeEmpty) {
@@ -596,7 +808,10 @@ fun FreeArrangeHome(
                     undo = undo,
                     onUndo = homeActions.onUndo,
                     onTimeout = { homeActions.onDismissRemoval(undo.id) },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    // Above the bottom row, on the thumb's side, so it never covers a Home card.
+                    modifier = Modifier
+                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                        .padding(bottom = cellHeight + 8.dp),
                 )
             }
         }
@@ -658,72 +873,52 @@ private fun Modifier.pageMenuOnEmptySpace(state: ReorderState<String>, onMenu: (
     }
 }
 
-/** One item on the home page: its icon with the label under it, over the wallpaper. */
+/**
+ * One item on the home page: its icon, with its name tag beside it at 1 or 2 columns ([iconOnRight]: the
+ * icon on the right, the name on the left). The tile is a filled card, like every other screen; the card
+ * background choice picks the fill.
+ */
 @Composable
-private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean) {
+private fun HomeTile(item: HomeItem, actions: ResultActions, iconSize: Dp, iconEpoch: Int, leftHanded: Boolean, labels: Boolean, iconOnRight: Boolean) {
     val icon by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
-    // The tile is a filled card, like every other screen; the card background choice picks the fill.
     val fill = cardFill(icon)
     val card = fill.fill
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top,
-    ) {
-        ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
+    if (!labels) {
         // Without name tags the slot still gives the screen reader the name.
-        if (!labels) return@Column
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = item.label,
-            color = if (card != null) fill.label else Color.White,
-            style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ItemIcon(item, icon, iconSize, badgeAtStart = !leftHanded, actions, iconEpoch)
+        }
+        return
     }
-}
-
-/** The band at the top while dragging: drop here to remove (or, for an item from search, to cancel). */
-@Composable
-private fun DropBand(over: Boolean, cancel: Boolean, full: Boolean = false) {
-    val palette = LocalSurface.current
-    val fill = if (over) Color(0xFFB3261E) else palette.fill
-    val content = if (over) Color.White else palette.content
     Row(
         Modifier
-            .padding(horizontal = 24.dp, vertical = 6.dp)
-            .height(DropBandHeight - 12.dp)
-            .clip(RoundedCornerShape(50))
-            .background(fill)
-            .then(palette.border?.let { if (over) Modifier else Modifier.border(1.dp, it, RoundedCornerShape(50)) } ?: Modifier)
-            .padding(horizontal = 20.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(if (cancel) R.drawable.ic_close else R.drawable.ic_delete),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(content),
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = when {
-                full -> "This page is full. Rest on an edge for another"
-                cancel && over -> "Let go to cancel"
-                cancel -> "Drop on Home to add. Here to cancel"
-                over -> "Let go to remove"
-                else -> "Drop here to remove"
-            },
-            color = content,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val label: @Composable () -> Unit = {
+            Text(
+                text = item.label,
+                modifier = Modifier.weight(1f),
+                color = if (card != null) fill.label else Color.White,
+                style = if (card != null && !fill.labelShadow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelMedium.copy(shadow = LabelShadow),
+                textAlign = if (iconOnRight) TextAlign.End else TextAlign.Start,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (iconOnRight) {
+            label()
+            Spacer(Modifier.width(8.dp))
+            ItemIcon(item, icon, iconSize, badgeAtStart = true, actions, iconEpoch)
+        } else {
+            ItemIcon(item, icon, iconSize, badgeAtStart = false, actions, iconEpoch)
+            Spacer(Modifier.width(8.dp))
+            label()
+        }
     }
 }
 
@@ -752,8 +947,7 @@ private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, m
         modifier
             .padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(palette.fill)
-            .then(palette.border?.let { Modifier.border(1.dp, it, RoundedCornerShape(20.dp)) } ?: Modifier)
+            .cardSurface(palette.fill, RoundedCornerShape(20.dp), palette.border)
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

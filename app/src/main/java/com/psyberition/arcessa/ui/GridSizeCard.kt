@@ -53,8 +53,8 @@ private val PreviewHeight = 168.dp
  * A surface's grid size card in Settings: a small phone mockup showing the grid at the scale it has on
  * this screen, a horizontal wheel for the columns and, where rows can be chosen, a vertical wheel for
  * the rows. Each wheel's first stop is Auto, which replaces the old Auto switches; leaving Auto lands on
- * the size shown on screen (see [GridWheels.settle]). The default stop is ringed and the selection sits
- * in the centre band. The rows wheel sits on the thumb side. Changes apply at once, and every part has a
+ * the numbers 1 up to the screen's maximum, with no separate Auto stop: the ringed default stop reads
+ * "Auto", and picking it picks Auto (see [GridWheels]). The selection sits in the centre band. The rows wheel sits on the thumb side. Changes apply at once, and every part has a
  * fixed size, so the card never changes size when the values do.
  */
 @Composable
@@ -156,29 +156,29 @@ private fun AxisCaption(text: String) {
     )
 }
 
-/** The wheel for one axis of [state], wired to [GridWheels]. */
+/** The wheel for one axis of [state], wired to [GridWheels]. The default stop reads "Auto": picking it picks Auto. */
 @Composable
 private fun AxisWheel(state: GridCardState, axis: WheelAxis, vertical: Boolean, onChange: (GridSpec) -> Unit) {
-    val stops = GridWheels.stops(state, axis)
+    val value = GridWheels.value(state, axis)
+    val stops = GridWheels.displayStops(GridWheels.stops(state, axis), value)
     if (stops.isEmpty()) return
     val max = GridWheels.max(state, axis)
-    val value = GridWheels.value(state, axis)
-    val shown = GridWheels.leaveAuto(state, axis)
-    val default = GridWheels.defaultStop(state, axis)
+    val autoNumber = GridWheels.autoNumber(state, axis)
     val name = if (axis == WheelAxis.Columns) "Columns" else "Rows"
     fun pick(index: Int) {
-        val v = GridWheels.valueAt(index, max)
-        if (v != value || (index == 0) != (value == null)) onChange(GridWheels.spec(state, axis, v))
+        val v = GridWheels.valueAt(index, autoNumber, max)
+        // Only a change is saved.
+        if (v != value) onChange(GridWheels.spec(state, axis, v))
     }
     WheelPicker(
         stops = stops,
-        selected = GridWheels.indexOf(value, max),
+        selected = GridWheels.indexOf(value, autoNumber, max),
         vertical = vertical,
         label = name + ", " + state.surface.label,
-        onSettle = { from, landed -> pick(GridWheels.settle(from, landed, shown, max)) },
+        // A saved fixed default number sits on the Auto stop; a scroll that ends where it began keeps it.
+        onSettle = { from, landed -> if (!(from == landed && value == autoNumber)) pick(landed) },
         onTap = { tapped -> pick(GridWheels.tap(tapped, max)) },
-        stepFrom = { from, up -> GridWheels.step(from, up, shown, max) },
-        isDefault = { it == default },
+        stepFrom = { from, up -> GridWheels.step(from, up, max) },
     )
 }
 
@@ -236,7 +236,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                         val x = 12f + c * cellW
                         val y = top + r * cellH
                         card((x + 3f) * pxPerDp, (y + 3f) * pxPerDp, (cellW - 6f) * pxPerDp, (cellH - 6f) * pxPerDp)
-                        icon((x + cellW / 2) * pxPerDp, (y + cellH / 2 - if (state.labels) 6f else 0f) * pxPerDp, iconDp)
+                        icon((x + cellW / 2) * pxPerDp, (y + cellH / 2) * pxPerDp, iconDp)
                     }
                 }
                 state.surface == GridSurface.Dock -> {
@@ -261,7 +261,7 @@ private fun GridPreview(state: GridCardState, modifier: Modifier = Modifier) {
                     val gap = 6f
                     val margin = 12f
                     val cardW = (wDp - margin * 2 - gap * (columns - 1)) / columns
-                    val cardH = if (state.labels && !tile) maxOf(iconDp, 24f) + 24f else if (!state.labels) iconDp + 24f else iconDp + 4f + 16f + 24f
+                    val cardH = if (state.labels && !tile) maxOf(iconDp, 24f) + 24f else iconDp + 24f
                     var y = 72f
                     while (y + cardH < hDp - 80f) {
                         for (c in 0 until columns) {

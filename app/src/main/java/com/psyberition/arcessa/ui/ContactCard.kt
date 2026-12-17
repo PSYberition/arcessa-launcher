@@ -61,7 +61,6 @@ import com.psyberition.arcessa.data.ContactActionOptions
 import com.psyberition.arcessa.data.LinkedShortcut
 import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.LinkedShortcuts
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -174,6 +173,11 @@ fun ContactCardDialog(
     }
 
     LauncherDialog(onDismiss) {
+        val leftHanded = LocalHandedness.current == Handedness.Left
+        // The photo sits on the thumb side, mirrored for left-handed (#65).
+        val photoOnRight = com.psyberition.arcessa.data.Rename.contactPhotoOnRight(leftHanded).let {
+            if (LocalLayoutDirection.current == LayoutDirection.Rtl) !it else it
+        }
         Column(
             Modifier
                 .heightIn(max = 560.dp)
@@ -181,6 +185,7 @@ fun ContactCardDialog(
                 .padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (photoOnRight) Alignment.CenterEnd else Alignment.CenterStart) {
             Box {
                 Box(
                     Modifier
@@ -201,15 +206,31 @@ fun ContactCardDialog(
                     )
                 }
             }
+            }
             Spacer(Modifier.size(12.dp))
-            Text(
-                contact.name,
+            // Tap the name to choose the contact's name from a picker (#106).
+            var pickerOpen by remember(contact.key) { mutableStateOf(false) }
+            var editRequests by remember(contact.key) { mutableStateOf(0) }
+            InlineRenameName(
+                name = contact.name,
+                original = contact.originalName,
+                onCommit = { vm.renameItem(contact.key, it) },
+                onTap = { pickerOpen = true },
+                editRequests = editRequests,
+                style = dialogTitleStyle(),
                 color = LocalSurface.current.content,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                textAlign = TextAlign.Center,
                 maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
+            if (pickerOpen) {
+                ContactNamePicker(
+                    contact = contact,
+                    linked = linked,
+                    dir = dir,
+                    onPick = { vm.renameItem(contact.key, it); pickerOpen = false },
+                    onCustom = { pickerOpen = false; editRequests++ },
+                    onDismiss = { pickerOpen = false },
+                )
+            }
 
             Spacer(Modifier.size(12.dp))
             for (phone in details.phones) {
@@ -455,8 +476,9 @@ private fun LinkedShortcutRow(
                 .clip(RoundedCornerShape(12.dp))
                 .background(LocalSurface.current.control)
                 .clickable(onClickLabel = openDescription, onClick = onOpen)
-                // One announcement for the whole row: the person and the app, not the two texts apart.
-                .clearAndSetSemantics { contentDescription = openDescription; traversalIndex = 0f }
+                // The row announces the action, the person and the app.
+                // The linked name inside stays its own node, so TalkBack can reach it to rename it (#65).
+                .semantics { contentDescription = openDescription; traversalIndex = 0f }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -465,10 +487,12 @@ private fun LinkedShortcutRow(
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
+                // Linked labels don't rename on tap (#106); a long-press menu title still renames them.
                 Text(
                     label,
                     color = LocalSurface.current.content,
                     style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -539,10 +563,15 @@ private fun LinkedChip(
             KeyIcon(key, vm, 28.dp, fallbackRes = R.drawable.ic_link)
             Spacer(Modifier.width(8.dp))
         }
+        // Linked labels don't rename on tap (#106).
         Text(
             label,
             Modifier.padding(end = 4.dp).widthIn(max = 140.dp),
-            color = LocalSurface.current.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = LocalSurface.current.content,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (onHome != null) {
             val (on, toggle) = onHome
@@ -626,5 +655,39 @@ private fun AvatarImage(key: Any, load: suspend () -> android.graphics.Bitmap) {
         Image(shown, contentDescription = null, modifier = Modifier.size(32.dp))
     } else {
         Spacer(Modifier.size(32.dp))
+    }
+}
+
+/**
+ * The contact card's name picker (#106): the contact's own name, the name of each linked item (a
+ * linked shortcut's own label, such as the name a chat app gives the person), and Custom, which
+ * opens the text field. Picking a name saves it right away. The current choice is marked.
+ */
+@Composable
+private fun ContactNamePicker(
+    contact: ContactEntry,
+    linked: List<String>,
+    dir: Directory,
+    onPick: (String) -> Unit,
+    onCustom: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val own = contact.originalName
+    val options = linked.map { key -> Triple(key, dir.originalLabelOf(key) ?: dir.labelOf(key).orEmpty(), dir.shortcut(key)?.appLabel ?: dir.renameAppOf(key)?.label) }
+    val linkedNames = options.map { it.second }.filter { it.isNotBlank() }
+    val current = contact.name
+    val customCurrent = current != own && current !in linkedNames
+    SettingsDialogFrame(title = "Name", onDismiss = onDismiss) {
+        DialogOptionRow(own, current == own, { onPick("") }, subtitle = "From Contacts") {}
+        for ((key, name, app) in options) {
+            DialogOptionRow(
+                name.ifBlank { app ?: "Linked item" },
+                name.isNotBlank() && current == name && current != own,
+                { onPick(name) },
+                subtitle = app,
+                unavailableReason = if (name.isBlank()) "This link has no name to use" else null,
+            ) {}
+        }
+        DialogOptionRow("Custom", customCurrent, onCustom, subtitle = "Type a name") {}
     }
 }

@@ -24,7 +24,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,12 +54,28 @@ import com.psyberition.arcessa.data.RenderedIcon
 @Composable
 internal fun LauncherDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
+        PassTouchesWhileHeld()
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(DialogShape)
                 .surfaceFill(LocalSurface.current, DialogShape),
         ) { content() }
+    }
+}
+
+/**
+ * While the finger that opened this dialog by a long-press is still down ([MenuHold]), the dialog's window
+ * is not touchable or focusable, so the finger's moves and release go to the item under it (#92).
+ */
+@Composable
+private fun PassTouchesWhileHeld() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val held = MenuHold.fingerDown
+    SideEffect {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
+        val flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (held) window.addFlags(flags) else window.clearFlags(flags)
     }
 }
 
@@ -257,9 +275,11 @@ internal fun DialogTextField(
 /** Error red for destructive actions such as Factory reset. */
 private val DestructiveRed = Color(0xFFB3261E)
 
-/** A pill-shaped text button. [primary] fills it white; [destructive] fills it error red. */
+/**
+ * A pill-shaped text button. [primary] fills it white; [destructive] fills it error red.
+ */
 @Composable
-internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false) {
+internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, iconRes: Int? = null, primary: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onDisabledClick: (() -> Unit)? = null) {
     val surface = LocalSurface.current
     val fg = if (destructive) Color.White else if (primary) surface.primaryContent else surface.content
     val bg = when {
@@ -272,7 +292,14 @@ internal fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = 
             .height(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            // A disabled button with [onDisabledClick] still answers a tap, so it can say why it is disabled.
+            .then(
+                when {
+                    enabled -> Modifier.clickable(onClick = onClick)
+                    onDisabledClick != null -> Modifier.clickable(onClick = onDisabledClick)
+                    else -> Modifier.clickable(enabled = false, onClick = onClick)
+                },
+            )
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,

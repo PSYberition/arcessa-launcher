@@ -329,4 +329,16 @@ class HomeLayoutTest {
         val next = HomeLayout.add(old, "app:c/C#0", none)
         assertEquals("app:a/A#0\napp:b/B#0\napp:c/C#0", HomeLayout.encode(next))
     }
+
+    @Test fun stretchedRowsFillTheWholeGridHeight() {
+        // 5 rows in 640dp: each 128dp, together exactly 640dp, no leftover.
+        assertEquals(128f, HomeGrid.stretchedCellHeight(640f, 5), 0.001f)
+        // Fewer rows than fit stretch further; the rows still add up to the whole height.
+        val rows = 3
+        assertEquals(640f, HomeGrid.stretchedCellHeight(640f, rows) * rows, 0.001f)
+        // A height that doesn't divide evenly is shared exactly too.
+        assertEquals(601f, HomeGrid.stretchedCellHeight(601f, 7) * 7, 0.01f)
+        assertEquals(0f, HomeGrid.stretchedCellHeight(640f, 0), 0f)
+        assertEquals(0f, HomeGrid.stretchedCellHeight(0f, 4), 0f)
+    }
 }

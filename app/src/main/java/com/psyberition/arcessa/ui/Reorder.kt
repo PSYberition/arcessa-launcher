@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -20,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -30,6 +28,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -50,7 +49,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
-import androidx.compose.runtime.withFrameNanos
+import com.psyberition.arcessa.data.HoldGesture
 import com.psyberition.arcessa.data.Reorder
 import com.psyberition.arcessa.data.SlotRect
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +75,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** How much a picked-up slot grows, and how high its shadow is. */
 private const val LIFT_SCALE = 1.08f
+
+/** How much a slot grows once its hold registered and before the finger lifts or drags (#118). */
+private const val HELD_SCALE = 0.04f
 private val LiftShadow = 14.dp
 
 /** The empty slots of a free grid: which keys are empty, and a fresh empty key (each one unique). */
@@ -97,12 +99,28 @@ class ReorderState<K : Any> internal constructor(
     var allowSingle = false
 
     /**
+     * A slot can be picked up and dragged out of the list ([onDragReleased] takes it elsewhere, the dock onto
+     * Home) even when the caller turned reordering off, as in a sorted dock (#90). A drop back in the list
+     * then changes nothing.
+     */
+    var dragOutWhenDisabled = false
+    internal val canLift: Boolean get() = enabled ||
+        (dragOutWhenDisabled && !reorderable && (upstream.size > 1 || (allowSingle && upstream.isNotEmpty())))
+
+    /**
      * Free placement (the Grid home): the keys are every slot of a fixed grid, and [FreeSlots.isEmpty] tells
      * the empty ones. A drag moves nothing else while it lasts: it only marks [targetSlot], and the drop
      * moves the item there, or swaps it with what is there. Null (the default) is a packed list that
      * reflows around the dragged slot.
      */
     var free: FreeSlots<K>? = null
+
+    /**
+     * With [free] placement: while a slot from this list hovers over another item, the items between insert-shift
+     * to preview the insert a drop makes (#126, the dock; #95 previewed a swap). Nothing is saved until the drop.
+     * A drop onto another item then inserts too, and so does a Move action.
+     */
+    var previewSwap = false
 
     /** While dragging with [free] placement: the slot the item would land in, or null (outside, or no room). */
     var targetSlot by mutableStateOf<Int?>(null)
@@ -135,6 +153,17 @@ class ReorderState<K : Any> internal constructor(
     /** The lifted slot isn't drawn here: it is drawn somewhere else while it is carried there. */
     var hideLifted: () -> Boolean = { false }
 
+    /**
+     * Asked while a slot dragged from this list moves and when it is put down, with the finger in window
+     * coordinates ([release] true on the drop, [cancel] when the gesture was cut short). True when another
+     * place under the finger takes it (a Home item over the dock): it is never "outside" there, so a drop
+     * there never removes it, and on a drop that place decides. Null (the default) for lists without one.
+     */
+    var otherTarget: ((windowPoint: Offset, release: Boolean, cancel: Boolean) -> Boolean)? = null
+
+    private fun overOtherTarget(point: Offset): Boolean =
+        otherTarget?.let { other -> toWindow(point)?.let { other(it, false, false) } } == true
+
     /** The slot a free drag would land in: [targetSlot], unless a drag from outside ended over a spot with no room. */
     fun landingSlot(): Int? = targetSlot
 
@@ -156,6 +185,9 @@ class ReorderState<K : Any> internal constructor(
     var pressedKey by mutableStateOf<K?>(null)
         private set
 
+    /** The slot whose hold registered and whose finger is still down without dragging (#118). */
+    private var heldKey by mutableStateOf<K?>(null)
+
     // A finished drag: shown until the caller's list catches up with it, and the slot easing home.
     private var pending: List<K>? = null
     private var pendingBase: List<K>? = null
@@ -164,7 +196,6 @@ class ReorderState<K : Any> internal constructor(
     private var settleJob: Job? = null
     // The slot the user just put down inside the list: it takes its new place at once (see [Reorder.snapsIntoPlace]).
     private var droppedKey by mutableStateOf<K?>(null)
-    private var droppedJob: Job? = null
     /** What the last [drop] decided (see [Reorder.release]); for tests of the release path. */
     internal var lastRelease: Reorder.Release? = null
         private set
@@ -270,6 +301,16 @@ class ReorderState<K : Any> internal constructor(
     /** True when [key] is the slot being dragged. */
     fun isLifted(key: K): Boolean = lifted == key
 
+    /**
+     * Where slot number [index] is laid out, in window coordinates (without the drag offset), or null while it
+     * isn't laid out. For drawing a dragged card somewhere else, above everything.
+     */
+    internal fun slotBoundsInWindow(index: Int): androidx.compose.ui.geometry.Rect? {
+        val slot = slotCoords[index]?.takeIf { it.isAttached } ?: return null
+        val o = slot.localToWindow(Offset.Zero)
+        return androidx.compose.ui.geometry.Rect(o, androidx.compose.ui.geometry.Size(slot.size.width.toFloat(), slot.size.height.toFloat()))
+    }
+
     /** Where the finger of a drag is (container coordinates), or null while nothing is lifted. */
     val dragPoint: Offset? get() = if (lifted != null) pointer else null
 
@@ -310,18 +351,31 @@ class ReorderState<K : Any> internal constructor(
         return key
     }
 
+    /** The drag started from the menu (#92): close the menu that the long-press opened. */
+    var onMenuInterrupted: (() -> Unit)? = null
+
     /** Whether reordering by drag is on at all. */
     val canReorder: Boolean get() = enabled
 
     /** Moves [key] by [delta] places (the accessibility alternative to dragging). False if it can't move that way. */
     fun moveBy(key: K, delta: Int): Boolean {
         if (!enabled) return false
+        // A Move action is not the user's drop: every slot it moves, even one dropped earlier, eases.
+        droppedKey = null
         val list = shownKeys
         val from = list.indexOf(key)
         val to = from + delta
         if (from < 0 || to !in list.indices) return false
-        // Free placement: into the slot, swapping with what is there; nothing else moves.
-        commit(if (free != null) Reorder.swap(list, from, to) else Reorder.move(list, from, to))
+        // Free placement: into the slot; other free grids swap with what is there; nothing else moves.
+        // The dock inserts and shifts (#126); other free grids swap with what is there; nothing else moves.
+        val freeSlots = free
+        commit(
+            when {
+                freeSlots != null && previewSwap -> Reorder.insertShift(list, from, to, freeSlots.isEmpty)
+                freeSlots != null -> Reorder.swap(list, from, to)
+                else -> Reorder.move(list, from, to)
+            },
+        )
         return true
     }
 
@@ -347,6 +401,9 @@ class ReorderState<K : Any> internal constructor(
         return rects
     }
 
+    /** The slot (by number) a point (container coordinates) is over or nearest to, if the slots are laid out. */
+    internal fun slotAtPoint(point: Offset): Int? = slotList()?.let { Reorder.slotAt(point.x, point.y, it) }
+
     /** The key of the slot under [point] (in container coordinates), if the point is really inside one. */
     internal fun keyAt(point: Offset): K? {
         val rects = slotList() ?: return null
@@ -357,7 +414,15 @@ class ReorderState<K : Any> internal constructor(
 
     internal fun press(key: K?) {
         pressedKey = key
+        if (key == null) heldKey = null
     }
+
+    /** The hold registered on [key]: the cue until the finger lifts or the drag starts (#118). */
+    internal fun holdRegistered(key: K) {
+        heldKey = key
+    }
+
+    internal fun isHeld(key: K): Boolean = heldKey == key
 
     internal fun tap(key: K) = onClick(key)
 
@@ -365,7 +430,7 @@ class ReorderState<K : Any> internal constructor(
 
     internal fun pickUp(key: K, point: Offset) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (!enabled) return
+        if (!canLift) return
         val index = shownKeys.indexOf(key)
         val rect = slotRect(index) ?: return
         settleJob?.cancel()
@@ -397,6 +462,13 @@ class ReorderState<K : Any> internal constructor(
             point.x, point.y, 0f, 0f, container.size.width.toFloat(), container.size.height.toFloat(), cancelMarginPx,
         )
         val previous = order
+        if (!external && otherTarget != null && overOtherTarget(point)) {
+            // Over another place that takes it (the dock): this list's preview goes back to how it was.
+            if (order != original) order = original
+            targetSlot = null
+            outside = false
+            return
+        }
         free?.let { slots ->
             // Free placement: nothing moves while dragging; only the slot it would land in is marked.
             // Only the grid's own slots: a key new to the page trails past them in [shownKeys], and its slot
@@ -406,6 +478,9 @@ class ReorderState<K : Any> internal constructor(
             val over = if (away) null else Reorder.slotAt(point.x, point.y, rects)
             val target = over?.let { freeTarget(slots, key, it) }
             if (order == null) order = if (key in original) original else original + key
+            if (previewSwap && !external && enabled) {
+                order = Reorder.insertPreview(original, original.indexOf(key), target, slots.isEmpty)
+            }
             outside = away || (external && target == null)
             if (target != targetSlot) {
                 targetSlot = target
@@ -469,6 +544,20 @@ class ReorderState<K : Any> internal constructor(
             return
         }
         val key = lifted ?: return
+        val other = otherTarget
+        if (other != null && !external && toWindow(pointer)?.let { other(it, true, cancel) } == true) {
+            // Taken by the other place (moved to the dock): it leaves this list, its slot left empty.
+            lifted = null
+            order = null
+            outside = false
+            targetSlot = null
+            settleJob?.cancel()
+            settleKey = null
+            pending = without(key)
+            pendingBase = upstream
+            haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+            return
+        }
         val released = onDragReleased
         if (released != null && !external && released(cancel)) {
             // Taken somewhere else (a dock favorite dropped on Home): it leaves this list, its slot left empty.
@@ -506,8 +595,12 @@ class ReorderState<K : Any> internal constructor(
         targetSlot = null
         val slots = free
         val final = when {
-            cancel || outside -> original
-            slots != null -> if (target == null) original else Reorder.place(original, key, target)
+            cancel || outside || !enabled -> original
+            // Never overwrites an item: one already on the grid moves, a displaced one is relocated (#90).
+            // The dock (#126): an item already in it inserts at the target and shifts the ones between.
+            slots != null && previewSwap && !wasExternal && target != null && key in original ->
+                Reorder.insertShift(original, original.indexOf(key), target, slots.isEmpty)
+            slots != null -> target?.let { Reorder.placeFree(original, key, it, slots.isEmpty, slotDistance()) } ?: original
             else -> order ?: original
         }
         val index = final.indexOf(key)
@@ -529,20 +622,28 @@ class ReorderState<K : Any> internal constructor(
         }
     }
 
-    /** Remembers [key] as just dropped until the layout that puts it in its slot has been placed. */
+    /**
+     * Remembers [key] as just dropped. It stays so until the next drag or Move action starts (see [pickUp],
+     * [beginExternal], [handOff], [moveBy]), not just for the frames that lay the drop out: the store catches up
+     * with a drop later, and in a Dynamic dock that can re-lay the rows out, which must not animate the item
+     * the user put down (#87).
+     */
     private fun markDropped(key: K) {
-        droppedJob?.cancel()
         droppedKey = key
-        droppedJob = scope.launch {
-            // Frame callbacks run before a frame's composition, so three of them leave at least one full
-            // frame in which the new order is recomposed and placed, however the drop fell within a frame.
-            repeat(3) { withFrameNanos { } }
-            droppedKey = null
-        }
     }
 
     /** True when [key] takes its place without easing: it is lifted, or the user just dropped it. */
     internal fun snapsIntoPlace(key: K): Boolean = Reorder.snapsIntoPlace(key, lifted, droppedKey)
+
+    /** How far apart two slots are on screen (centre to centre), or in the list while they aren't laid out. */
+    private fun slotDistance(): (Int, Int) -> Float {
+        val rects = slotList(original.size) ?: return { a, b -> kotlin.math.abs(a - b).toFloat() }
+        return { a, b ->
+            val dx = rects[a].centerX - rects[b].centerX
+            val dy = rects[a].centerY - rects[b].centerY
+            dx * dx + dy * dy
+        }
+    }
 
     /** The list as it was without [key]: a packed list closes the gap, a free grid leaves the slot empty. */
     private fun without(key: K): List<K> {
@@ -667,27 +768,47 @@ private suspend fun <K : Any> AwaitPointerEventScope.gesture(
         null -> Unit
     }
 
-    // Held long enough: the slot lifts. It follows the finger once the finger moves.
+    // Held long enough: the hold registers and the slot lifts as the cue; the menu waits for the release (#118).
+    val hold = HoldGesture()
+    hold.holdReached()
     state.pickUp(key, start)
-    var moved = false
-    while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return
-        if (!change.pressed) {
-            change.consume()
-            when {
-                !moved -> { state.drop(cancel = true); state.longPress(key) }
-                else -> state.drop()
+    state.holdRegistered(key)
+    fun apply(action: HoldGesture.Action, position: Offset) {
+        when (action) {
+            HoldGesture.Action.SHOW_MENU -> {
+                // Let go without moving past the slop: the lift ends and the menu opens.
+                state.drop(cancel = true)
+                state.longPress(key)
             }
-            return
+            HoldGesture.Action.START_DRAG -> {
+                // Moved past the slop: the drag goes on from here, with no menu shown.
+                if (!state.canReorder && !state.dragOutWhenDisabled && state.blockedByCaller) state.blocked()
+                if (state.canLift) state.dragTo(position)
+            }
+            HoldGesture.Action.DRAG_TO -> if (state.canLift || state.isHandedOff) state.dragTo(position)
+            HoldGesture.Action.DROP -> state.drop()
+            HoldGesture.Action.CANCEL_DROP -> state.drop(cancel = true)
+            else -> Unit
         }
-        if (!moved && change.far()) {
-            moved = true
-            if (!state.canReorder && state.blockedByCaller) state.blocked()
+    }
+    try {
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == id }
+            if (change == null) {
+                apply(hold.cancelled(), Offset.Zero)
+                return
+            }
+            if (!change.pressed) {
+                change.consume()
+                apply(hold.released(), change.position)
+                return
+            }
+            val action = hold.moved(change.far())
+            apply(action, change.position)
+            if (hold.phase == HoldGesture.Phase.DRAGGING) change.consume()
         }
-        if (moved && (state.canReorder || state.isHandedOff)) {
-            state.dragTo(change.position)
-            change.consume()
-        }
+    } finally {
+        MenuHold.fingerDown = false
     }
 }
 
@@ -714,17 +835,28 @@ fun <K : Any> ReorderSlot(
     val busy = lifted || state.isSettling(key)
     val lift by animateFloatAsState(if (lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "lift")
     val pressed = state.pressedKey == key && !lifted
+    // The hold registered: the slot grows a little, so the user knows they can drag or release for the menu (#118).
+    val held by animateFloatAsState(if (state.isHeld(key) && !lifted) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "held")
     val press by animateFloatAsState(if (pressed) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "press")
+    val placement = rememberPlacementAnimation()
     Box(
         modifier = Modifier
-            .zIndex(if (busy) 1f else 0f)
+            // The lifted (or settling) slot above everything; a slot easing to a new place (the one a swap
+            // displaced) above the rest, the dropped one included, so it is seen sliding the whole way (#87).
+            .zIndex(
+                when {
+                    busy -> 2f
+                    placement.isMoving -> 1f
+                    else -> 0f
+                },
+            )
             .onPlaced { coords -> state.reportSlot(index, coords) }
-            .animatePlacement(snap = { state.snapsIntoPlace(key) })
+            .then(with(placement) { Modifier.animate(snap = { state.snapsIntoPlace(key) }) })
             .graphicsLayer {
                 val move = state.liftOffset(key, index)
                 translationX = move.x
                 translationY = move.y
-                val scale = 1f + (LIFT_SCALE - 1f) * lift - 0.05f * press
+                val scale = 1f + (LIFT_SCALE - 1f) * lift - 0.05f * press * (1f - held) + HELD_SCALE * held
                 scaleX = scale
                 scaleY = scale
                 alpha = when {
@@ -750,34 +882,58 @@ fun <K : Any> ReorderSlot(
 }
 
 /**
- * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true
- * (the slot is in the user's hand, or the user just dropped it) follows the layout at once. Must be on a direct child of the container.
+ * Eases a slot to its new place when the others shift around it, instead of jumping. [snap] true (the slot is in
+ * the user's hand, or the user just dropped it) follows the layout at once. Must be on a direct child of the
+ * container. [isMoving] is true while it eases, so the slot can be drawn above the others meanwhile (#87).
  */
-private fun Modifier.animatePlacement(snap: () -> Boolean): Modifier = composed {
-    val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf<IntOffset?>(null) }
-    val animated = remember { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
-    var ready by remember { mutableStateOf(false) }
-    this
-        .onPlaced { coords ->
-            val place = coords.positionInParent().round()
+@Stable
+internal class PlacementAnimation(private val scope: CoroutineScope) {
+    private var target: IntOffset? = null
+    private val animated = Animatable(IntOffset.Zero, IntOffset.VectorConverter, visibilityThreshold = IntOffset(1, 1))
+    private var ready by mutableStateOf(false)
+
+    val isMoving: Boolean get() = animated.isRunning
+
+    /**
+     * Read in the placement pass itself, from the place the parent just gave the slot: the frame that lays it out
+     * in a new slot already draws it at its old place, easing from there. Reading it later (after placement, as
+     * an onPlaced callback does) drew one frame in the new slot, then jumped back to ease (#87).
+     */
+    fun Modifier.animate(snap: () -> Boolean): Modifier = this.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            val coords = coordinates
+            if (coords == null) {
+                placeable.place(0, 0)
+                return@layout
+            }
+            // Slots sit on the bottom of their container. When the dock grows upwards while a drag is on (its
+            // unused rows show, #77), every slot's y in the container grows by the same amount while it stays
+            // where it is on screen. Measured from the bottom, that is no move, so nothing eases (#87).
+            val parentHeight = coords.parentLayoutCoordinates?.size?.height ?: 0
+            val place = coords.positionInParent().round().let { IntOffset(it.x, it.y - parentHeight) }
+            val snapNow = snap()
             if (place != target) {
                 val first = target == null
                 target = place
-                // Read now, when the slot is placed, not later when the coroutine runs.
-                val jump = first || snap()
-                scope.launch {
-                    if (jump) {
+                if (first || snapNow) {
+                    scope.launch {
                         animated.snapTo(place)
                         ready = true
-                    } else animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1)))
+                    }
+                } else {
+                    scope.launch { animated.animateTo(place, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))) }
                 }
             }
+            // A snapping slot (lifted, or just dropped) is drawn where it is laid out now; any other is drawn
+            // where its ease has got to, which in the frame of the move is still its old place.
+            placeable.place(Reorder.placementShift(snapNow, ready, animated.value, target))
         }
-        .offset {
-            // A snapping slot (lifted, or just dropped) is drawn where it is laid out now. Reading the snap
-            // here, at draw time, means the frame that first lays it out in its new slot never draws the
-            // stale [animated] position, which the coroutine below only catches up with afterwards.
-            Reorder.placementShift(snap(), ready, animated.value, target)
-        }
+    }
+}
+
+@Composable
+internal fun rememberPlacementAnimation(): PlacementAnimation {
+    val scope = rememberCoroutineScope()
+    return remember { PlacementAnimation(scope) }
 }

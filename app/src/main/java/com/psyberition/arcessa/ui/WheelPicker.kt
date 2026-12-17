@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,7 +77,7 @@ private const val WheelVisible = 3
  * [selected] is the stop index shown; [onSettle] gets the stop index a scroll or fling ended on, and
  * the stop index it started from. [onTap] gets a tapped stop. [stepFrom] maps the stop shown and a
  * direction to the stop one step away (keys, D-pad and TalkBack).
- * The default stop ([isDefault]) is ringed; the selection is the centre band.
+ * The selection is the centre band; no stop is ringed (#98).
  * Laid out left to right in either layout direction, so the order never mirrors.
  */
 @Composable
@@ -90,7 +89,6 @@ internal fun WheelPicker(
     onSettle: (from: Int, landed: Int) -> Unit,
     onTap: (Int) -> Unit,
     stepFrom: (from: Int, up: Boolean) -> Int,
-    isDefault: (WheelStop) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (stops.isEmpty()) return
@@ -142,8 +140,7 @@ internal fun WheelPicker(
                 userScroll = false
                 val landed = centre()
                 settle(from, landed)
-                // The settled value may map elsewhere (leaving Auto lands on the shown size); the wheel then
-                // follows [selected].
+                // The settled value may map elsewhere; the wheel then follows [selected].
                 settleTick++
             }
         }
@@ -189,7 +186,7 @@ internal fun WheelPicker(
                 .focusable()
                 .semantics {
                     contentDescription = label
-                    stateDescription = GridWheels.label(current) + if (isDefault(current)) ", default" else ""
+                    stateDescription = GridWheels.label(current)
                     progressBarRangeInfo = ProgressBarRangeInfo(sel.toFloat(), 0f..(count - 1).toFloat(), count - 2)
                     setProgress { target ->
                         val t = target.roundToInt().coerceIn(0, count - 1)
@@ -215,7 +212,6 @@ internal fun WheelPicker(
             val item: @Composable (Int) -> Unit = { index ->
                 WheelItem(
                     stop = stops[index],
-                    default = isDefault(stops[index]),
                     distance = index - sel,
                     vertical = vertical,
                     onClick = {
@@ -245,9 +241,9 @@ internal fun WheelPicker(
     }
 }
 
-/** One stop: faded away from the centre, ringed when it is the default. */
+/** One stop: faded away from the centre. */
 @Composable
-private fun WheelItem(stop: WheelStop, default: Boolean, distance: Int, vertical: Boolean, onClick: () -> Unit) {
+private fun WheelItem(stop: WheelStop, distance: Int, vertical: Boolean, onClick: () -> Unit) {
     val surface = LocalSurface.current
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -258,14 +254,13 @@ private fun WheelItem(stop: WheelStop, default: Boolean, distance: Int, vertical
     ) {
         Box(
             Modifier
-                .size(if (stop.isAuto) 40.dp else 34.dp)
-                .then(if (default) Modifier.border(2.dp, surface.content.copy(alpha = 0.9f), CircleShape) else Modifier),
+                .size(if (stop.readsAuto) 40.dp else 34.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 GridWheels.label(stop),
                 color = surface.content,
-                fontSize = if (stop.isAuto) 13.sp else 18.sp,
+                fontSize = if (stop.readsAuto) 13.sp else 18.sp,
                 fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.graphicsLayer { alpha = if (distance == 0) 1f else 0.5f },
                 maxLines = 1,

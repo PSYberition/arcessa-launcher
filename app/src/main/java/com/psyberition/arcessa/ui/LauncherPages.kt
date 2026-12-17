@@ -1,6 +1,12 @@
 package com.psyberition.arcessa.ui
 
+import com.psyberition.arcessa.data.SurfaceArea
 import androidx.activity.compose.BackHandler
+import android.widget.Toast
+import androidx.compose.foundation.border
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,10 +36,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,6 +60,7 @@ import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -66,6 +76,7 @@ import com.psyberition.arcessa.data.MinimalHome
 import com.psyberition.arcessa.data.SearchApp
 import com.psyberition.arcessa.data.SearchButtonTap
 import com.psyberition.arcessa.data.searchButtonTap
+import com.psyberition.arcessa.data.searchAppQuery
 
 /**
  * The launcher's main screen: recent launches (apps, contacts, shortcuts), most recent at the
@@ -86,6 +97,8 @@ fun HistoryScreen(
     iconLarge: Boolean,
     searchBarHeight: Dp,
     onOpenDrawer: () -> Unit,
+    /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
+    sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
 ) {
     val directory by viewModel.directory.collectAsState()
@@ -102,7 +115,6 @@ fun HistoryScreen(
 
     val searching = query.isNotBlank()
     val searchResults = remember(directory, query) { if (query.isBlank()) emptyList() else directory.results(query) }
-    val historyMax by viewModel.historyMax.collectAsState()
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     // Grid size and name tags (Settings > Grid size): the list shows history or search results, each with its own.
     val historySpec = grid[GridSurface.History]
@@ -112,7 +124,9 @@ fun HistoryScreen(
     val listColumns = ScreenSpecs.listColumns(listSurface, listSpec, autoSingleColumn, smallestWidth)
     val homeSpec = grid[GridSurface.Home]
     val dockSpec = grid[GridSurface.Dock]
-    val dockSlots = GridSize.clamp(dockSpec.columns, smallestWidth)
+    // Dynamic (#74): the fixed grid is ignored and the cards share the width (see DockGrid.dynamic).
+    val dockDynamic by viewModel.dockDynamic.collectAsState()
+    val dockSlots = if (dockDynamic) null else GridSize.clamp(dockSpec.columns, smallestWidth)
     val dockIconSize = dockSlots?.let { gridIconSize(iconSize, it) } ?: iconSize
 
     // The favorites dock: capped to what fits, hidden when empty.
@@ -131,8 +145,9 @@ fun HistoryScreen(
     // What fits, first slot first; a sorted dock is drawn from the thumb's side.
     // The dock is slots (see [DockSlots]): every slot up to the last filled one, in slot order, never capped;
     // what doesn't fit columns x rows scrolls in the overflow row, so every favorite stays reachable.
-    val dockItems = remember(dockSlotItems) { DockSlots.drawn(dockSlotItems) }
-    val dockGrid = DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
+    // Dynamic packs the favorites (no empty slots); each row is sized on its own and fills the width (5 + 2, not 4 + 3).
+    val dockItems = remember(dockSlotItems, dockDynamic) { DockSlots.drawn(dockSlotItems).let { if (dockDynamic) it.filterNotNull() else it } }
+    val dockGrid = if (dockDynamic) DockGrid.dynamic(dockItems.size, capacity) else DockGrid.of(dockItems.size, dockSlots, dockPerRow, dockRows)
     val dockUsedRows = dockGrid.usedRows
     // An empty dock draws nothing, so its Auto size is what it would have: the columns a row has and its rows.
     val dockDrawnColumns = if (dockItems.isEmpty()) dockPerRow else dockGrid.columns
@@ -148,6 +163,10 @@ fun HistoryScreen(
         dockItems.isNotEmpty() -> dockHeight(dockIconSize, dockSpec.labels, dockUsedRows)
         else -> 0.dp
     }
+
+    // The dock's height while a drag is on, when its empty rows show too (#91).
+    val dockFullRows = DockGrid.fullRows(dockDynamic, dockGrid.rows, dockUsedRows)
+    val dockFullHeight = if (!searching && dockItems.isNotEmpty()) dockHeight(dockIconSize, dockSpec.labels, dockFullRows) else dockHeight
 
     // Minimal home mode: the history is out of sight until a swipe up (or Show history) or until the
     // search bar has the focus (also what brings the history up over the Free arrange home page).
@@ -204,13 +223,28 @@ fun HistoryScreen(
         if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
-    val homeDrag = remember(viewModel) {
+    // A drag in the dock is on (set by the dock), for Home to hold its size meanwhile (#91).
+    val dockDragging = remember { mutableStateOf(false) }
+    val homeDrag = sharedHomeDrag ?: remember(viewModel) {
         HomeDragSource(
             keyOf = { HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
             canStart = viewModel::canAddToHome,
         )
     }
     homeDrag.onAdd = viewModel::addToHome
+    homeDrag.onToast = viewModel::toast
+    // A drag that starts from the menu a long-press opened closes that menu (#92).
+    homeDrag.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
+    // A Grid home item dragged down onto the dock: a move, like dock to Home (the Home cell empties).
+    val homeToDock = remember(viewModel) { HomeToDockTarget() }
+    homeToDock.onToast = viewModel::toast
+    homeToDock.onPlace = { slots, byKey, incoming ->
+        val links = viewModel.directory.value.links
+        val items = slots.map { k -> k?.let { key -> byKey[key] ?: incoming.takeIf { it.key == key } } }
+        viewModel.setFavoriteSlotsFromHome(items)
+        viewModel.removeFromHomeKeepingSlot(incoming)
+    }
+    homeDrag.homeToDock = if (freeArrange) homeToDock else null
     // A favorite dragged out of the dock onto the Home grid (Grid home mode only).
     val dockToHome = remember(homeDrag, viewModel) {
         object : DockToHomeDrag {
@@ -220,8 +254,14 @@ fun HistoryScreen(
                 val grid = viewModel.homeMode.value == HomeMode.Grid
                 val place = DockToHome.drop(grid, homeDrag.dockDragOverHome(), overDock) == DockToHome.Drop.PLACE_ON_HOME
                 val item = homeDrag.item.takeIf { homeDrag.fromDock }
+                // Home holds one copy of each app (#90): an app already there moves to the drop cell, and the
+                // item there takes its old cell. Said out loud, so the dock copy never seems to vanish.
+                val wasOnHome = item != null && viewModel.isOnHome(item)
                 val landed = homeDrag.dockDragEnded(cancel || !place)
-                if (landed && item != null) viewModel.removeFavorite(item)
+                if (landed && item != null) {
+                    viewModel.removeFavorite(item)
+                    if (wasOnHome) viewModel.toast("${item.label} was already on Home, so it moved there")
+                }
                 return landed
             }
         }
@@ -253,6 +293,7 @@ fun HistoryScreen(
             onClick = menuActions.onClick,
             onLongClick = menuActions.onLongClick,
             homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
         )
     }
     val homeActions = remember(viewModel) {
@@ -277,10 +318,13 @@ fun HistoryScreen(
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
+    dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
+    // #114: read the query as it is when the app is picked, not as a lambda captured it earlier.
+    val liveQuery = rememberUpdatedState(query)
     fun runInSearchApp(app: SearchApp) {
-        viewModel.runAppSearch(app, query)
+        viewModel.runAppSearch(app, searchAppQuery(liveQuery.value))
         onQueryChange("")
     }
 
@@ -300,16 +344,26 @@ fun HistoryScreen(
             spacingDp = CardSpacing.value,
             columns = historyColumns,
         )
-        LaunchedEffect(fit) { viewModel.reportHistoryFit(fit) }
-        val limit = History.limit(historyMax, fit)
-        val historyItems = remember(history.items, limit) { history.items.take(limit) }
+        // History always shows what fits on the screen.
+        val historyItems = remember(history.items, fit) { history.items.take(fit.coerceAtLeast(1)) }
         val items = if (searching) searchResults else historyItems
-        // The history scrolls only when it may hold more than fits; search results always scroll.
-        val scrollEnabled = searching || History.scrolls(limit, fit)
+        // History never holds more than fits, so only search results scroll.
+        val scrollEnabled = searching
+
+        // While a drag is on (in the dock, out of it onto Home, or from search onto Home), Home keeps the room for
+        // the dock it had before pickup, so its cells never move or resize mid-drag (#91).
+        val dragOn = dockDragging.value || homeDrag.item != null
+        val heldDock = remember { arrayOfNulls<Dp>(2) }
+        if (!dragOn) {
+            heldDock[0] = dockHeight
+            heldDock[1] = dockFullHeight
+        }
+        val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
+        val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
 
         ListPageFrame(
             searchBarHeight = searchBarHeight,
-            dockHeight = dockHeight,
+            dockHeight = homeDockHeight,
             dock = {
                 if (searching) {
                     SearchAppsBar(
@@ -321,13 +375,17 @@ fun HistoryScreen(
                         onPick = ::runInSearchApp,
                         onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
                     )
-                } else FavoritesDock(
+                } else ProvideAreaSurface(SurfaceArea.Dock) { FavoritesDock(
                     slotItems = dockItems,
                     iconSize = dockIconSize,
                     slots = dockSlots,
                     labels = dockSpec.labels,
-                    rows = dockRows,
-                    perRow = dockPerRow,
+                    rows = if (dockDynamic) dockGrid.rows else dockRows,
+                    perRow = if (dockDynamic) capacity else dockPerRow,
+                    dynamic = dockDynamic,
+                    homeToDock = if (freeArrange) homeToDock else null,
+                    favoriteCapacity = viewModel.favoriteCapacity(),
+                    onDragActive = { dockDragging.value = it },
                     actions = dockActions,
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
@@ -337,10 +395,10 @@ fun HistoryScreen(
                     onReorderBlocked = {
                         viewModel.toast("The dock is sorted by ${dockSort.label.lowercase()}. Choose Custom in Settings to arrange it")
                     },
-                )
+                ) }
             },
             bottomBar = {
-                BottomBar(
+ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                     query = query,
                     onQueryChange = onQueryChange,
                     hint = when {
@@ -356,13 +414,16 @@ fun HistoryScreen(
                     onSearch = {
                         when (searchButtonTap(query, hasTopResult = items.isNotEmpty(), searchAppWhenEmpty = hasDefaultSearchApp)) {
                             SearchButtonTap.OpenTopResult -> items.firstOrNull()?.let(actions.onClick)
-                            SearchButtonTap.DefaultSearchApp -> runDefaultSearch(query) { onQueryChange("") }
+                            SearchButtonTap.DefaultSearchApp -> runDefaultSearch(searchAppQuery(liveQuery.value)) { onQueryChange("") }
                             SearchButtonTap.Nothing -> Unit
                         }
                     },
                     searchDescription = "Open top result or search in the default search app",
                     onFocusChange = { searchFocused = it },
-                )
+                    removeTarget = freeArrange && homeDrag.trash.active,
+                    removeOver = homeDrag.trash.over,
+                    onButtonPlaced = { homeDrag.trash.bounds = it.boundsInWindow() },
+                ) }
             },
         ) { frost, padding ->
             Box(Modifier.fillMaxSize()) {
@@ -379,17 +440,26 @@ fun HistoryScreen(
                         iconSize = iconSize,
                         iconEpoch = iconEpoch,
                         leftHanded = leftHanded,
-                        contentPadding = padding,
+                        // Home keeps clear of the dock's full area, the empty rows it shows while a drag is on
+                        // included, so the dock never covers a Home cell (#91).
+                        contentPadding = if (homeDockFullHeight > homeDockHeight) {
+                            PaddingValues(
+                                top = padding.calculateTopPadding(),
+                                bottom = padding.calculateBottomPadding() + (homeDockFullHeight - homeDockHeight),
+                            )
+                        } else {
+                            padding
+                        },
                         undo = homeRemoval?.let { HomeUndo(it.label, it.id) },
                         selectedKey = selectedKey,
-                        modifier = frost,
+                        modifier = frost.zIndex(if (homeDrag.homeItemDragging) 1f else 0f),
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
-                    ResultList(
+ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                         items = items,
                         actions = actions,
                         iconEpoch = iconEpoch,
@@ -403,7 +473,7 @@ fun HistoryScreen(
                         labels = listSpec.labels,
                         userScrollEnabled = scrollEnabled,
                         selectedKey = selectedKey,
-                    )
+                    ) }
                 }
                 if (searching || historyOverHome) {
                     // Search results, or (Free arrange) the history while the search bar is focused.
@@ -484,6 +554,8 @@ fun AppDrawerScreen(
     searchBarHeight: Dp,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** Grid home: holding an app and moving it carries it onto Home, the way to add it there (#92). */
+    homeDrag: HomeDragSource? = null,
 ) {
     val directory by viewModel.directory.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -499,7 +571,13 @@ fun AppDrawerScreen(
     val pickedKeys = remember(tagBook, editingTag) { editingTag?.let { tagBook.appsWith(it) }.orEmpty() }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    val items = remember(directory, query) { directory.appResults(query) }
+    // Drawer > Exclude favorites: dock favorites are left out (but never while picking apps for a tag).
+    val drawerExcludeFavorites by viewModel.drawerExcludeFavorites.collectAsState()
+    val favoriteKeys by viewModel.favoriteKeys.collectAsState()
+    val items = remember(directory, query, drawerExcludeFavorites, favoriteKeys, editing) {
+        val all = directory.appResults(query)
+        if (drawerExcludeFavorites && !editing) all.filter { it.key !in favoriteKeys.toSet() } else all
+    }
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
@@ -521,7 +599,21 @@ fun AppDrawerScreen(
     BackHandler(enabled = editing, onBack = doneEditing)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
-    val menuActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val baseActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val drawerHomeMode by viewModel.homeMode.collectAsState()
+    val menuActions = if (homeDrag == null || drawerHomeMode != HomeMode.Grid) baseActions else remember(baseActions, homeDrag) {
+        ResultActions(
+            cachedIcon = baseActions.cachedIcon,
+            loadIcon = baseActions.loadIcon,
+            cachedBadge = baseActions.cachedBadge,
+            loadBadge = baseActions.loadBadge,
+            onClick = baseActions.onClick,
+            onLongClick = baseActions.onLongClick,
+            homeDrag = homeDrag,
+            onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null },
+            carryToHome = true,
+        )
+    }
     val actions = if (!editing) menuActions else remember(menuActions, viewModel) {
         ResultActions(
             cachedIcon = menuActions.cachedIcon,
@@ -540,6 +632,8 @@ fun AppDrawerScreen(
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
     val runDefaultSearch = rememberRunDefaultSearch(viewModel)
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
+    // #114: the query as it is when a search app is picked or the search button is tapped.
+    val liveDrawerQuery = rememberUpdatedState(query)
     // The search apps bar, in the same spot above the pill as History's dock.
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
     val capacity = remember(iconLarge) { viewModel.favoriteRowCapacity() }
@@ -563,7 +657,7 @@ fun AppDrawerScreen(
                     actions = actions,
                     iconEpoch = iconEpoch,
                     onPick = { app ->
-                        viewModel.runAppSearch(app, query)
+                        viewModel.runAppSearch(app, searchAppQuery(liveDrawerQuery.value))
                         query = ""
                     },
                     onLongPress = { overlay = Overlay.SearchAppMenu(it.packageName) },
@@ -584,7 +678,7 @@ fun AppDrawerScreen(
                     if (editing) return@BottomBar
                     when (searchButtonTap(query, hasTopResult = items.isNotEmpty(), searchAppWhenEmpty = hasDefaultSearchApp)) {
                         SearchButtonTap.OpenTopResult -> items.firstOrNull()?.let(actions.onClick)
-                        SearchButtonTap.DefaultSearchApp -> runDefaultSearch(query) { query = "" }
+                        SearchButtonTap.DefaultSearchApp -> runDefaultSearch(searchAppQuery(liveDrawerQuery.value)) { query = "" }
                         SearchButtonTap.Nothing -> Unit
                     }
                 },
@@ -611,7 +705,8 @@ fun AppDrawerScreen(
 
 /**
  * Hidden apps only. They can be opened from here, and a long-press unhides one or changes whether
- * it is kept in history. Search filters this list; it is not the launcher's search.
+ * it is kept in history. Typing in the search bar searches the visible apps instead, like the
+ * tagging UI's search, and tapping a result hides it (#125).
  */
 @Composable
 fun HiddenAppsScreen(
@@ -631,12 +726,20 @@ fun HiddenAppsScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var overlay by remember { mutableStateOf<Overlay?>(null) }
-    val items = remember(directory, query) { directory.hiddenResults(query) }
+    // Blank: the hidden apps. Typing: a normal search over the visible apps, which are hide targets.
+    val searching = query.isNotBlank()
+    val items = remember(directory, query) { if (query.isBlank()) directory.hiddenResults(query) else directory.appResults(query) }
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
     val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
-    val drawerSpec = grid[GridSurface.HiddenApps]
-    val drawerColumns = ScreenSpecs.listColumns(GridSurface.HiddenApps, drawerSpec, autoSingleColumn, smallestWidth)
+    // Hidden apps has no grid size of its own: it draws with the app drawer's, and while searching
+    // within it, with the search results'. Its name tags stay its own.
+    val hiddenSurface = ScreenSpecs.hiddenAppsGridSurface(searching = query.isNotBlank())
+    val drawerSpec = grid[hiddenSurface]
+    val drawerColumns = ScreenSpecs.listColumns(hiddenSurface, drawerSpec, autoSingleColumn, smallestWidth)
+    val hiddenLabels = grid[GridSurface.HiddenApps].labels
     val iconSize = if (iconLarge) CardIconSizeLarge else CardIconSize
 
     val back = {
@@ -647,7 +750,25 @@ fun HiddenAppsScreen(
     BackHandler(onBack = back)
     LaunchedEffect(query) { gridState.scrollToItem(0) }
 
-    val actions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    val baseActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Grid)
+    // While searching, a tap (or long-press) hides the app instead of opening it or its menu.
+    val actions = if (!searching) baseActions else remember(baseActions, viewModel, context) {
+        val hide: (HomeItem) -> Unit = { item ->
+            if (item is AppItem) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.hideApp(item.app)
+                Toast.makeText(context, "Hid " + item.label, Toast.LENGTH_SHORT).show()
+            }
+        }
+        ResultActions(
+            cachedIcon = baseActions.cachedIcon,
+            loadIcon = baseActions.loadIcon,
+            cachedBadge = baseActions.cachedBadge,
+            loadBadge = baseActions.loadBadge,
+            onClick = hide,
+            onLongClick = hide,
+        )
+    }
     HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
 
     when (lockDialog) {
@@ -699,16 +820,19 @@ fun HiddenAppsScreen(
 
     ListPageFrame(
         searchBarHeight = searchBarHeight,
+        // While searching, a banner above the search bar says the results are apps a tap hides.
+        dockHeight = if (searching) HideSearchBannerHeight else 0.dp,
+        dock = if (!searching) null else ({ HideSearchBanner() }),
         bottomBar = {
             BottomBar(
                 query = query,
                 onQueryChange = { query = it },
-                hint = "Search hidden apps",
+                hint = "Search apps to hide",
                 buttonDescription = "Back",
                 onButton = back,
                 idleIcon = { RoundButtonGlyph(R.drawable.ic_back) },
                 onSearch = { items.firstOrNull()?.let(actions.onClick) },
-                searchDescription = "Open top hidden app",
+                searchDescription = "Hide top app",
             )
         },
     ) { frost, padding ->
@@ -722,7 +846,7 @@ fun HiddenAppsScreen(
                 modifier = frost,
                 contentPadding = padding,
                 columns = drawerColumns,
-            labels = drawerSpec.labels,
+            labels = hiddenLabels,
                 selectedKey = (overlay as? Overlay.Menu)?.item?.key,
                 arriveOnOpen = true,
             )
@@ -763,9 +887,9 @@ fun HiddenAppsScreen(
             if (items.isEmpty()) {
                 Text(
                     text = if (query.isBlank()) {
-                        "No hidden apps.\nLong-press an app and choose Hide app."
+                        "No hidden apps.\nSearch above to find an app and tap it to hide it."
                     } else {
-                        "No matches."
+                        "No apps to hide match."
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -777,6 +901,34 @@ fun HiddenAppsScreen(
                 )
             }
         }
+    }
+}
+
+private val HideSearchBannerHeight = 44.dp
+
+/** The bar above the hidden drawer's search bar while typing (#125): the results are apps a tap hides. */
+@Composable
+private fun HideSearchBanner() {
+    val surface = LocalSurface.current
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SearchBarSideMargin)
+            .height(HideSearchBannerHeight)
+            .clip(shape)
+            .background(surface.control)
+            .border(2.dp, rememberAccentColor(), shape)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Tap an app to hide it",
+            color = surface.content,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

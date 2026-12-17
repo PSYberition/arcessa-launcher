@@ -32,10 +32,43 @@ enum class GridSurface(val id: String, val label: String, val labelsByDefault: B
 data class GridSpec(val columns: Int? = null, val labels: Boolean = true, val rows: Int? = null)
 
 /** Every surface's [GridSpec]; a surface never changed has Auto columns and its default name tags. */
-data class GridSettings(val specs: Map<GridSurface, GridSpec> = emptyMap()) {
+data class GridSettings(
+    val specs: Map<GridSurface, GridSpec> = emptyMap(),
+    /** The Cards Name tags row (1.6): the app-wide default that a screen on Auto follows. */
+    val cardsLabels: Boolean = NameTags.DEFAULT_ON,
+    /** Each screen's explicit Name tags choice; a screen missing here is Auto (follows [cardsLabels]). */
+    val labelChoices: Map<GridSurface, Boolean> = emptyMap(),
+) {
     operator fun get(surface: GridSurface): GridSpec = specs[surface] ?: GridSpec(null, surface.labelsByDefault)
 
     fun with(surface: GridSurface, spec: GridSpec): GridSettings = copy(specs = specs + (surface to spec))
+
+    /** [surface]'s Name tags choice: true or false, or null for Auto. */
+    fun labelChoice(surface: GridSurface): Boolean? = labelChoices[surface]
+
+    /** Sets [surface]'s Name tags choice (null = Auto) and re-resolves what every screen shows. */
+    fun withLabelChoice(surface: GridSurface, choice: Boolean?): GridSettings =
+        copy(labelChoices = if (choice == null) labelChoices - surface else labelChoices + (surface to choice)).resolveLabels()
+
+    /** Sets the Cards default and re-resolves the screens on Auto. */
+    fun withCardsLabels(on: Boolean): GridSettings = copy(cardsLabels = on).resolveLabels()
+
+    /**
+     * Writes each screen's shown name tags into its spec: its own choice, or the Cards default on Auto.
+     * Hidden apps follows the app drawer (it uses the drawer's grid size); Settings is fixed.
+     */
+    fun resolveLabels(): GridSettings {
+        val drawer = NameTags.effective(labelChoices[GridSurface.Drawer], cardsLabels)
+        val out = GridSurface.entries.associateWith { surface ->
+            val spec = this[surface]
+            when {
+                !surface.configurable -> spec
+                surface == GridSurface.HiddenApps -> spec.copy(labels = drawer)
+                else -> spec.copy(labels = NameTags.effective(labelChoices[surface], cardsLabels))
+            }
+        }
+        return copy(specs = out)
+    }
 }
 
 /** The rules of grid sizes: limits per form factor, the Auto value, icon scaling, and the one-time migration. */
@@ -51,7 +84,7 @@ object GridSize {
     /** The most rows the Grid home's size picker offers; on screen the grid takes no more than fit. */
     const val MAX_HOME_ROWS = 8
 
-    /** From this many columns a card is a tile: the icon with its name under it, instead of beside it. */
+    /** From this many columns a card is a tile: the icon alone, with no name tag (#96: tags only sit beside the icon). */
     const val TILE_MIN_COLUMNS = 3
 
     /** Set once the old "Single column" choice has been turned into per-surface grid sizes. */
@@ -142,6 +175,9 @@ interface GridStore {
     fun getInt(key: String): Int
     fun getBoolean(key: String, default: Boolean): Boolean
     fun edit(block: GridStoreEditor.() -> Unit)
+
+    /** Whether anything at all is stored (any earlier version may have written it). */
+    fun hasAny(): Boolean
 }
 
 interface GridStoreEditor {
@@ -151,14 +187,26 @@ interface GridStoreEditor {
 }
 
 /** Loads and saves [GridSettings], running the one-time migration from the old "Single column" choice first. */
-class GridSettingsStore(private val store: GridStore) {
+class GridSettingsStore(
+    private val store: GridStore,
+    /**
+     * Whether this is an existing install, told by the app from outside the grid settings (an update of the
+     * package, or data stored elsewhere). Null: decide from what is stored here alone.
+     */
+    private val existingInstall: Boolean? = null,
+) {
     /**
      * The saved settings. The first time (no [GridSize.PREF_MIGRATED] yet) the old choice
      * ([singleColumnChoice], null when never set) is written as per-surface grid sizes, then the
      * flag is set so it never runs again and later changes are never overwritten.
      */
     fun load(singleColumnChoice: Boolean?): GridSettings {
+        // Read before the migrations below write their own flags. 1.4.0 never wrote grid_size_migrated, so an
+        // install from before counts as existing when anything was stored, here or elsewhere.
+        val existing = existingInstall == true || store.hasAny()
         migrateHiddenApps()
+        migrateNameTags(existing)
+        migrateNameTagOffDefaults()
         if (!store.getBoolean(GridSize.PREF_MIGRATED, false)) {
             val migrated = GridSize.migrate(singleColumnChoice)
             store.edit {
@@ -169,8 +217,12 @@ class GridSettingsStore(private val store: GridStore) {
                 putBoolean(GridSize.PREF_MIGRATED, true)
             }
         }
+        val cards = store.getBoolean(NameTags.PREF_DEFAULT, NameTags.DEFAULT_ON)
+        val choices = GridSurface.entries
+            .filter { it.configurable && it != GridSurface.HiddenApps && store.contains(GridSize.labelsKey(it)) }
+            .associateWith { store.getBoolean(GridSize.labelsKey(it), it.labelsByDefault) }
         return GridSettings(
-            GridSurface.entries.associateWith { surface ->
+            specs = GridSurface.entries.associateWith { surface ->
                 val fixed = surface.screen.fixedColumns
                 if (fixed != null) {
                     GridSpec(columns = fixed, labels = surface.labelsByDefault)
@@ -182,7 +234,44 @@ class GridSettingsStore(private val store: GridStore) {
                     )
                 }
             },
-        )
+            cardsLabels = cards,
+            labelChoices = choices,
+        ).resolveLabels()
+    }
+
+    /**
+     * 1.6 turned each screen's Name tags into On, Off or Auto (follow Cards). On an install from before,
+     * a screen with no saved choice keeps the default it had (see [NameTags.legacyDefaults]); runs once.
+     */
+    private fun migrateNameTags(existingInstall: Boolean) {
+        if (store.getBoolean(NameTags.PREF_AUTO_MIGRATED, false)) return
+        val cards = store.getBoolean(NameTags.PREF_DEFAULT, NameTags.DEFAULT_ON)
+        val writes = NameTags.legacyDefaults(existingInstall, { store.contains(GridSize.labelsKey(it)) }, cards)
+        store.edit {
+            for ((surface, on) in writes) putBoolean(GridSize.labelsKey(surface), on)
+            putBoolean(NameTags.PREF_AUTO_MIGRATED, true)
+        }
+    }
+
+    /** Beta.6 (#94): the dock and Grid home with no saved Name tags choice get Off saved; runs once. */
+    private fun migrateNameTagOffDefaults() {
+        if (store.getBoolean(NameTags.PREF_OFF_DEFAULTS_MIGRATED, false)) return
+        val writes = NameTags.offDefaults { store.contains(GridSize.labelsKey(it)) }
+        store.edit {
+            for ((surface, on) in writes) putBoolean(GridSize.labelsKey(surface), on)
+            putBoolean(NameTags.PREF_OFF_DEFAULTS_MIGRATED, true)
+        }
+    }
+
+    /** Saves [surface]'s Name tags choice; null (Auto) removes the key. */
+    fun saveLabels(surface: GridSurface, choice: Boolean?) {
+        if (!surface.configurable || surface == GridSurface.HiddenApps) return
+        store.edit { if (choice == null) remove(GridSize.labelsKey(surface)) else putBoolean(GridSize.labelsKey(surface), choice) }
+    }
+
+    /** Saves the Cards Name tags default. */
+    fun saveCardsLabels(on: Boolean) {
+        store.edit { putBoolean(NameTags.PREF_DEFAULT, on) }
     }
 
     /**
@@ -212,7 +301,7 @@ class GridSettingsStore(private val store: GridStore) {
             if (columns == null) remove(GridSize.columnsKey(surface)) else putInt(GridSize.columnsKey(surface), columns)
             val rows = spec.rows
             if (rows == null) remove(GridSize.rowsKey(surface)) else putInt(GridSize.rowsKey(surface), rows)
-            putBoolean(GridSize.labelsKey(surface), spec.labels)
+            // Name tags are saved on their own (saveLabels), so a size change never turns Auto into a fixed choice.
         }
     }
 }

@@ -97,4 +97,52 @@ class ReorderTest {
         // Released outside a list that removes on drop: the slot leaves.
         assertEquals(Reorder.Release.REMOVE, Reorder.release(cancel = false, outside = true, external = false, removesOutside = true))
     }
+    private val gap: (String) -> Boolean = { it.startsWith("_") }
+
+    @Test fun placeFreeMovesAnExistingCopyAndSwapsWhatWasThere() {
+        // Home: Clock, Calculator in the far-right cell. The dock's Calculator dropped on Clock moves Home's copy.
+        val home = listOf("clock", "_1", "_2", "calc")
+        assertEquals(listOf("calc", "_1", "_2", "clock"), Reorder.placeFree(home, "calc", 0, gap))
+    }
+
+    @Test fun placeFreeNewItemTakesAnEmptyCell() {
+        assertEquals(listOf("clock", "calc", "_2"), Reorder.placeFree(listOf("clock", "_1", "_2"), "calc", 1, gap))
+    }
+
+    @Test fun placeFreeNeverOverwritesAnItem() {
+        // A new item dropped on an occupied cell: the item there moves to the nearest empty cell.
+        assertEquals(listOf("calc", "clock", "_2"), Reorder.placeFree(listOf("clock", "_1", "_2"), "calc", 0, gap))
+        assertEquals(listOf("_0", "_1", "b", "calc", "_4", "_5"), Reorder.placeFree(listOf("_0", "_1", "_2", "b", "_4", "_5"), "calc", 3, gap))
+        // On screen, the nearest empty cell can be another one (a cell above in the grid).
+        val far: (Int, Int) -> Float = { a, b -> if (b == 0) 0.5f else kotlin.math.abs(a - b).toFloat() }
+        assertEquals(listOf("b", "_1", "_2", "calc"), Reorder.placeFree(listOf("_0", "_1", "_2", "b"), "calc", 3, gap, far))
+        // No empty cell: the drop is refused rather than deleting something.
+        assertNull(Reorder.placeFree(listOf("clock", "maps"), "calc", 0, gap))
+    }
+
+    @Test fun placeFreeOntoItsOwnCellChangesNothing() {
+        val home = listOf("clock", "_1", "calc")
+        assertEquals(home, Reorder.placeFree(home, "calc", 2, gap))
+    }
+
+    @Test fun placeFreeKeepsEveryItem() {
+        val home = listOf("a", "_1", "b", "c")
+        for (target in home.indices) for (key in listOf("a", "c", "new")) {
+            val out = Reorder.placeFree(home, key, target, gap) ?: continue
+            assertTrue(out.containsAll(listOf("a", "b", "c")))
+            assertEquals(home.size, out.size)
+        }
+    }
+
+    @Test fun freePreviewMovesTheHoveredItemAsideOnly() {
+        val dock = listOf("a", "b", "_2", "c")
+        // Over another favorite: it moves into the dragged one's slot; nothing else moves.
+        assertEquals(listOf("c", "b", "_2", "a"), Reorder.freePreview(dock, 0, 3, gap))
+        // Over an empty slot, its own slot, or away from the dock: nothing moves until the drop.
+        assertEquals(dock, Reorder.freePreview(dock, 0, 2, gap))
+        assertEquals(dock, Reorder.freePreview(dock, 0, 0, gap))
+        assertEquals(dock, Reorder.freePreview(dock, 0, null, gap))
+        // The preview is what the drop commits, so nothing moves again on release (#87).
+        assertEquals(Reorder.placeFree(dock, "a", 3, gap), Reorder.freePreview(dock, 0, 3, gap))
+    }
 }

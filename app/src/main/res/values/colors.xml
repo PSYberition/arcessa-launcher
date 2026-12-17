@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_background">#FFB2C4FF</color>
+
+    <!-- Settings category icon backgrounds (#119). -->
+    <color name="cat_general_bg">#E3D4FF</color>
+    <color name="cat_cards_bg">#FFD9C2</color>
+    <color name="cat_home_bg">#C9EFC9</color>
+    <color name="cat_history_bg">#C6E4FF</color>
+    <color name="cat_dock_bg">#FFE9A8</color>
+    <color name="cat_search_bg">#FFD1E1</color>
+    <color name="cat_drawer_bg">#C4F0EC</color>
+    <color name="cat_defaults_bg">#FFD0D0</color>
+    <color name="cat_system_bg">#D6D9E4</color>
 </resources>

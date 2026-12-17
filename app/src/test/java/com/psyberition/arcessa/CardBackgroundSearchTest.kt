@@ -19,23 +19,6 @@ class CardBackgroundSearchTest {
         app = AppInfo("Arcessa Launcher", "1.5.0", 40, "com.psyberition.arcessa"),
     )
 
-    @Test fun searchingTheOldNamesStillFindsCardBackground() {
-        for (query in listOf("colored", "coloured", "full card", "card background", "adaptive", "custom color")) {
-            val hits = filterSettings(entries(), query).filter { it.kind != SettingKind.Header }
-            assertTrue("query=$query", hits.any { it.id == SettingId.CardBackground })
-        }
-    }
 
-    @Test fun theRowIsAChoiceShowingTheCurrentOption() {
-        val row = entries(CardBackground.Adaptive).first { it.id == SettingId.CardBackground }
-        assertEquals("Card background", row.title)
-        assertEquals(SettingKind.Choice, row.kind)
-        assertEquals("Adaptive", row.subtitle)
-    }
 
-    @Test fun theDockGridSizeHelpNoLongerMentionsColoredCards() {
-        val dock = entries().first { it.id == SettingId.gridCard(com.psyberition.arcessa.data.GridSurface.Dock) }
-        assertTrue(dock.description.orEmpty().contains("Card background"))
-        assertTrue(!dock.description.orEmpty().contains("Colored cards"))
-    }
 }

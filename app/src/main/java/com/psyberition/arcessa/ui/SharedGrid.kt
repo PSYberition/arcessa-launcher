@@ -9,15 +9,16 @@ import com.psyberition.arcessa.data.DockScroll
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -28,7 +29,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.scrollableArea
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -38,7 +44,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -111,6 +116,8 @@ fun <T : Any> SharedGrid(
     fullSpan: (T) -> Boolean = { false },
     columns: Int = 2,
     userScrollEnabled: Boolean = true,
+    /** Settings (#120): show the platform overscroll stretch even when every row fits on screen. */
+    alwaysOverscroll: Boolean = false,
     animateRows: Boolean = false,
     arriveOnOpen: Boolean = false,
     itemContent: @Composable (item: T, iconOnRight: Boolean, corners: CardCorners) -> Unit,
@@ -129,10 +136,23 @@ fun <T : Any> SharedGrid(
             opening = false
         }
     }
+    // #120: Compose only feeds its overscroll effect while the list can scroll either way, so a list
+    // whose rows all fit never stretches. For settings the list's own scrolling is handed to an outer
+    // scrollable area (same reverse direction, same platform overscroll effect) whose state forwards
+    // every delta to the list but always reports that it can scroll, so the stretch runs at both ends.
+    val overscrollModifier = if (alwaysOverscroll) {
+        val overscrollState = remember(state) { AlwaysOverscrollState(state) }
+        Modifier.scrollableArea(
+            state = overscrollState,
+            orientation = Orientation.Vertical,
+            enabled = userScrollEnabled,
+            reverseScrolling = true,
+        )
+    } else Modifier
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.then(overscrollModifier).fillMaxSize(),
         state = state,
-        userScrollEnabled = userScrollEnabled,
+        userScrollEnabled = userScrollEnabled && !alwaysOverscroll,
         reverseLayout = true,
         contentPadding = PaddingValues(
             start = CardHorizontalMargin,
@@ -183,6 +203,23 @@ fun <T : Any> SharedGrid(
             }
         }
     }
+}
+
+/** Forwards scrolling to [list] but always reports it can scroll, so overscroll is always dispatched. */
+private class AlwaysOverscrollState(private val list: LazyListState) : ScrollableState {
+    override suspend fun scroll(scrollPriority: MutatePriority, block: suspend ScrollScope.() -> Unit) =
+        list.scroll(scrollPriority, block)
+
+    override fun dispatchRawDelta(delta: Float): Float = list.dispatchRawDelta(delta)
+
+    override val isScrollInProgress: Boolean
+        get() = list.isScrollInProgress
+
+    override val lastScrolledForward: Boolean
+        get() = list.lastScrolledForward
+
+    override val lastScrolledBackward: Boolean
+        get() = list.lastScrolledBackward
 }
 
 /** A row of the list: one full-width item, or a right item with an optional left neighbour. */
@@ -354,14 +391,33 @@ internal fun SharedSlotGrid(
     rowGap: Dp = 0.dp,
     wrapHeight: Boolean = false,
     scrollOverflow: SlotSizing.Fixed? = null,
+    /**
+     * Dynamic dock (#74): when set, each row is sized on its own ([SlotPlacement.placeDynamic]) at this many
+     * items a row, and every row fills the full width. Null (every other screen) keeps the shared columns.
+     */
+    dynamicRowCapacity: Int? = null,
+    /**
+     * Dynamic dock during a drag (#87): the slot count the rows are sized by, instead of [count], so the rows
+     * keep the sizes they had before pickup while the slots change. Null sizes them by [count].
+     */
+    dynamicSizingCount: Int? = null,
     slotKey: (Int) -> Any = { it },
+    /**
+     * With [wrapHeight], the rows the grid is as tall as; null is every row its slots take. Fewer rows makes
+     * the grid shorter, and the slots of the rows above are placed above it, outside its bounds.
+     */
+    heightRows: Int? = null,
     slot: @Composable (index: Int) -> Unit,
 ) {
     val cols = columns.coerceAtLeast(1)
     val max = maxRows.coerceAtLeast(1)
-    val scrolls = scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
+    val dynamic = dynamicRowCapacity
+    val scrolls = dynamic == null && scrollOverflow != null && SlotPlacement.overflows(count, cols, max)
     val below = if (scrolls) cols * (max - 1) else count
-    val used = if (wrapHeight) SlotPlacement.usedRows(count, cols, max) else 0
+    // The count the Dynamic rows are sized by: [count], or the count before pickup while a drag holds it (#87).
+    val sizedBy = dynamicSizingCount ?: count
+    val allRows = if (dynamic != null) SlotPlacement.dynamicRows(sizedBy, dynamic) else SlotPlacement.usedRows(count, cols, max)
+    val used = if (!wrapHeight) 0 else heightRows?.coerceIn(1, max) ?: allRows
     Layout(
         content = {
             for (i in 0 until below) key(slotKey(i)) { slot(i) }
@@ -380,9 +436,13 @@ internal fun SharedSlotGrid(
         val rowOf = IntArray(measurables.size)
         val placeables = measurables.mapIndexed { i, measurable ->
             if (i < below) {
-                val pos = SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                val pos = if (dynamic != null) {
+                    SlotPlacement.placeDynamic(i, sizedBy, dynamic, leftHanded)
+                } else {
+                    SlotPlacement.place(i, count, cols, max, leftHanded, scrollOverflow != null)
+                }
                 rowOf[i] = pos.row
-                val span = spanOf(sizing, pos.column, cols, width, leftHanded)
+                val span = spanOf(sizing, pos.column, if (dynamic != null) pos.rowColumns else cols, width, leftHanded)
                 val left = span.left.roundToInt()
                 val right = (span.left + span.width).roundToInt()
                 val placeable = measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), cellH))
@@ -466,8 +526,7 @@ internal fun GridSlot(
 ) {
     val look = modifier
         .clip(shape)
-        .then(if (fill != null) Modifier.background(fill) else Modifier)
-        .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
+        .cardSurface(fill, shape, border)
         .then(overlay)
     if (reorder != null) {
         ReorderSlot(
@@ -482,19 +541,12 @@ internal fun GridSlot(
         )
         return
     }
-    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = look
             .semantics { contentDescription = label }
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick?.let { long ->
-                    {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        long()
-                    }
-                },
-            ),
+            .indication(interaction, LocalIndication.current)
+            .holdThenMenuOnRelease(interactionSource = interaction, onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
         content = content,
     )

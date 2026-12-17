@@ -114,6 +114,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** Shows the tutorial [id] if it hasn't been seen yet (for the first time its screen opens). */
     fun showTutorialIfUnseen(id: String) {
+        if (!TutorialStore.TUTORIAL_ENABLED) return // #136: tutorials temporarily disabled
         if (_tutorial.value == null && !tutorials.isSeen(id)) _tutorial.value = id
     }
 
@@ -125,6 +126,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** Settings > System > Replay tutorial: shows the basics tour again. */
     fun replayBasicsTutorial() {
+        if (!TutorialStore.TUTORIAL_ENABLED) return // #136: tutorials temporarily disabled
         tutorials.reset(TutorialStore.BASICS)
         _tutorial.value = TutorialStore.BASICS
     }
@@ -160,8 +162,19 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         },
         visibility.hidden,
         visibility.historyExcluded,
-    ) { catalog, hidden, excluded ->
-        Directory(catalog.apps, catalog.contacts, catalog.shortcuts, catalog.links, hidden, excluded, catalog.deviceSettings)
+        repository.customNamesFlow,
+    ) { catalog, hidden, excluded, names ->
+        // Custom names of contacts, shortcuts and custom links (#65) are laid over the sources here, so
+        // automatic linking and the stored links still see the default names.
+        Directory(
+            catalog.apps,
+            catalog.contacts.map { c -> names[c.key]?.let { c.copy(name = it) } ?: c },
+            catalog.shortcuts.map { s -> names[s.key]?.let { s.withLabel(it) } ?: s },
+            catalog.links.let { l ->
+                l.copy(custom = l.custom.mapValues { (id, link) -> names[ItemKeys.custom(id)]?.let { link.copy(label = it) } ?: link })
+            },
+            hidden, excluded, catalog.deviceSettings,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Directory(emptyList(), emptyList(), emptyList(), LinkState()))
 
     /** The history page: recent launches as cards, built off the main thread whenever something changes. */
@@ -236,7 +249,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * what fits (columns) or what the screen allows (rows).
      */
     fun favoriteCapacity(): Int = DockRows.capacity(
-        dockColumns(repository.gridSettings.value[GridSurface.Dock]),
+        // Dynamic ignores the fixed columns: a row holds what fits.
+        if (repository.dockDynamic.value) favoriteRowCapacity() else dockColumns(repository.gridSettings.value[GridSurface.Dock]),
         dockRowsNow(),
     )
 
@@ -406,6 +420,21 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         favoriteStore.change { Favorites.remove(it, item.historyKey, directory.value.links) }
 
     /**
+     * The dock's slots after a Grid home item was dropped on it: like [setFavoriteSlots], also for a sorted dock,
+     * where the stored slots are the Custom order and the sorted view is drawn from them.
+     */
+    fun setFavoriteSlotsFromHome(slots: List<HomeItem?>) {
+        val links = directory.value.links
+        val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
+        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
+    }
+
+    /** Takes [item] off Home because it moved to the dock: its cell is left empty, with no "Removed" offer. */
+    fun removeFromHomeKeepingSlot(item: HomeItem) {
+        homeStore.change { HomeLayout.remove(it, item.historyKey, directory.value.links).first }
+    }
+
+    /**
      * The dock's slots after a drag or a Move action: [slots] is every slot of the grid on screen (slot 0 in the
      * thumb corner), null where empty. A drop onto an occupied slot swaps; nothing else moves. Favorites not on
      * screen, such as hidden ones, keep their slots when they are free (see [DockSlots.apply]).
@@ -415,7 +444,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (!DockOrder.canReorder(dockSort.value)) return
         val links = directory.value.links
         val keys = slots.map { item -> item?.let { History.canonicalKey(it.historyKey, links) } }
-        favoriteStore.change { DockSlots.apply(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
+        favoriteStore.change { DockSlots.applyReorder(Favorites.normalize(it, links), keys, links, capacity = keys.size) }
     }
 
     // ---- Home page (Settings > Home mode) ----
@@ -734,8 +763,22 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (HomeLayout.prune(current, catalog) != current) homeStore.change { HomeLayout.prune(it, catalog) }
     }
 
-    /** Gives [entry] a custom name, or goes back to its own name if [name] is blank or the original. */
-    fun renameApp(entry: AppEntry, name: String) = repository.setAppName(entry, name)
+
+    /**
+     * Renames the item [key] (an app, contact, shortcut or custom link) from a tap on its name; a blank
+     * [typed] or the default brings the default name back.
+     */
+    fun renameItem(key: String, typed: String) {
+        val dir = directory.value
+        val app = dir.renameAppOf(key)
+        if (app != null) {
+            repository.setAppName(app, typed)
+            return
+        }
+        // Shortcuts and custom links can't be renamed (#106).
+        val original = dir.contact(key)?.originalName ?: return
+        repository.setItemName(key, typed, original)
+    }
 
     /** The user's tags: every tag with the apps that carry it. */
     val tagBook: StateFlow<TagBook> = repository.tags.book
@@ -773,7 +816,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Replaces the user's tags on [entry]. */
     fun setAppTags(entry: AppEntry, tags: List<String>) = repository.setAppTags(entry, tags)
 
-    fun setLargeIcons(large: Boolean) = repository.setLargeIcons(large)
     fun setIconShape(shape: IconShape) = repository.setIconShape(shape)
     fun setForceShape(force: Boolean) = repository.setForceShape(force)
     fun setCardBackground(mode: com.psyberition.arcessa.data.CardBackground) = repository.setCardBackground(mode)
@@ -783,8 +825,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCustomCardColor(color: Int) = repository.setCustomCardColor(color)
 
-    val compactSearchBar: StateFlow<Boolean> = repository.compactSearchBar
-    fun setCompactSearchBar(on: Boolean) = repository.setCompactSearchBar(on)
 
     val forcePortrait: StateFlow<Boolean> = repository.forcePortrait
     fun setForcePortrait(on: Boolean) = repository.setForcePortrait(on)
@@ -808,19 +848,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The most columns any surface may have on this screen. */
     fun maxGridColumns(): Int = GridSize.maxColumns(getApplication<Application>().resources.configuration.smallestScreenWidthDp)
     fun refreshSingleColumnDefault() = repository.refreshSingleColumnDefault()
-    fun refreshLargeIconsDefault() = repository.refreshLargeIconsDefault()
 
     val leftHanded: StateFlow<Boolean> = repository.leftHanded
     fun setLeftHanded(on: Boolean) = repository.setLeftHanded(on)
-
-    val historyMax: StateFlow<Int?> = repository.historyMax
-    fun setHistoryMax(max: Int?) = repository.setHistoryMax(max)
-
-    private val _historyFit = MutableStateFlow<Int?>(null)
-
-    /** How many History entries fit the screen right now (what Max history's Default means); null until the home page has measured it. */
-    val historyFit: StateFlow<Int?> = _historyFit.asStateFlow()
-    fun reportHistoryFit(fit: Int) { _historyFit.value = fit }
 
     val addNewAppsToHistory: StateFlow<Boolean> = repository.addNewAppsToHistory
     fun setAddNewAppsToHistory(on: Boolean) = repository.setAddNewAppsToHistory(on)
@@ -859,6 +889,21 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     val surfaceStyle: StateFlow<SurfaceStyle> = repository.surfaceStyle
     fun setSurfaceStyle(style: SurfaceStyle) = repository.setSurfaceStyle(style)
+
+    val surfaceBorder: StateFlow<Boolean> = repository.surfaceBorder
+    fun setSurfaceBorder(on: Boolean) = repository.setSurfaceBorder(on)
+    val surfaceCustomColor: StateFlow<Int> = repository.surfaceCustomColor
+    fun setSurfaceCustomColor(color: Int) = repository.setSurfaceCustomColor(color)
+    val areaSurfaces: StateFlow<Map<com.psyberition.arcessa.data.SurfaceArea, com.psyberition.arcessa.data.AreaSurface>> = repository.areaSurfaces
+    fun setAreaStyle(area: com.psyberition.arcessa.data.SurfaceArea, style: com.psyberition.arcessa.data.AreaStyle) = repository.setAreaStyle(area, style)
+    fun setAreaCustomColor(area: com.psyberition.arcessa.data.SurfaceArea, color: Int) = repository.setAreaCustomColor(area, color)
+    fun setAreaBorder(area: com.psyberition.arcessa.data.SurfaceArea, on: Boolean?) = repository.setAreaBorder(area, on)
+    val drawerExcludeFavorites: StateFlow<Boolean> = repository.drawerExcludeFavorites
+    fun setDrawerExcludeFavorites(on: Boolean) = repository.setDrawerExcludeFavorites(on)
+    val dockDynamic: StateFlow<Boolean> = repository.dockDynamic
+    fun setDockDynamic(on: Boolean) = repository.setDockDynamic(on)
+    fun setNameTags(surface: GridSurface, choice: Boolean?) = repository.setNameTags(surface, choice)
+    fun setCardsNameTags(on: Boolean) = repository.setCardsNameTags(on)
 
     val defaultSearch: StateFlow<String?> = repository.defaultSearch
     fun setDefaultSearch(key: String) = repository.setDefaultSearch(key)

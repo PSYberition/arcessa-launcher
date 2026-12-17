@@ -42,6 +42,65 @@ object Reorder {
     }
 
     /**
+     * The live preview of a free-grid drag (#95): while the item from slot [from] hovers over slot [target] that
+     * holds another item, that item moves aside into [from] (the swap a drop there makes); over an empty slot, its
+     * own slot or nowhere ([target] null), nothing moves. Only the drop commits it.
+     */
+    fun <T> freePreview(slots: List<T>, from: Int, target: Int?, isEmpty: (T) -> Boolean): List<T> {
+        if (target == null || target == from || from !in slots.indices || target !in slots.indices) return slots
+        if (isEmpty(slots[target])) return slots
+        return swap(slots, from, target)
+    }
+
+    /**
+     * [slots] (a free grid, one key per slot) with the item in slot [from] inserted at slot [to] (#126): the
+     * items in the occupied slots between [from] and [to] each shift one occupied slot toward [from], so their
+     * relative order is kept (A B C D E with A moved to C's slot gives B C A D E, not C B A D E). Empty slots
+     * between them keep their places. Dropping onto an empty slot just moves the item there, as [swap] does.
+     * Bad indexes change nothing.
+     */
+    fun <T> insertShift(slots: List<T>, from: Int, to: Int, isEmpty: (T) -> Boolean): List<T> {
+        if (from !in slots.indices || to !in slots.indices || from == to) return slots
+        if (isEmpty(slots[from]) || isEmpty(slots[to])) return swap(slots, from, to)
+        val places = slots.indices.filter { !isEmpty(slots[it]) }
+        val moved = move(places.map { slots[it] }, places.indexOf(from), places.indexOf(to))
+        return slots.toMutableList().also { next -> places.forEachIndexed { i, place -> next[place] = moved[i] } }
+    }
+
+    /**
+     * The live preview of a dock drag (#126, replacing the #95 swap preview): while the item from slot [from]
+     * hovers over a slot that holds another item, the items insert-shift as the drop will ([insertShift]); over
+     * an empty slot, its own slot or nowhere ([target] null), nothing moves. Only the drop commits it.
+     */
+    fun <T> insertPreview(slots: List<T>, from: Int, target: Int?, isEmpty: (T) -> Boolean): List<T> {
+        if (target == null || target == from || from !in slots.indices || target !in slots.indices) return slots
+        if (isEmpty(slots[target])) return slots
+        return insertShift(slots, from, target, isEmpty)
+    }
+
+    /**
+     * [place] for a free grid that never loses an item (#90). Home holds one copy of each item, so a key already
+     * in [slots] moves there and the item it lands on takes its old slot (a swap). A key new to the grid takes
+     * [target] when it is empty; when [target] holds an item, that item moves to the empty slot nearest to it
+     * ([distance] between two slot numbers; by default how far apart they are in the list) instead of being
+     * overwritten. Null when there is no empty slot for it: the drop can't happen without losing something.
+     */
+    fun <T> placeFree(
+        slots: List<T>,
+        key: T,
+        target: Int,
+        isEmpty: (T) -> Boolean,
+        distance: (Int, Int) -> Float = { a, b -> kotlin.math.abs(a - b).toFloat() },
+    ): List<T>? {
+        if (target !in slots.indices) return null
+        val from = slots.indexOf(key)
+        if (from >= 0) return swap(slots, from, target)
+        if (isEmpty(slots[target])) return slots.toMutableList().also { it[target] = key }
+        val free = slots.indices.filter { it != target && isEmpty(slots[it]) }.minByOrNull { distance(target, it) } ?: return null
+        return slots.toMutableList().also { it[free] = slots[target]; it[target] = key }
+    }
+
+    /**
      * The slot a drag at ([x], [y]) is over: the one containing the point, otherwise the one whose
      * centre is nearest (the gaps between slots belong to their neighbours). Null when there are no slots.
      */

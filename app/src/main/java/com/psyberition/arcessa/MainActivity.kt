@@ -41,10 +41,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.ui.gridIconSize
@@ -55,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
+import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.DockRows
 import com.psyberition.arcessa.data.IconPacks
 import com.psyberition.arcessa.data.Wallpapers
@@ -84,7 +91,6 @@ import com.psyberition.arcessa.ui.HiddenLockActions
 import com.psyberition.arcessa.ui.PinEntryDialog
 import com.psyberition.arcessa.ui.HistoryExcludedDialog
 import com.psyberition.arcessa.ui.BottomBar
-import com.psyberition.arcessa.ui.HistoryMaxDialog
 import com.psyberition.arcessa.ui.LauncherDefaultDialog
 import com.psyberition.arcessa.ui.ASK_LABEL
 import com.psyberition.arcessa.data.ContactAction
@@ -95,13 +101,38 @@ import com.psyberition.arcessa.ui.CardIconSizeLarge
 import com.psyberition.arcessa.ui.cardHeight
 import com.psyberition.arcessa.ui.SearchBarBottomMargin
 import com.psyberition.arcessa.ui.DockGap
-import com.psyberition.arcessa.ui.CreditsPage
+import com.psyberition.arcessa.ui.AboutWindow
+import com.psyberition.arcessa.ui.ProvideAreaSurface
+import com.psyberition.arcessa.ui.LocalSurfaceChoices
+import com.psyberition.arcessa.ui.CategoryDockBar
+import com.psyberition.arcessa.ui.categoryDockHeight
+import com.psyberition.arcessa.ui.FeedbackWindow
+import com.psyberition.arcessa.ui.GridSizeWindow
+import com.psyberition.arcessa.ui.DynamicDockToggle
+import com.psyberition.arcessa.ui.NameTagsWindow
+import com.psyberition.arcessa.ui.SurfaceStyleWindow
+import com.psyberition.arcessa.ui.UpdatesWindow
+import com.psyberition.arcessa.ui.WallpaperWindow
+import com.psyberition.arcessa.ui.settingsOf
+import com.psyberition.arcessa.data.AreaStyle
+import com.psyberition.arcessa.data.CategoryDock
+import com.psyberition.arcessa.data.Feedback
+import com.psyberition.arcessa.data.SearchAppStar
+import com.psyberition.arcessa.data.SettingsCategory
+import com.psyberition.arcessa.data.SurfaceArea
+import com.psyberition.arcessa.data.SurfaceAreas
+import com.psyberition.arcessa.data.SurfaceChoices
+import com.psyberition.arcessa.update.Distribution
+import com.psyberition.arcessa.data.StoreLink
+import com.psyberition.arcessa.ui.installingPackage
 import com.psyberition.arcessa.update.AppUpdater
 import com.psyberition.arcessa.update.Updaters
 import com.psyberition.arcessa.ui.ProvideMotion
 import com.psyberition.arcessa.ui.ResetHistoryDialog
 import com.psyberition.arcessa.ui.FactoryResetDialog
 import com.psyberition.arcessa.data.AppLifecycle
+import com.psyberition.arcessa.data.SettingsBackup
+import com.psyberition.arcessa.data.SettingsBackupStore
 import com.psyberition.arcessa.data.FactoryReset
 import com.psyberition.arcessa.ui.IconPackDialog
 import com.psyberition.arcessa.ui.IconShapeDialog
@@ -113,6 +144,7 @@ import com.psyberition.arcessa.ui.CardBackgroundDialog
 import com.psyberition.arcessa.ui.LocalHandedness
 import com.psyberition.arcessa.ui.Handedness
 import com.psyberition.arcessa.ui.rememberSurfacePalette
+import com.psyberition.arcessa.ui.withBorder
 import com.psyberition.arcessa.ui.SurfaceStyleDialog
 import com.psyberition.arcessa.ui.DockOrderDialog
 import com.psyberition.arcessa.ui.HomeModeDialog
@@ -135,6 +167,8 @@ import com.psyberition.arcessa.ui.ListPageFrame
 import com.psyberition.arcessa.ui.SettingId
 import com.psyberition.arcessa.ui.SettingKind
 import com.psyberition.arcessa.ui.SettingsDialog
+import com.psyberition.arcessa.ui.ImportExportStep
+import com.psyberition.arcessa.ui.ImportExportWindow
 import com.psyberition.arcessa.ui.TagManagerDialog
 import com.psyberition.arcessa.ui.SettingsHandlers
 import com.psyberition.arcessa.ui.SettingsList
@@ -144,7 +178,7 @@ import com.psyberition.arcessa.ui.rememberIconPacks
 import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
 
-private enum class Page { Home, Drawer, Settings, Credits, Hidden, Shortcuts }
+private enum class Page { Home, Drawer, Settings, Hidden, Shortcuts }
 
 /** A PIN prompt waiting for the user: [message] says why, [onResult] gets true once the PIN (or the device lock) was right. */
 private class PinRequest(val message: String, val onResult: (Boolean) -> Unit)
@@ -289,7 +323,6 @@ class MainActivity : FragmentActivity() {
         keepSystemBarIconsLight()
         viewModel.refreshSources()
         viewModel.refreshSingleColumnDefault()
-        viewModel.refreshLargeIconsDefault()
         updater.onResume()
         resumeTick.intValue++
         // Coming back from the uninstall prompt or App info is not "coming home": stay on the current page.
@@ -402,17 +435,35 @@ class MainActivity : FragmentActivity() {
             ArcessaTheme {
               ProvideMotion {
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
+                val surfaceBorder by viewModel.surfaceBorder.collectAsState()
                 val cardIconStyle by viewModel.iconStyle.collectAsState()
                 val customCardColor by viewModel.customCardColor.collectAsState()
+                val topCustomColor by viewModel.surfaceCustomColor.collectAsState()
+                val topAreas by viewModel.areaSurfaces.collectAsState()
                 val leftHanded by viewModel.leftHanded.collectAsState()
                 CompositionLocalProvider(
-                    LocalSurface provides rememberSurfacePalette(surfaceStyle),
+                    LocalSurface provides rememberSurfacePalette(surfaceStyle, topCustomColor).withBorder(surfaceBorder),
+                    LocalSurfaceChoices provides SurfaceChoices(surfaceStyle, topCustomColor, surfaceBorder, topAreas),
                     LocalHandedness provides if (leftHanded) Handedness.Left else Handedness.Right,
-                    LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor),
+                    LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor, topAreas[SurfaceArea.Cards]?.border),
                 ) {
                 val focusManager = LocalFocusManager.current
                 val keyboard = LocalSoftwareKeyboardController.current
                 var page by rememberSaveable { mutableStateOf(Page.Home) }
+                // One drag-onto-Home source for Home and the drawer: a drag that starts in the drawer switches to
+                // Home and goes on there, carried by the box around the pages (#92).
+                val homeDrag = remember(viewModel) {
+                    com.psyberition.arcessa.ui.HomeDragSource(
+                        keyOf = { com.psyberition.arcessa.data.HomeLayout.canonicalKey(it.historyKey, viewModel.directory.value.links) },
+                        canStart = viewModel::canAddToHome,
+                    )
+                }
+                homeDrag.onCarryStart = {
+                    focusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                    page = Page.Home
+                }
+                val pagesCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
                 val hiddenBack = Page.Settings
                 // Screen lock for hidden apps. "Unlocked" lives in the ViewModel, so a rotation keeps
                 // it but a recreated process never shows the list without asking again.
@@ -496,10 +547,9 @@ class MainActivity : FragmentActivity() {
                 }
                 val iconStyle by viewModel.iconStyle.collectAsState()
                 val iconEpoch by viewModel.iconEpoch.collectAsState()
-                val compactSearchBar by viewModel.compactSearchBar.collectAsState()
                 val forcePortrait by viewModel.forcePortrait.collectAsState()
                 LaunchedEffect(forcePortrait) { applyOrientation(forcePortrait) }
-                val barHeight = searchBarHeight(iconStyle.large, compactSearchBar)
+                val barHeight = searchBarHeight(iconStyle.large)
                 val appInfo = remember {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     AppInfo(
@@ -562,14 +612,30 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                Box {
+                Box(
+                    Modifier
+                        .onGloballyPositioned { pagesCoords[0] = it }
+                        // Sees every pointer first, without taking it: the page the drag began on (the drawer) is
+                        // gone, but this box stays in the gesture, so it carries the finger to Home (#92).
+                        .pointerInput(homeDrag) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    if (!homeDrag.carried) continue
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val window = pagesCoords[0]?.takeIf { it.isAttached }?.localToWindow(change.position) ?: change.position
+                                    if (change.pressed) homeDrag.move(window) else homeDrag.endCarried(cancel = false)
+                                }
+                            }
+                        },
+                ) {
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
                     label = "page",
                 ) { target ->
                 when (target) {
-                    Page.Home -> HistoryScreen(
+                    Page.Home -> ProvideAreaSurface(SurfaceArea.Home) { HistoryScreen(
                         viewModel = viewModel,
                         query = query,
                         onQueryChange = { query = it },
@@ -578,6 +644,7 @@ class MainActivity : FragmentActivity() {
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
+                        sharedHomeDrag = homeDrag,
                         onOpenDrawer = {
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
@@ -588,20 +655,21 @@ class MainActivity : FragmentActivity() {
                             keyboard?.hide()
                             page = Page.Settings
                         },
-                    )
-                    Page.Drawer -> AppDrawerScreen(
+                    ) }
+                    Page.Drawer -> ProvideAreaSurface(SurfaceArea.Drawer) { AppDrawerScreen(
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
                         searchBarHeight = barHeight,
                         onBack = { page = Page.Home },
+                        homeDrag = homeDrag,
                         onOpenSettings = {
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
                             page = Page.Settings
                         },
-                    )
-                    Page.Hidden -> if (!hiddenVisible) Unit else HiddenAppsScreen(
+                    ) }
+                    Page.Hidden -> if (!hiddenVisible) Unit else ProvideAreaSurface(SurfaceArea.Drawer) { HiddenAppsScreen(
                         viewModel = viewModel,
                         iconEpoch = iconEpoch,
                         iconLarge = iconStyle.large,
@@ -635,7 +703,7 @@ class MainActivity : FragmentActivity() {
                             setHiddenUnlocked(false)
                             page = hiddenBack
                         },
-                    )
+                    ) }
                     Page.Settings -> {
                         val resume = resumeTick.intValue
                         SettingsScreen(
@@ -644,7 +712,6 @@ class MainActivity : FragmentActivity() {
                             isDefaultLauncher = remember(resume) { isDefaultLauncher() },
                             resumeTick = resume,
                             onBack = { page = Page.Home },
-                            onOpenCredits = { page = Page.Credits },
                             onSetDefault = ::openDefaultLauncherSettings,
                             onToggleContacts = ::toggleContacts,
                             onOpenShortcuts = { page = Page.Shortcuts },
@@ -657,9 +724,9 @@ class MainActivity : FragmentActivity() {
                             hiddenPinSet = hiddenPinSet,
                             deviceSecureForReset = deviceSecure,
                             backgroundCount = backgroundCount.intValue,
-                            compactSearchBar = compactSearchBar,
                             barHeight = barHeight,
                             surfaceStyle = surfaceStyle,
+                            surfaceBorder = surfaceBorder,
                             updater = updater,
                         )
                     }
@@ -669,14 +736,14 @@ class MainActivity : FragmentActivity() {
                         onToggleGlobal = ::toggleShortcuts,
                         onBack = { page = Page.Settings },
                     )
-                    Page.Credits -> {
-                        BackHandler { page = Page.Settings }
-                        CreditsPage(
-                            app = appInfo,
-                            onBack = { page = Page.Settings },
-                        )
-                    }
                 }
+                }
+                // A Home card being dragged is drawn here, above Home, the dock and the bar, which it would
+                // otherwise be drawn behind.
+                ProvideAreaSurface(SurfaceArea.Home) {
+                    com.psyberition.arcessa.ui.DragGhostLayer(homeDrag.ghost) {
+                        pagesCoords[0]?.takeIf { it.isAttached }?.localToWindow(androidx.compose.ui.geometry.Offset.Zero) ?: androidx.compose.ui.geometry.Offset.Zero
+                    }
                 }
                 // Keep the update prompt above the search pill, the dock spot above it and the keyboard / navigation bar.
                 val promptBottomInset = WindowInsets.ime.union(WindowInsets.navigationBars)
@@ -790,7 +857,6 @@ private fun SettingsScreen(
     isDefaultLauncher: Boolean,
     resumeTick: Int,
     onBack: () -> Unit,
-    onOpenCredits: () -> Unit,
     onSetDefault: () -> Unit,
     onToggleContacts: () -> Unit,
     onOpenShortcuts: () -> Unit,
@@ -802,9 +868,9 @@ private fun SettingsScreen(
     hiddenPinSet: Boolean,
     deviceSecureForReset: Boolean,
     backgroundCount: Int,
-    compactSearchBar: Boolean,
     barHeight: Dp,
     surfaceStyle: SurfaceStyle,
+    surfaceBorder: Boolean,
     updater: AppUpdater,
 ) {
     val context = LocalContext.current
@@ -832,26 +898,8 @@ private fun SettingsScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
-    // The Factory reset dialog needs the hidden-apps lock first. It is saved with the dialog, so a restored
-    // activity (process death) opens it again only if the lock was passed in this visit; otherwise it closes.
-    // In the ViewModel, so a rotation keeps it but a recreated process does not.
-    val factoryResetPassed = viewModel.factoryResetAuthorized
-    LaunchedEffect(Unit) {
-        if (dialog == SettingsDialog.FactoryReset && !factoryResetPassed &&
-            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
-        ) {
-            dialog = null
-        }
-    }
-    // Leaving the app closes the Factory reset dialog when a hidden-apps lock applies, so coming back
-    // can't confirm it without passing the lock again.
-    LaunchedEffect(backgroundCount) {
-        if (backgroundCount > 0 && dialog == SettingsDialog.FactoryReset &&
-            HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)
-        ) {
-            dialog = null
-        }
-    }
+    // #124: the Factory reset dialog is only the confirmation and is shown before any lock, so it may be
+    // restored or kept when the app leaves the foreground: confirming Reset still asks for the lock.
     val gridState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The photo picked for the wallpaper, waiting for the Home / Lock / Both choice.
@@ -868,8 +916,6 @@ private fun SettingsScreen(
     val dockSort by viewModel.dockSort.collectAsState()
     val homeMode by viewModel.homeMode.collectAsState()
     val addNewAppsToHistory by viewModel.addNewAppsToHistory.collectAsState()
-    val historyMax by viewModel.historyMax.collectAsState()
-    val historyFit by viewModel.historyFit.collectAsState()
     val launcherDefaults by viewModel.launcherDefaults.collectAsState()
     val callDefaultLabel = remember(launcherDefaults.call) { launcherDefaults.call?.let(viewModel::packageLabel) ?: ASK_LABEL }
     val messageDefaultLabel = remember(launcherDefaults.message) { launcherDefaults.message?.let(viewModel::packageLabel) ?: ASK_LABEL }
@@ -893,7 +939,7 @@ private fun SettingsScreen(
     val dockShown = viewModel.dockShownSize
     val dockShownColumns = dockShown?.first
     val dockShownRows = dockShown?.second
-    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large, style.coloredCards) {
+    val gridEnv = remember(smallestWidth, autoSingleColumn, dockRows, dockRowsAuto, dockRowsMax, dockFitPerRow, homeShownColumns, homeShownRows, dockShownColumns, dockShownRows, style.large) {
         GridEnv(
             maxColumns = viewModel.maxGridColumns(),
             smallestWidthDp = smallestWidth,
@@ -907,7 +953,6 @@ private fun SettingsScreen(
             dockShownColumns = dockShownColumns,
             dockShownRows = dockShownRows,
             largeIcons = style.large,
-            coloredCards = style.coloredCards,
         )
     }
     val leftHanded by viewModel.leftHanded.collectAsState()
@@ -924,19 +969,41 @@ private fun SettingsScreen(
             DeviceProfile(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion, smallestWidthDp),
         )
     }
-    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, historyMax, historyFit, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode) {
+    val surfaceCustomColor by viewModel.surfaceCustomColor.collectAsState()
+    val areaSurfaces by viewModel.areaSurfaces.collectAsState()
+    val drawerExcludeFavorites by viewModel.drawerExcludeFavorites.collectAsState()
+    val dockDynamic by viewModel.dockDynamic.collectAsState()
+    val surfaces = remember(surfaceStyle, surfaceCustomColor, surfaceBorder, areaSurfaces, customCardColor) {
+        SurfaceChoices(surfaceStyle, surfaceCustomColor, surfaceBorder, areaSurfaces)
+    }
+    val updatesSummary = "Version " + app.versionName + "  ·  " + Distribution.NAME
+    val starredSearch = defaultSearchTarget?.label
+    val searchAppsLine = searchAppsSummary + (if (starredSearch != null) "  ·  ★ " + starredSearch else "")
+    val all = remember(tagsSummary, isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, forcePortrait, gridSettings, gridEnv, leftHanded, excludeFavorites, surfaces, defaultSearchLabel, searchAppsLine, callDefaultLabel, messageDefaultLabel, hiddenSummary, excludedSummary, forcePortraitUnavailable, addNewAppsToHistory, dockSort, homeMode, drawerExcludeFavorites, dockDynamic) {
         buildSettingEntries(
-            isDefaultLauncher, iconPackLabel, style, app, contactsOn, shortcutsOn, shortcutsAccess, shortcutsSummary, deviceSettingsOn, compactSearchBar,
-            forcePortrait, gridSettings, leftHanded, excludeFavorites, historyMax, surfaceStyle, defaultSearchLabel, searchAppsSummary, updateRows,
-            historyFit, callDefaultLabel, messageDefaultLabel, tagsSummary, hiddenSummary, excludedSummary,
-            forcePortraitUnavailable,
-            addNewAppsToHistory,
-            dockSort.label,
-            homeMode.label,
-            gridEnv,
+            isDefaultLauncher = isDefaultLauncher, iconPackLabel = iconPackLabel, style = style, app = app,
+            contactsEnabled = contactsOn, shortcutsEnabled = shortcutsOn, shortcutsAccess = shortcutsAccess, shortcutsSummary = shortcutsSummary,
+            deviceSettingsEnabled = deviceSettingsOn, forcePortrait = forcePortrait, gridSettings = gridSettings, leftHanded = leftHanded,
+            excludeFavorites = excludeFavorites, surfaceStyle = surfaceStyle, defaultSearchLabel = defaultSearchLabel,
+            searchAppsSummary = searchAppsLine, updatesSummary = updatesSummary,
+            callDefaultLabel = callDefaultLabel, messageDefaultLabel = messageDefaultLabel, tagsSummary = tagsSummary,
+            hiddenAppsSummary = hiddenSummary, historyExcludedSummary = excludedSummary,
+            forcePortraitUnavailableReason = forcePortraitUnavailable, addNewAppsToHistory = addNewAppsToHistory,
+            dockOrderLabel = dockSort.label, homeModeLabel = homeMode.label, gridEnv = gridEnv, surfaceBorder = surfaceBorder,
+            surfaces = surfaces, drawerExcludeFavorites = drawerExcludeFavorites, dockDynamic = dockDynamic,
+            importExport = true,
         )
     }
-    val visible = remember(all, query) { filterSettings(all, query) }
+    // Browsing shows one category; searching searches every category, filtered by the categories tapped.
+    var browseId by rememberSaveable { mutableStateOf(SettingsCategory.General.id) }
+    val browse = SettingsCategory.byId(browseId) ?: SettingsCategory.General
+    var filterIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val filters = remember(filterIds) { filterIds.mapNotNull { SettingsCategory.byId(it) }.toSet() }
+    val searching = query.isNotBlank()
+    val visible = remember(all, query, browse, filters) { if (query.isBlank()) settingsOf(all, browse) else filterSettings(all, query, filters) }
+    // The row whose context window is open (Surface style, Name tags, Grid size, Wallpaper, Updates, Send feedback, About).
+    var windowId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     val topSetting = remember(visible, query) {
         if (query.isBlank()) null else visible.firstOrNull { it.kind != SettingKind.Header }
     }
@@ -949,6 +1016,7 @@ private fun SettingsScreen(
     val settingsFocus by viewModel.settingsFocus.collectAsState()
     LaunchedEffect(settingsFocus, visible) {
         val target = settingsFocus ?: return@LaunchedEffect
+        all.firstOrNull { it.id == target }?.let { if (query.isBlank() && it.category != browse) browseId = it.category.id }
         val index = visible.indexOfFirst { it.id == target }
         if (index >= 0) gridState.scrollToItem(index)
         if (index >= 0 || query.isNotBlank()) viewModel.consumeSettingsFocus()
@@ -960,15 +1028,6 @@ private fun SettingsScreen(
             selected = iconPack,
             onSelect = {
                 viewModel.setIconPack(it)
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        SettingsDialog.HistoryMax -> HistoryMaxDialog(
-            current = historyMax,
-            fit = historyFit,
-            onSave = {
-                viewModel.setHistoryMax(it)
                 dialog = null
             },
             onDismiss = { dialog = null },
@@ -1041,9 +1100,20 @@ private fun SettingsScreen(
         SettingsDialog.FactoryReset -> FactoryResetDialog(
             forgotPinHint = HiddenAppsLock.factoryResetForgotPinHint(hiddenLockMode, deviceSecureForReset, hiddenPinSet),
             onConfirm = {
+                // #124: the confirmation comes first; the lock is asked only after Reset is confirmed.
+                // Cancelling the lock prompt resets nothing.
                 dialog = null
-                FactoryReset.wipeAll(context)
-                AppLifecycle.restart(context)
+                if (HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)) {
+                    verifyHiddenLock("Confirm it's you to factory reset Arcessa") { ok ->
+                        if (ok) {
+                            FactoryReset.wipeAll(context)
+                            AppLifecycle.restart(context)
+                        }
+                    }
+                } else {
+                    FactoryReset.wipeAll(context)
+                    AppLifecycle.restart(context)
+                }
             },
             onDismiss = { dialog = null },
         )
@@ -1061,8 +1131,16 @@ private fun SettingsScreen(
             apps = searchCatalog,
             enabled = enabledSearchApps,
             vm = viewModel,
-            onToggle = { app, on -> viewModel.setSearchAppEnabled(app.packageName, on) },
+            onToggle = { app, on ->
+                val reason = SearchAppStar.disableBlockedReason(app.packageName, on, defaultSearchTarget?.takeIf { it.key == app.key }?.let { app.packageName })
+                if (reason != null) toast(reason) else viewModel.setSearchAppEnabled(app.packageName, on)
+            },
             onDismiss = { dialog = null },
+            starredKey = defaultSearchTarget?.key,
+            onStar = { app ->
+                if (SearchAppStar.enableOnStar(app.packageName, enabledSearchApps)) viewModel.setSearchAppEnabled(app.packageName, true)
+                viewModel.setDefaultSearch(app.key)
+            },
         )
         SettingsDialog.HistoryExcluded -> HistoryExcludedDialog(
             // Hidden apps are left out: this dialog is reachable without the hidden-apps lock.
@@ -1104,12 +1182,54 @@ private fun SettingsScreen(
         null -> Unit
     }
 
+    // System > Import / Export (#72): the system file picker saves and opens the settings file. No permission needed.
+    val backupStore = remember { SettingsBackupStore(context) }
+    // The text of a settings file that was read and checked, waiting for the import to be confirmed.
+    var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
+    var importStep by rememberSaveable { mutableStateOf<ImportExportStep?>(null) }
+    fun backupFailed(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val exportSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SettingsBackup.MIME)) { uri ->
+        if (uri != null) {
+            try {
+                val json = backupStore.export(app.versionName)
+                val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("can't open")
+                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                Toast.makeText(context, "Settings exported", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                backupFailed("Couldn't save the settings file")
+            }
+        }
+    }
+    val importSettings = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    // A settings file is small; stop reading one byte past the limit instead of loading a huge file.
+                    readAtMost(stream, MAX_BACKUP_BYTES)?.let { String(it, Charsets.UTF_8) }
+                }
+            } catch (_: Exception) {
+                null
+            } catch (_: StackOverflowError) {
+                null
+            }
+            val checked = text?.let { SettingsBackup.check(it) }
+            if (text == null || checked == SettingsBackup.ReadResult.NotBackup) {
+                backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+            } else if (checked == SettingsBackup.ReadResult.Empty) {
+                backupFailed("This file has no settings in it. Nothing was changed.")
+            } else {
+                pendingImport = text
+                importStep = ImportExportStep.ConfirmImport
+                windowId = SettingId.ImportExport
+            }
+        }
+    }
     val handlers = SettingsHandlers(
         onGrid = { surface, spec ->
             if (surface == GridSurface.Dock) {
                 // The dock's rows keep their own saved value (dock_rows) and an Auto flag; the grid size keys hold the columns.
-                // The wheels start from the size on screen when they leave Auto (see GridWheels.settle), and a
-                // tapped number is the number picked, so the card's spec is saved as it is.
+                // The default stop reads "Auto" and picks Auto; any other stop is the number picked, so the
+                // card's spec is saved as it is.
                 val frozen = spec
                 viewModel.setGridSpec(surface, frozen.copy(rows = null))
                 val rows = frozen.rows
@@ -1123,21 +1243,19 @@ private fun SettingsScreen(
                 viewModel.setGridSpec(surface, spec)
             }
         },
+        onTri = { id, value ->
+            val borderArea = SettingId.surfaceBorderArea(id)
+            val tagsSurface = SettingId.nameTagsSurface(id)
+            when {
+                borderArea != null -> viewModel.setAreaBorder(borderArea, value)
+                tagsSurface != null -> viewModel.setNameTags(tagsSurface, value)
+            }
+        },
         onClick = { id ->
             when (id) {
                 SettingId.Reload -> AppLifecycle.restart(context)
-                SettingId.FactoryReset ->
-                    if (HiddenAppsLock.factoryResetNeedsLock(hiddenLockMode, deviceSecureForReset, hiddenPinSet)) {
-                        verifyHiddenLock("Confirm it's you to factory reset Arcessa") { ok ->
-                            if (ok) {
-                                viewModel.factoryResetAuthorized = true
-                                dialog = SettingsDialog.FactoryReset
-                            }
-                        }
-                    } else {
-                        viewModel.factoryResetAuthorized = true
-                        dialog = SettingsDialog.FactoryReset
-                    }
+                // #124: show the "Factory reset?" confirmation first; the lock is asked after Reset is confirmed.
+                SettingId.FactoryReset -> dialog = SettingsDialog.FactoryReset
                 SettingId.ReplayTutorial -> {
                     viewModel.replayBasicsTutorial()
                     onBack()
@@ -1145,19 +1263,17 @@ private fun SettingsScreen(
                 SettingId.DefaultLauncher -> onSetDefault()
                 SettingId.IconPack -> dialog = SettingsDialog.IconPack
                 SettingId.IconShape -> dialog = SettingsDialog.IconShape
-                SettingId.HistoryMax -> dialog = SettingsDialog.HistoryMax
                 SettingId.DefaultCall -> dialog = SettingsDialog.DefaultCall
                 SettingId.DefaultMessage -> dialog = SettingsDialog.DefaultMessage
-                SettingId.SurfaceStyle -> dialog = SettingsDialog.SurfaceStyle
+                SettingId.SurfaceStyle -> windowId = id
+                SettingId.SurfaceBorder -> viewModel.setSurfaceBorder(!surfaceBorder)
                 SettingId.DefaultSearch -> dialog = SettingsDialog.DefaultSearch
                 SettingId.SearchApps -> dialog = SettingsDialog.SearchApps
                 SettingId.Tags -> dialog = SettingsDialog.Tags
-                SettingId.LargeIcons -> viewModel.setLargeIcons(!style.large)
                 SettingId.ForceShape -> viewModel.setForceShape(!style.force)
-                SettingId.CardBackground -> dialog = SettingsDialog.CardBackground
-                SettingId.CompactSearchBar -> viewModel.setCompactSearchBar(!compactSearchBar)
+                SettingId.CardBackground -> windowId = id
                 // Ignored while the device can't support it (the row is shown disabled).
-                SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait)
+                SettingId.ForcePortrait -> if (forcePortraitUnavailable == null) viewModel.setForcePortrait(!forcePortrait) else toast(forcePortraitUnavailable)
                 SettingId.LeftHanded -> viewModel.setLeftHanded(!leftHanded)
                 SettingId.ChangeWallpaper -> {
                     onLeaveForSystemScreen()
@@ -1185,25 +1301,183 @@ private fun SettingsScreen(
                 SettingId.Contacts -> onToggleContacts()
                 SettingId.Shortcuts -> onOpenShortcuts()
                 SettingId.DeviceSettings -> viewModel.setDeviceSettingsEnabled(!deviceSettingsOn)
-                SettingId.About -> onOpenCredits()
+                SettingId.About, SettingId.Wallpaper, SettingId.Updates, SettingId.SendFeedback -> windowId = id
+                SettingId.ImportExport -> {
+                    importStep = if (backupStore.noticeHidden()) ImportExportStep.Menu else ImportExportStep.Notice
+                    windowId = id
+                }
+                SettingId.CardsNameTags -> viewModel.setCardsNameTags(!gridSettings.cardsLabels)
+                SettingId.DrawerExcludeFavorites -> viewModel.setDrawerExcludeFavorites(!drawerExcludeFavorites)
                 else -> {
-                    val tagsSurface = SettingId.nameTagsSurface(id)
-                    if (tagsSurface != null) {
-                        viewModel.setGridSpec(tagsSurface, gridSettings[tagsSurface].copy(labels = !gridSettings[tagsSurface].labels))
-                    } else {
-                        updater.onSettingClick(id)
+                    val borderArea = SettingId.surfaceBorderArea(id)
+                    when {
+                        // #96: a Name tags row disabled at 3+ columns explains why instead of opening.
+                        SettingId.nameTagsSurface(id) != null && all.firstOrNull { it.id == id }?.unavailableReason != null ->
+                            toast(all.first { it.id == id }.unavailableReason!!)
+                        // Border and Name tags rows carry their own three-position toggle (#102); the row itself does nothing.
+                        borderArea != null || SettingId.nameTagsSurface(id) != null -> Unit
+                        SettingId.gridSurface(id) != null || SettingId.surfaceStyleArea(id) != null -> windowId = id
+                        else -> updater.onSettingClick(id)
                     }
                 }
             }
         },
     )
 
+    // The context windows of the rows that have several options.
+    val openWindow = windowId
+    val closeWindow = { windowId = null }
+    when {
+        openWindow == null -> Unit
+        openWindow == SettingId.SurfaceStyle -> SurfaceStyleWindow(
+            area = null,
+            selected = when (surfaceStyle) {
+                SurfaceStyle.Dark -> AreaStyle.Dark
+                SurfaceStyle.Transparent -> AreaStyle.Transparent
+                SurfaceStyle.ForYou -> AreaStyle.ForYou
+                SurfaceStyle.Custom -> AreaStyle.Custom
+            },
+            customColor = surfaceCustomColor,
+            onSelect = { it.style?.let(viewModel::setSurfaceStyle) },
+            onColor = viewModel::setSurfaceCustomColor,
+            onDismiss = closeWindow,
+        )
+        SettingId.surfaceStyleArea(openWindow) != null -> {
+            val area = SettingId.surfaceStyleArea(openWindow)!!
+            val cards = area == SurfaceArea.Cards
+            SurfaceStyleWindow(
+                area = area,
+                selected = if (cards) SurfaceAreas.cardsStyle(style.cardBackground) else surfaces[area].style,
+                customColor = if (cards) customCardColor else surfaces[area].customColor,
+                onSelect = { if (cards) viewModel.setCardBackground(SurfaceAreas.cardBackground(it)) else viewModel.setAreaStyle(area, it) },
+                onColor = { if (cards) viewModel.setCustomCardColor(it) else viewModel.setAreaCustomColor(area, it) },
+                onDismiss = closeWindow,
+            )
+        }
+        SettingId.nameTagsSurface(openWindow) != null -> {
+            val surface = SettingId.nameTagsSurface(openWindow)!!
+            NameTagsWindow(
+                title = all.firstOrNull { it.id == openWindow }?.title ?: "Name tags",
+                choice = gridSettings.labelChoice(surface),
+                cardsDefault = gridSettings.cardsLabels,
+                onSelect = { viewModel.setNameTags(surface, it); windowId = null },
+                onDismiss = closeWindow,
+            )
+        }
+        SettingId.gridSurface(openWindow) != null -> {
+            val entry = all.firstOrNull { it.id == openWindow }
+            val state = entry?.grid
+            if (entry != null && state != null) {
+                val isDock = state.surface == GridSurface.Dock
+                GridSizeWindow(
+                    entry = entry,
+                    state = state,
+                    onChange = { handlers.onGrid(state.surface, it) },
+                    onDismiss = closeWindow,
+                    wheelsEnabled = !(isDock && dockDynamic),
+                    onWheelsBlocked = { toast("Dynamic is on, so the dock sizes its cards to your favorites. Turn Dynamic off to pick a grid") },
+                    extra = if (isDock) {
+                        { DynamicDockToggle(dockDynamic) { viewModel.setDockDynamic(!dockDynamic) } }
+                    } else null,
+                )
+            } else {
+                windowId = null
+            }
+        }
+        openWindow == SettingId.Wallpaper -> WallpaperWindow(
+            onGallery = { windowId = null; handlers.onClick(SettingId.PickWallpaper) },
+            onSystem = { windowId = null; handlers.onClick(SettingId.ChangeWallpaper) },
+            onDismiss = closeWindow,
+        )
+        openWindow == SettingId.Updates -> UpdatesWindow(
+            app, updateRows,
+            onRow = { updater.onSettingClick(it) },
+            onStorePage = {
+                val installer = if (StoreLink.usesInstaller(Distribution.NAME)) installingPackage(context) else null
+                val page = StoreLink.page(Distribution.NAME, installer)
+                val opened = StoreLink.urls(page).any { url ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        true
+                    } catch (_: ActivityNotFoundException) {
+                        false
+                    }
+                }
+                if (!opened) toast(page.failureToast)
+            },
+            onDismiss = closeWindow,
+        )
+        openWindow == SettingId.About -> AboutWindow(app, onDismiss = closeWindow)
+        openWindow == SettingId.SendFeedback -> FeedbackWindow(
+            onBug = {
+                windowId = null
+                val details = feedbackDetails(app)
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Feedback.issueUrl(details))))
+                } catch (_: ActivityNotFoundException) {
+                    toast("No browser found to open GitHub")
+                }
+            },
+            onEmail = {
+                windowId = null
+                val details = feedbackDetails(app)
+                try {
+                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(Feedback.mailto(details))))
+                } catch (_: ActivityNotFoundException) {
+                    toast("No email app found. You can write to " + Feedback.EMAIL)
+                }
+            },
+            onDismiss = closeWindow,
+        )
+        openWindow == SettingId.ImportExport -> ImportExportWindow(
+            step = importStep ?: ImportExportStep.Menu,
+            onNoticeContinue = { dontShowAgain ->
+                if (dontShowAgain) backupStore.hideNotice()
+                importStep = ImportExportStep.Menu
+            },
+            onExport = {
+                windowId = null
+                onLeaveForSystemScreen()
+                try {
+                    exportSettings.launch(SettingsBackup.FILE_NAME)
+                } catch (_: ActivityNotFoundException) {
+                    toast("No file picker found")
+                }
+            },
+            onImport = {
+                windowId = null
+                onLeaveForSystemScreen()
+                try {
+                    importSettings.launch(arrayOf(SettingsBackup.MIME, "text/plain", "application/octet-stream"))
+                } catch (_: ActivityNotFoundException) {
+                    toast("No file picker found")
+                }
+            },
+            onConfirmImport = {
+                windowId = null
+                val text = pendingImport
+                pendingImport = null
+                when (text?.let { backupStore.import(it) }) {
+                    SettingsBackupStore.ImportResult.Ok -> AppLifecycle.restart(context)
+                    SettingsBackupStore.ImportResult.Empty -> backupFailed("This file has no settings in it. Nothing was changed.")
+                    else -> backupFailed("This isn't an Arcessa settings file, or it's damaged. Nothing was changed.")
+                }
+            },
+            onDismiss = { pendingImport = null; closeWindow() },
+        )
+        else -> windowId = null
+    }
+
     ListPageFrame(
         searchBarHeight = barHeight,
         bottomBar = {
             BottomBar(
                 query = query,
-                onQueryChange = { query = it },
+                onQueryChange = {
+                    // A new search starts with no category filter.
+                    if (query.isBlank() && it.isNotBlank()) filterIds = emptyList()
+                    query = it
+                },
                 onSearch = {
                     when (searchButtonTap(query, hasTopResult = topSetting != null, searchAppWhenEmpty = false)) {
                         SearchButtonTap.OpenTopResult -> topSetting?.let { handlers.onClick(it.id) }
@@ -1217,14 +1491,79 @@ private fun SettingsScreen(
                 searchDescription = "Open top setting",
             )
         },
+        dockHeight = categoryDockHeight(style),
+        dock = {
+            CategoryDockBar(
+                selected = if (searching) filters else setOf(browse),
+                focus = if (searching) null else browse,
+                iconStyle = style,
+                onTap = { tapped ->
+                    if (searching) {
+                        filterIds = CategoryDock.toggle(filters, tapped).map { it.id }
+                    } else {
+                        browseId = tapped.id
+                    }
+                },
+            )
+        },
     ) { frost, padding ->
-        SettingsList(
-            entries = visible,
-            handlers = handlers,
-            state = gridState,
-            modifier = frost,
-            contentPadding = padding,
-            columns = settingsColumns,
-        )
+        if (searching) {
+            SettingsList(
+                entries = visible,
+                handlers = handlers,
+                state = gridState,
+                modifier = frost,
+                contentPadding = padding,
+                columns = settingsColumns,
+                showCategories = true,
+            )
+        } else {
+            // #104: swiping left or right moves between categories, in category order, stopping at the ends.
+            // #109: the pages run the same way as the category buttons, from the thumb side (right to left when
+            // right-handed), so swiping toward the next button moves to that category in both handedness modes.
+            // Reuses the Grid home pager; rows with their own horizontal gesture (the three-way toggle) consume it first.
+            val categories = SettingsCategory.entries
+            val pager = rememberPagerState(initialPage = categories.indexOf(browse).coerceAtLeast(0), pageCount = { categories.size })
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.settledPage }.collect { page -> browseId = categories[page.coerceIn(0, categories.lastIndex)].id }
+            }
+            LaunchedEffect(browse) {
+                val target = categories.indexOf(browse)
+                if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(target)
+            }
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), reverseLayout = HandOrder.mirrored(leftHanded), key = { categories[it].id }) { page ->
+                SettingsList(
+                    entries = remember(all, categories[page]) { settingsOf(all, categories[page]) },
+                    handlers = handlers,
+                    state = if (page == pager.currentPage) gridState else rememberLazyListState(),
+                    modifier = frost,
+                    contentPadding = padding,
+                    columns = settingsColumns,
+                )
+            }
+        }
+    }
+}
+
+/** What a feedback report carries (#76): version, build flavor, Android version and device model. Nothing else. */
+private fun feedbackDetails(app: AppInfo) = Feedback.Details(
+    version = app.versionName,
+    flavor = Distribution.NAME,
+    android = Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")",
+    device = (Build.MANUFACTURER + " " + Build.MODEL).trim(),
+)
+
+/** The largest file Import / Export tries to read; a settings file is a few KB. */
+private const val MAX_BACKUP_BYTES = 1_000_000
+
+/** The bytes of [stream], or null as soon as it turns out to hold more than [max] bytes. */
+private fun readAtMost(stream: java.io.InputStream, max: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        val n = stream.read(buffer)
+        if (n < 0) return out.toByteArray()
+        if (out.size() + n > max) return null
+        out.write(buffer, 0, n)
     }
 }

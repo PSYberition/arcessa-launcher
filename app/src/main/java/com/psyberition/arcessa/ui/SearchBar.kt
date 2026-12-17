@@ -23,6 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
@@ -105,6 +109,9 @@ fun RoundButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    /** Red, as the place to drop an item to remove it while a drag is on (#99); [over] while it is above it. */
+    danger: Boolean = false,
+    over: Boolean = false,
     icon: @Composable () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
@@ -115,7 +122,7 @@ fun RoundButton(
         modifier = modifier
             .size(LocalSearchBarHeight.current)
             .clip(shape)
-            .surfaceFill(surface, shape)
+            .then(if (danger) Modifier.background(if (over) RemoveRedOver else RemoveRed) else Modifier.surfaceFill(surface, shape))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick?.let { long ->
@@ -136,6 +143,9 @@ fun RoundButton(
     }
 }
 
+private val RemoveRed = Color(0xFFB3261E)
+private val RemoveRedOver = Color(0xFFDC362E)
+
 /** A drawable glyph for the round button, tinted with the surface's text colour. */
 @Composable
 fun RoundButtonGlyph(iconRes: Int) {
@@ -152,7 +162,7 @@ fun searchBarOrder(leftHanded: Boolean): List<SearchBarPart> =
     HandOrder.arrange(listOf(SearchBarPart.Button, SearchBarPart.Pill), leftHanded)
 
 /** The glyph currently shown in the round button. */
-enum class RoundButtonIcon { Idle, Search }
+enum class RoundButtonIcon { Idle, Search, Remove }
 
 /**
  * The bottom bar shared by the pages: search pill plus a round button. While the pill has text the
@@ -174,6 +184,14 @@ fun BottomBar(
     idleIcon: @Composable () -> Unit,
     searchDescription: String = "Search",
     onFocusChange: ((Boolean) -> Unit)? = null,
+    /**
+     * While an item is dragged (#99) the button is the remove target: red with a trash can, brighter while the
+     * item is over it ([removeOver]). It goes back to normal when the drag ends.
+     */
+    removeTarget: Boolean = false,
+    removeOver: Boolean = false,
+    /** Where the button is, for the drag to tell when it is over it. */
+    onButtonPlaced: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     // Whitespace alone does not count as typing: the magnifier would have nothing to search.
     val typing = query.isNotBlank()
@@ -195,17 +213,34 @@ fun BottomBar(
         }
         val button = @Composable {
         RoundButton(
-            description = if (typing) searchDescription else buttonDescription,
+            description = when {
+                removeTarget -> "Drop here to remove"
+                typing -> searchDescription
+                else -> buttonDescription
+            },
             onClick = if (typing) onSearch else onButton,
             onLongClick = if (typing) null else onButtonLongClick,
+            modifier = onButtonPlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier,
+            danger = removeTarget,
+            over = removeTarget && removeOver,
             icon = {
                 Crossfade(
-                    targetState = if (typing) RoundButtonIcon.Search else RoundButtonIcon.Idle,
+                    targetState = when {
+                        removeTarget -> RoundButtonIcon.Remove
+                        typing -> RoundButtonIcon.Search
+                        else -> RoundButtonIcon.Idle
+                    },
                     animationSpec = tween(160),
                     label = "roundButtonIcon",
                 ) { shown ->
                     when (shown) {
                         RoundButtonIcon.Search -> RoundButtonGlyph(R.drawable.ic_search)
+                        RoundButtonIcon.Remove -> Image(
+                            painter = painterResource(R.drawable.ic_delete),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(Color.White),
+                            modifier = Modifier.fillMaxSize(),
+                        )
                         RoundButtonIcon.Idle -> idleIcon()
                     }
                 }
@@ -213,12 +248,11 @@ fun BottomBar(
         )
         }
         // The button is the first item: it takes the thumb's corner, the pill fills the rest.
-        searchBarOrder(leftHanded).forEachIndexed { slot, part ->
+        val order: List<@Composable () -> Unit> =
+            searchBarOrder(leftHanded).map { if (it == SearchBarPart.Pill) pill else button }
+        order.forEachIndexed { slot, part ->
             if (slot > 0) gap()
-            when (part) {
-                SearchBarPart.Pill -> pill()
-                SearchBarPart.Button -> button()
-            }
+            part()
         }
     }
 }
