@@ -63,6 +63,9 @@ fun ListPageFrame(
             Modifier.edgeFrost(
                 topHeight = safe.calculateTopPadding() + TopFrostExtraHeight,
                 bottomHeight = searchAreaBottom + BottomFrostExtraHeight,
+                // #151: the frost ends where the cards rest, so a full page at rest stays crisp.
+                topRestInset = safe.calculateTopPadding() + TopContentExtraPadding,
+                bottomRestInset = searchAreaBottom,
             ),
             PaddingValues(
                 top = safe.calculateTopPadding() + TopContentExtraPadding,
