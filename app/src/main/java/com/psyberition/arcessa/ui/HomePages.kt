@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -169,7 +170,7 @@ fun FreeArrangePages(
     }
 
     val carrying = dragSource.item != null
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -190,7 +191,6 @@ fun FreeArrangePages(
                 iconEpoch = iconEpoch,
                 leftHanded = leftHanded,
                 contentPadding = contentPadding,
-                undo = if (isCurrent) undo else null,
                 selectedKey = selectedKey,
                 fixedColumns = fixedColumns,
                 labels = labels,
@@ -203,6 +203,29 @@ fun FreeArrangePages(
                 widgets = widgets.filter { it.page == page },
                 widgetActions = pageWidgetActions,
                 resizingWidget = resizingWidget,
+            )
+        }
+        // One Undo offer for all pages, outside the pager, so it stays put while pages swipe and its
+        // timeout isn't restarted by a page change (#148).
+        if (undo != null) {
+            UndoBar(
+                undo = undo,
+                onUndo = homeActions.onUndo,
+                onTimeout = { homeActions.onDismissRemoval(undo.id) },
+                // Above the bottom row, on the thumb's side, so it never covers a Home card.
+                modifier = Modifier
+                    .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                    .padding(
+                        bottom = contentPadding.calculateBottomPadding() + gridHomeCellHeight(
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            contentPadding = contentPadding,
+                            iconSize = iconSize,
+                            fixedColumns = fixedColumns,
+                            fixedRows = fixedRows,
+                            labels = labels,
+                        ) + 8.dp,
+                    ),
             )
         }
         if (pageCount > 1) {
