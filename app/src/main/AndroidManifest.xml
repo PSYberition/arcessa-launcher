@@ -79,6 +79,8 @@
         </intent>
         <!-- Device settings search: the system Settings app, so its pages can be found and opened. -->
         <intent><action android:name="android.settings.SETTINGS" /></intent>
+        <!-- Home screen widgets (#139): the apps that offer one, for the widget picker and the widget host. -->
+        <intent><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent>
         <package android:name="com.android.settings" />
         <package android:name="com.android.vending" />
         <package android:name="com.google.android.apps.maps" />
