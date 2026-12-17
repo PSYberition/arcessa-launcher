@@ -128,6 +128,64 @@ class HomePagesTest {
         assertEquals(pages, HomeLayout.trimEmptyTail(pages, keep = 0))
     }
 
+// ---- Pages the user added stay (#140) ----
+
+    private val K = HomeLayout.KEPT_LINE
+
+    @Test fun aPageAddedFromTheMenuStaysWhenLeftEmpty() {
+        val added = HomeLayout.addPage(listOf(listOf("app:a")), kept = true)
+        assertEquals(listOf(listOf("app:a"), listOf(K)), added)
+        // Leaving it (settling on page 0) no longer removes it.
+        assertEquals(added, HomeLayout.trimEmptyTail(added, keep = 0))
+        // A page made by carrying an item past the last page still goes when left empty.
+        val carried = HomeLayout.addPage(listOf(listOf("app:a")))
+        assertEquals(listOf(listOf("app:a")), HomeLayout.trimEmptyTail(carried, keep = 0))
+        assertEquals(carried, HomeLayout.trimEmptyTail(carried, keep = 1))
+    }
+
+    @Test fun aKeptPageEndsTheEmptyTailAndTheFirstPageIsNeverRemoved() {
+        val pages = listOf(listOf("app:a"), listOf(K), emptyList())
+        assertEquals(listOf(listOf("app:a"), listOf(K)), HomeLayout.trimEmptyTail(pages, keep = 0))
+        val first = listOf(listOf(K))
+        assertEquals(listOf(listOf(K), emptyList()), HomeLayout.trimEmptyTail(first + listOf(emptyList<String>()), keep = 1))
+        assertEquals(listOf(listOf(K)), HomeLayout.trimEmptyTail(first, keep = 0))
+    }
+
+    @Test fun theKeptMarkSurvivesSavingAndLoading() {
+        val pages = listOf(listOf("app:a"), listOf(K), listOf("app:b", E, K), listOf(K))
+        assertEquals("app:a\n#page\n#kept\n#page\napp:b\n#kept\n#page\n#kept", HomeLayout.encode(pages))
+        assertEquals(listOf(listOf("app:a"), listOf(K), listOf("app:b", K), listOf(K)), HomeLayout.decode(HomeLayout.encode(pages)))
+        // Text saved before the mark existed reads as before, with no page kept.
+        assertEquals(listOf(listOf("app:a"), emptyList()), HomeLayout.decode("app:a\n#page"))
+    }
+
+    @Test fun theKeptMarkIsNoSlotAndNoItem() {
+        val pages = listOf(listOf("app:a"), listOf(K), listOf(E, "app:b", K))
+        assertEquals(emptyList<String?>(), HomeLayout.slotKeys(pages, none, emptySet(), emptySet(), page = 1))
+        assertEquals(listOf(null, "app:b"), HomeLayout.slotKeys(pages, none, emptySet(), emptySet(), page = 2).take(2))
+        assertEquals(listOf(1, 0, 1), HomeLayout.usedCounts(pages, none, 4))
+        assertEquals(pages, HomeLayout.normalize(pages, none))
+        assertEquals(emptyList<String>(), HomeLayout.slotsOf(listOf(K)))
+    }
+
+    @Test fun editingPagesKeepsTheirMarks() {
+        val pages = listOf(listOf("app:a"), listOf(K))
+        // Dropping an item on the kept page, and taking it off again.
+        val filled = HomeLayout.add(pages, "app:b", none, page = 1)
+        assertEquals(listOf(listOf("app:a"), listOf("app:b", K)), filled)
+        val emptied = HomeLayout.remove(filled, "app:b", none).first
+        assertEquals(pages, emptied)
+        assertEquals(pages, HomeLayout.trimEmptyTail(emptied, keep = 0))
+        assertEquals(listOf(listOf("app:a"), listOf(E, "app:b", K)), HomeLayout.applySlots(pages, listOf(null, "app:b"), none, page = 1))
+        assertEquals(listOf(listOf("app:b", K), listOf("app:a")), HomeLayout.movePage(filled, 1, 0))
+        // Removing the kept page and undoing it brings the mark back.
+        val (left, removed) = HomeLayout.removePage(pages, 1)
+        assertEquals(listOf(listOf("app:a")), left)
+        assertEquals(pages, HomeLayout.insertPage(left, 1, removed, none))
+        // Adding a page from the menu in the middle shifts the marks with their pages.
+        assertEquals(listOf(listOf("app:a"), listOf(K), listOf(K)), HomeLayout.addPage(pages, at = 1, kept = true))
+    }
+
     // ---- Where added items go ----
 
     @Test fun addingPrefersThePageOnScreenThenAnyRoomThenANewPage() {

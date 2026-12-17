@@ -6,7 +6,7 @@ object GridResize {
     fun moved(before: List<List<String>>, after: List<List<String>>): Int {
         fun places(pages: List<List<String>>): Map<String, Pair<Int, Int>> {
             val out = HashMap<String, Pair<Int, Int>>()
-            pages.forEachIndexed { p, keys -> keys.forEachIndexed { i, key -> if (key != HomeLayout.EMPTY) out[key] = p to i } }
+            pages.forEachIndexed { p, keys -> keys.forEachIndexed { i, key -> if (key != HomeLayout.EMPTY && key != HomeLayout.KEPT_LINE) out[key] = p to i } }
             return out
         }
         val was = places(before)

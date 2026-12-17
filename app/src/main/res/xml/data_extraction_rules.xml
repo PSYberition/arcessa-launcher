@@ -4,16 +4,19 @@
   Same scope as backup_rules.xml: settings, history, favorites, the home page layout, tags and renames are kept; the
   rebuildable icon pack cache, the update checker's state and the hidden apps lock (the Custom PIN's
   hash and the lock mode, arcessa_hidden_lock.xml) are not.
+  Neither are placed home screen widgets (arcessa_widgets.xml): their ids only mean something on this device.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="iconpacks" />
         <exclude domain="sharedpref" path="updater.xml" />
         <exclude domain="sharedpref" path="arcessa_hidden_lock.xml" />
+        <exclude domain="sharedpref" path="arcessa_widgets.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="iconpacks" />
         <exclude domain="sharedpref" path="updater.xml" />
         <exclude domain="sharedpref" path="arcessa_hidden_lock.xml" />
+        <exclude domain="sharedpref" path="arcessa_widgets.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -207,7 +207,7 @@ object SettingsBackup {
                 val before = HomeLayout.decode(currentText)
                 val after = HomeLayout.decode(incoming.v).mapIndexed { i, page -> restoreSlots(before.getOrElse(i) { emptyList() }, page, hidden, concealedPackages) }
                 val extra = before.drop(after.size).map { page -> page.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) it else HomeLayout.EMPTY } }
-                    .dropLastWhile { page -> page.all { it == HomeLayout.EMPTY } }
+                    .dropLastWhile { page -> HomeLayout.slotsOf(page).all { it == HomeLayout.EMPTY } && !HomeLayout.isKept(page) }
                 Value.S(HomeLayout.encode(after + extra))
             }
             PREF_SEEN_PACKAGES -> {
@@ -222,8 +222,10 @@ object SettingsBackup {
 
     private fun restoreSlots(current: List<String>, incoming: List<String>, hidden: Set<String>, concealedPackages: Set<String>): List<String> {
         // A file can't place hidden apps: any it names is dropped (its slot left empty).
-        val out = incoming.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it }.toMutableList()
-        current.forEachIndexed { i, key ->
+        // A kept page's mark is no slot: set it aside, restore the slots, and put the mark back after them.
+        val kept = HomeLayout.isKept(incoming) || HomeLayout.isKept(current)
+        val out = HomeLayout.slotsOf(incoming).map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it }.toMutableList()
+        HomeLayout.slotsOf(current).forEachIndexed { i, key ->
             if (key == HomeLayout.EMPTY || !isHiddenItem(key, hidden, concealedPackages) || key in out) return@forEachIndexed
             when {
                 i < out.size && out[i] == HomeLayout.EMPTY -> out[i] = key
@@ -231,7 +233,7 @@ object SettingsBackup {
                 else -> out.add(key)
             }
         }
-        return out
+        return HomeLayout.withKept(out, kept)
     }
 
     /**

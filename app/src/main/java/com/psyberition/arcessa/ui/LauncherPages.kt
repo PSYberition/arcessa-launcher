@@ -223,6 +223,8 @@ fun HistoryScreen(
         if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
+    val homeWidgets by viewModel.homeWidgets.collectAsState()
+    val resizingWidget by viewModel.resizingWidget.collectAsState()
     // A drag in the dock is on (set by the dock), for Home to hold its size meanwhile (#91).
     val dockDragging = remember { mutableStateOf(false) }
     val homeDrag = sharedHomeDrag ?: remember(viewModel) {
@@ -312,6 +314,10 @@ fun HistoryScreen(
             },
         )
     }
+    val gridWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.Grid) { overlay = it } }
+    val historyWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.History) { overlay = it } }
+    // A mode change or leaving Home ends resizing.
+    LaunchedEffect(homeMode) { viewModel.endWidgetResize() }
     val homePagesActions = remember(viewModel) {
         HomePagesActions(
             onPageSettled = viewModel::reportHomePage,
@@ -462,6 +468,9 @@ ProvideAreaSurface(SurfaceArea.Search) {                 BottomBar(
                         fixedColumns = GridSize.clamp(homeSpec.columns, smallestWidth),
                         fixedRows = homeSpec.rows,
                         labels = homeSpec.labels,
+                        widgets = homeWidgets.filter { it.surface == com.psyberition.arcessa.data.WidgetSurface.Grid },
+                        widgetActions = gridWidgetActions,
+                        resizingWidget = resizingWidget,
                     )
                 }
                 val resultList: @Composable () -> Unit = {
@@ -492,9 +501,36 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                     HomePageHost(
                         mode = homeMode,
                         history = {
-                            Box(Modifier.fillMaxSize()) {
-                                resultList()
-                                if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                            val historyWidgets = homeWidgets.filter { it.surface == com.psyberition.arcessa.data.WidgetSurface.History }
+                            if (historyWidgets.isNotEmpty()) {
+                                // Widgets reserve their cells; the history fills the rest, thumb first (#139).
+                                ProvideAreaSurface(SurfaceArea.Search) {
+                                    AutoFillHome(
+                                        items = items,
+                                        actions = actions,
+                                        iconSize = iconSize,
+                                        iconEpoch = iconEpoch,
+                                        leftHanded = leftHanded,
+                                        contentPadding = padding,
+                                        columns = listColumns,
+                                        labels = listSpec.labels,
+                                        widgets = historyWidgets,
+                                        widgetActions = historyWidgetActions,
+                                        resizingWidget = resizingWidget,
+                                        selectedKey = selectedKey,
+                                        undo = homeRemoval?.takeIf { it.widgets.isNotEmpty() }?.let { HomeUndo(it.label, it.id) },
+                                        onUndo = viewModel::undoHomeRemoval,
+                                        onDismissRemoval = viewModel::dismissHomeRemoval,
+                                        onMenu = { overlay = Overlay.HistoryHomeMenu },
+                                        modifier = frost,
+                                    )
+                                }
+                            } else {
+                                Box(Modifier.fillMaxSize()) {
+                                    AutoFillGridProbe(iconSize, padding, listColumns, listSpec.labels, historyWidgetActions.onGrid)
+                                    resultList()
+                                    if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                                }
                             }
                         },
                         freeArrange = freeArrangeHome,
