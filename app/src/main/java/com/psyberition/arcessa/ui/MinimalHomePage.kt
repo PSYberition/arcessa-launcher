@@ -53,6 +53,8 @@ fun MinimalHomePage(
     contentPadding: PaddingValues,
     /** False when [shown] goes off out of sight (the launcher stopped): the history is gone at once, with no exit animation. */
     animate: Boolean = true,
+    /** Press and hold the bare home (#145): its menu, Wallpaper. */
+    onMenu: () -> Unit = {},
     history: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -75,6 +77,7 @@ fun MinimalHomePage(
                             onVerticalDrag = { _, dy -> total += dy },
                         )
                     }
+                    .homeMenuOnEmptySpace(onMenu)
                     .semantics(mergeDescendants = true) {
                         contentDescription = MinimalHome.HOME_DESCRIPTION
                         onClick(label = MinimalHome.SHOW_ACTION) { currentShow(); true }

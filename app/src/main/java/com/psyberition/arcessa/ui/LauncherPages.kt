@@ -100,6 +100,9 @@ fun HistoryScreen(
     /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
     sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
+    /** Wallpaper from the home's empty-space menu (#145): a photo from the gallery, or the system picker. */
+    onWallpaperGallery: () -> Unit = {},
+    onWallpaperSystem: () -> Unit = {},
 ) {
     val directory by viewModel.directory.collectAsState()
     val history by viewModel.history.collectAsState()
@@ -331,7 +334,16 @@ fun HistoryScreen(
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
     dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
-    HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
+    HomeOverlays(
+        overlay = overlay,
+        setOverlay = { overlay = it },
+        vm = viewModel,
+        dir = directory,
+        homeMode = homeMode,
+        minimalHistoryShown = MinimalHome.historyShown(historyRevealed, searchFocused),
+        onWallpaperGallery = onWallpaperGallery,
+        onWallpaperSystem = onWallpaperSystem,
+    )
 
     // #114: read the query as it is when the app is picked, not as a lambda captured it earlier.
     val liveQuery = rememberUpdatedState(query)
@@ -527,7 +539,8 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                     )
                                 }
                             } else {
-                                Box(Modifier.fillMaxSize()) {
+                                // Press and hold the empty space around the history for the Home menu (#145).
+                                Box(Modifier.fillMaxSize().homeMenuOnEmptySpace { overlay = Overlay.HistoryHomeMenu }) {
                                     AutoFillGridProbe(iconSize, padding, listColumns, listSpec.labels, historyWidgetActions.onGrid)
                                     resultList()
                                     if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
@@ -549,6 +562,7 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                     keyboard?.hide()
                                 },
                                 contentPadding = padding,
+                                onMenu = { overlay = Overlay.HistoryHomeMenu },
                                 history = historyContent,
                             )
                         },

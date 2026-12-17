@@ -919,6 +919,33 @@ private fun pageMoveActions(
 }
 
 /**
+ * Press and hold on an empty part of the History home's own list, or of Minimal's hidden home, where nothing is
+ * under the finger (the down reached this container unconsumed) and the finger is kept still, calls [onMenu]:
+ * the Home menu (#145). Nothing is consumed, so the list still scrolls and cards keep their own gestures.
+ */
+internal fun Modifier.homeMenuOnEmptySpace(onMenu: () -> Unit): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    val menu by rememberUpdatedState(onMenu)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            val slop = viewConfiguration.touchSlop
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed || change.isConsumed || (change.position - down.position).getDistance() > slop) break
+                }
+                true
+            }
+            if (ended == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                menu()
+            }
+        }
+    }
+}
+
+/**
  * Press and hold on an empty part of a home page (no item under the finger, the finger kept still)
  * calls [onMenu]: the page menu. Nothing is consumed, so the pager still swipes and items still drag.
  */
