@@ -44,7 +44,8 @@ class NewPageHandednessTest {
         val pages: HomePages = listOf(listOf("app:a", "app:b"))
         val (right, rAt) = addFromMenu(pages, page = 0, leftHanded = false)
         assertEquals(0, rAt)
-        assertEquals(listOf(listOf(K), listOf("app:a", "app:b")), right)
+        // The old first page is marked as the landing page, so returning home still lands on it.
+        assertEquals(listOf(listOf(K), listOf("app:a", "app:b", HomeLayout.HOME_LINE)), right)
         val (left, lAt) = addFromMenu(pages, page = 0, leftHanded = true)
         assertEquals(1, lAt)
         assertEquals(listOf(listOf("app:a", "app:b"), listOf(K)), left)
