@@ -1205,8 +1205,16 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         return tag
     }
 
-    /** Puts [app] in folder [tag] (tags it). Said in a toast; already there says so. */
+    /**
+     * Puts [app] in folder [tag] (tags it), dragged there from Home or the dock. The app lives in the folder
+     * now, so its own slot on Home or in the dock is left empty and saved that way (#158). Said in a toast;
+     * already there says so.
+     */
     fun addToFolder(tag: String, app: AppEntry) {
+        val links = directory.value.links
+        val (pages, dock) = HomeFolders.movedIntoFolder(homeStore.entries.value, favoriteStore.entries.value, app.linkKey, links)
+        if (pages != homeStore.entries.value) homeStore.change { pages }
+        if (dock != favoriteStore.entries.value) favoriteStore.change { dock }
         if (tag in app.tags) {
             toast("${app.label} is already in $tag")
             return

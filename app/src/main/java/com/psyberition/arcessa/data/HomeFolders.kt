@@ -114,6 +114,15 @@ object HomeFolders {
     fun renamedDock(stored: List<String>, old: String, new: String): List<String> =
         if (old == new) stored else stored.map { if (it == key(old)) key(new) else it }
 
+    /**
+     * Home [pages] and dock [dock] after app [appKey] was dragged into a folder (#158): the app lives in the
+     * folder now, so its own slot on Home or in the dock is left empty (nothing else moves). The drop's
+     * reorder report can't do this itself: [HomeLayout.applySlots] keeps a stored key that is missing from
+     * the slots on screen (it takes it for a hidden or not yet loaded item) and puts it back in its slot.
+     */
+    fun movedIntoFolder(pages: HomePages, dock: List<String>, appKey: String, links: LinkState): Pair<HomePages, List<String>> =
+        HomeLayout.remove(pages, appKey, links).first to Favorites.remove(dock, appKey, links)
+
     /** Dock [stored] without the tiles of folder [tag] (the tag was deleted); each leaves its slot empty. */
     fun withoutTagDock(stored: List<String>, tag: String): List<String> {
         val gone = key(tag)
