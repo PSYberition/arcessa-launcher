@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 enum class HomeMode(val id: String, val label: String, val summary: String) {
     Minimal("minimal", "Minimal", "Just your dock and the search bar. Swipe up or start typing for history"),
     History("off", "History", "Your recent apps, contacts and shortcuts above the search bar"),
-    Grid("free_arrange", "Grid", "A home grid you arrange yourself, slot by slot. Long-press anything and drag it there. Tap the search bar to see your history"),
+    Grid("free_arrange", "Grid", "A home grid you arrange yourself, slot by slot. Long-press anything and drag it there. Swipe up or tap the search bar to see your history"),
     ;
 
     companion object {

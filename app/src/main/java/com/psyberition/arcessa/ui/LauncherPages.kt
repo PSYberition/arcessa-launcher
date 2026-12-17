@@ -283,7 +283,8 @@ fun HistoryScreen(
     val draggingIn = homeDrag.item != null && !homeDrag.fromHome
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
     // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
-    val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
+    // Grid (#150): the same slider as Minimal. A swipe up (or Show history) reveals the history too.
+    val historyOverHome = freeArrange && !searching && (MinimalHome.historyShown(historyRevealed, searchFocused) || draggingIn)
     // The keyboard makes room for the home page while a result is dragged onto it.
     LaunchedEffect(draggingIn) {
         if (draggingIn) {
@@ -510,10 +511,29 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                     ) }
                 }
                 if (searching || historyOverHome) {
-                    // Search results, or (Free arrange) the history while the search bar is focused.
-                    Box(Modifier.fillMaxSize()) {
-                        resultList()
-                        if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                    // Search results, or (Free arrange) the history while the search bar is focused or it was swiped up.
+                    val overHome: @Composable () -> Unit = {
+                        Box(Modifier.fillMaxSize()) {
+                            resultList()
+                            if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                        }
+                    }
+                    if (freeArrange && !searching && !draggingIn) {
+                        // Grid (#150): pulling down past the end of the history hides it again, as in Minimal.
+                        MinimalHomePage(
+                            shown = true,
+                            onShow = {},
+                            animate = animateHistoryHide,
+                            onHide = {
+                                historyRevealed = false
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                            },
+                            contentPadding = padding,
+                            history = overHome,
+                        )
+                    } else {
+                        overHome()
                     }
                     if (freeArrange && draggingIn) freeArrangeHome()
                 } else {
@@ -552,7 +572,18 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                 }
                             }
                         },
-                        freeArrange = freeArrangeHome,
+                        freeArrange = {
+                            MinimalHomePage(
+                                shown = false,
+                                onShow = {
+                                    animateHistoryHide = true
+                                    historyRevealed = true
+                                },
+                                onHide = {},
+                                contentPadding = padding,
+                                underlay = freeArrangeHome,
+                            ) {}
+                        },
                         minimal = { historyContent ->
                             MinimalHomePage(
                                 shown = MinimalHome.historyShown(historyRevealed, searchFocused),
