@@ -12,7 +12,7 @@ class FeedbackTest {
     @Test
     fun issueUrlUsesTheTemplateAndPrefillsFields() {
         val url = Feedback.issueUrl(d)
-        assertTrue(url.startsWith("https://github.com/PSYberition/arcessa-launcher/issues/new?template=bug_report.yml&"))
+        assertTrue(url.startsWith("https://github.com/berition/arcessa-launcher/issues/new?template=bug_report.yml&"))
         assertTrue(url.contains("version=1.6.0"))
         assertTrue(url.contains("flavor=Play"))
         assertTrue(url.contains("android=15%20%28API%2035%29"))

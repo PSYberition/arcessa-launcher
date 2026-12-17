@@ -57,4 +57,4 @@ PERMISSIONS, AND WHY
 
 Set Arcessa as your Home app to use it. To go back to your old launcher, choose it again under Settings > Apps > Default apps > Home app.
 
-Arcessa is free and open source software, licensed under GPL-3.0. Source code: https://github.com/PSYberition/arcessa-launcher
+Arcessa is free and open source software, licensed under GPL-3.0. Source code: https://github.com/berition/arcessa-launcher

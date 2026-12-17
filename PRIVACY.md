@@ -7,7 +7,7 @@ Arcessa Launcher ("Arcessa", package `com.psyberition.arcessa`) is an Android ho
 ## Network access
 
 - **Google Play and F-Droid versions:** these have no internet permission, so they cannot send or receive anything over the internet.
-- **GitHub version:** this version can check for updates. When it does (once a day if automatic checks are on, or when you tap "Check for updates"), it sends one request to GitHub's public API for the latest Arcessa release (`https://api.github.com/repos/PSYberition/arcessa-launcher/releases/latest`). The request carries no personal data. It tells GitHub only that it wants the release list, and identifies itself as Arcessa with its version number. Like any web request, GitHub can see the IP address it comes from, and GitHub handles that under its own privacy policy. The check never downloads or installs anything by itself; the Download button opens the release in your browser. You can turn automatic checks off in Settings.
+- **GitHub version:** this version can check for updates. When it does (once a day if automatic checks are on, or when you tap "Check for updates"), it sends one request to GitHub's public API for the latest Arcessa release (`https://api.github.com/repos/berition/arcessa-launcher/releases/latest`). The request carries no personal data. It tells GitHub only that it wants the release list, and identifies itself as Arcessa with its version number. Like any web request, GitHub can see the IP address it comes from, and GitHub handles that under its own privacy policy. The check never downloads or installs anything by itself; the Download button opens the release in your browser. You can turn automatic checks off in Settings.
 
 ## What Arcessa reads on your device
 
@@ -49,6 +49,6 @@ If this policy changes, the new version will be published at the address you fou
 
 ## Contact
 
-Questions about this policy: email dev@berition.com or open an issue at https://github.com/PSYberition/arcessa-launcher/issues.
+Questions about this policy: email dev@berition.com or open an issue at https://github.com/berition/arcessa-launcher/issues.
 
-Arcessa is free and open source (GPL-3.0). You can check what it does in the source code: https://github.com/PSYberition/arcessa-launcher
+Arcessa is free and open source (GPL-3.0). You can check what it does in the source code: https://github.com/berition/arcessa-launcher

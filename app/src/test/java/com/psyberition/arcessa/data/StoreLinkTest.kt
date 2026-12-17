@@ -36,7 +36,7 @@ class StoreLinkTest {
             StoreLink.urls(StorePage.Play),
         )
         assertEquals(listOf("https://f-droid.org/packages/com.psyberition.arcessa/"), StoreLink.urls(StorePage.Fdroid))
-        assertEquals(listOf("https://github.com/PSYberition/arcessa-launcher/releases/latest"), StoreLink.urls(StorePage.Github))
+        assertEquals(listOf("https://github.com/berition/arcessa-launcher/releases/latest"), StoreLink.urls(StorePage.Github))
         for (page in StorePage.entries) assertTrue(page.failureToast.isNotBlank())
     }
 }

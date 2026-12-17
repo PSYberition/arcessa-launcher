@@ -184,7 +184,7 @@ class GithubUpdater(private val context: Context) : AppUpdater {
     }
 
     companion object {
-        const val REPO = "PSYberition/arcessa-launcher"
+        const val REPO = "berition/arcessa-launcher"
         const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
         private const val TIMEOUT_MS = 15_000
         private const val RETRY_MS = 15L * 60 * 1000

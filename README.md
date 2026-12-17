@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/PSYberition/arcessa-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PSYberition/arcessa-launcher?label=latest%20release&color=2ea8a0" alt="Latest release"></a>
+  <a href="https://github.com/berition/arcessa-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/berition/arcessa-launcher?label=latest%20release&color=2ea8a0" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license"></a>
 </p>
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/PSYberition/arcessa-launcher/releases/latest"><b>⬇ Download the latest release</b></a>
+  <a href="https://github.com/berition/arcessa-launcher/releases/latest"><b>⬇ Download the latest release</b></a>
   &nbsp;·&nbsp;
   <a href="#technical-details"><b>Technical details</b></a>
   &nbsp;·&nbsp;
@@ -146,7 +146,7 @@ away.
 
 ## Download
 
-1. Get **arcessa-x.y.z.apk** (the version number is in the file name) from the [latest release](https://github.com/PSYberition/arcessa-launcher/releases/latest). Only the latest release is supported.
+1. Get **arcessa-x.y.z.apk** (the version number is in the file name) from the [latest release](https://github.com/berition/arcessa-launcher/releases/latest). Only the latest release is supported.
 2. Open the APK on your phone and allow installs from your browser or file manager if Android asks.
 3. Press Home and choose **Arcessa Launcher**, or set it under Settings > Apps > Default apps > Home app.
 
@@ -169,7 +169,7 @@ and doesn't ask for permission to install apps. Turn automatic checks off under 
 |---|---|
 | Android version | Android 8.0 (API 26) or newer |
 | Package | `com.psyberition.arcessa` |
-| Releases | See the [latest release](https://github.com/PSYberition/arcessa-launcher/releases/latest) and the [changelog](CHANGELOG.md) |
+| Releases | See the [latest release](https://github.com/berition/arcessa-launcher/releases/latest) and the [changelog](CHANGELOG.md) |
 | Devices | Phones, plus Wi-Fi-only tablets and Chromebooks (telephony is not required) |
 | Built with | Kotlin 2.2, Jetpack Compose (Material 3), compile SDK 37, target SDK 36 |
 | Material You ("For you" style) | Android 12 (API 31) or newer; older versions default to the Dark style |

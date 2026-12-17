@@ -8,7 +8,7 @@ import java.net.URLEncoder
  */
 object Feedback {
     const val EMAIL = "dev@berition.com"
-    const val REPO_URL = "https://github.com/PSYberition/arcessa-launcher"
+    const val REPO_URL = "https://github.com/berition/arcessa-launcher"
     const val TEMPLATE = "bug_report.yml"
 
     /** What a report carries: the app version, the build flavor, the Android version and the device model. */

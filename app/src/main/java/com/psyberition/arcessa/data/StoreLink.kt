@@ -36,7 +36,7 @@ object StoreLink {
     fun urls(page: StorePage): List<String> = when (page) {
         StorePage.Play -> listOf("market://details?id=" + PACKAGE, "https://play.google.com/store/apps/details?id=" + PACKAGE)
         StorePage.Fdroid -> listOf("https://f-droid.org/packages/" + PACKAGE + "/")
-        StorePage.Github -> listOf("https://github.com/PSYberition/arcessa-launcher/releases/latest")
+        StorePage.Github -> listOf("https://github.com/berition/arcessa-launcher/releases/latest")
     }
 
     /** True when this build reads the installer to pick its page. */

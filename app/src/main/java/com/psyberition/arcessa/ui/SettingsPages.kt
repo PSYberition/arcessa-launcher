@@ -51,13 +51,13 @@ import com.psyberition.arcessa.update.Distribution
 /** Static facts about the app, shown in System > Arcessa Launcher. */
 data class AppInfo(val name: String, val versionName: String, val versionCode: Long, val packageName: String)
 
-private const val SPONSORS_URL = "https://github.com/sponsors/PSYberition"
+private const val SPONSORS_URL = "https://github.com/sponsors/berition"
 
-private const val PRIVACY_POLICY_URL = "https://github.com/PSYberition/arcessa-launcher/blob/main/PRIVACY.md"
+private const val PRIVACY_POLICY_URL = "https://github.com/berition/arcessa-launcher/blob/main/PRIVACY.md"
 
-private const val SOURCE_URL = "https://github.com/PSYberition/arcessa-launcher"
+private const val SOURCE_URL = "https://github.com/berition/arcessa-launcher"
 
-private const val LICENSE_URL = "https://github.com/PSYberition/arcessa-launcher/blob/main/LICENSE"
+private const val LICENSE_URL = "https://github.com/berition/arcessa-launcher/blob/main/LICENSE"
 
 private val Libraries = listOf(
     "AndroidX Jetpack Compose (UI, Foundation, Material 3)" to "Apache License 2.0",
@@ -77,10 +77,10 @@ fun AboutWindow(app: AppInfo, onDismiss: () -> Unit) {
     SettingsDialogFrame(title = app.name, onDismiss = onDismiss) {
         DialogNote("Version " + app.versionName + " (build " + app.versionCode + ")\n" + app.packageName + "\nMade by PSYberition  ·  © 2026 PSYberition")
         if (Distribution.SHOW_DONATE_LINK) {
-            DialogOptionRow("Support / Donate", false, { open(SPONSORS_URL) }, subtitle = "github.com/sponsors/PSYberition") {}
+            DialogOptionRow("Support / Donate", false, { open(SPONSORS_URL) }, subtitle = "github.com/sponsors/berition") {}
         }
         DialogOptionRow("Privacy policy", false, { open(PRIVACY_POLICY_URL) }, subtitle = "Everything stays on your device") {}
-        DialogOptionRow("Source code", false, { open(SOURCE_URL) }, subtitle = "github.com/PSYberition/arcessa-launcher") {}
+        DialogOptionRow("Source code", false, { open(SOURCE_URL) }, subtitle = "github.com/berition/arcessa-launcher") {}
         DialogOptionRow("License", false, { open(LICENSE_URL) }, subtitle = "GNU General Public License v3.0") {}
         DialogNote("Open-source libraries")
         for ((name, license) in Libraries) DialogOptionRow(name, false, {}, subtitle = license) {}
