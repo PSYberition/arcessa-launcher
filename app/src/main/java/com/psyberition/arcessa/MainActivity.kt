@@ -105,6 +105,10 @@ import com.psyberition.arcessa.ui.AboutWindow
 import com.psyberition.arcessa.ui.ProvideAreaSurface
 import com.psyberition.arcessa.ui.LocalSurfaceChoices
 import com.psyberition.arcessa.ui.CategoryDockBar
+import com.psyberition.arcessa.ui.CategoryDockDots
+import com.psyberition.arcessa.ui.CategoryDockDotsState
+import com.psyberition.arcessa.ui.CategoryDockGap
+import com.psyberition.arcessa.ui.rememberCategoryDockPager
 import com.psyberition.arcessa.ui.categoryDockHeight
 import com.psyberition.arcessa.ui.FeedbackWindow
 import com.psyberition.arcessa.ui.GridSizeWindow
@@ -1524,6 +1528,10 @@ private fun SettingsScreen(
         else -> windowId = null
     }
 
+    // The category dock's pager, shared with its page dots in the gap under the dock (#149).
+    val categoryDots = remember { CategoryDockDotsState() }
+    val categoryPager = rememberCategoryDockPager(categoryDots)
+
     ListPageFrame(
         searchBarHeight = barHeight,
         bottomBar = {
@@ -1548,11 +1556,16 @@ private fun SettingsScreen(
             )
         },
         dockHeight = categoryDockHeight(style),
+        dockGap = CategoryDockGap,
+        // The category dock's page dots, centred in the gap under it and on the thumb's side (#149).
+        pageIndicator = { CategoryDockDots(categoryDots) },
         dock = {
             CategoryDockBar(
                 selected = if (searching) filters else setOf(browse),
                 focus = if (searching) null else browse,
                 iconStyle = style,
+                pager = categoryPager,
+                dots = categoryDots,
                 onTap = { tapped ->
                     if (searching) {
                         filterIds = CategoryDock.toggle(filters, tapped).map { it.id }

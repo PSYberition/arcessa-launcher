@@ -36,10 +36,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.boundsInWindow
@@ -373,9 +375,22 @@ fun HistoryScreen(
         val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
         val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
 
+        // The Grid home's page dots, in the strip between the dock and the search bar, while the Grid home shows (#149).
+        val gridHomeShown = freeArrange && ((!(searching || historyOverHome)) || draggingIn)
+        val homePageCount = homePages.size.coerceAtLeast(1)
+        val homeDotsScope = rememberCoroutineScope()
         ListPageFrame(
             searchBarHeight = searchBarHeight,
             dockHeight = homeDockHeight,
+            pageIndicator = if (gridHomeShown && homePageCount > 1) ({
+                HomePageDots(
+                    count = homePageCount,
+                    current = homePagerState.currentPage,
+                    leftHanded = leftHanded,
+                    onGo = { page -> homeDotsScope.launch { homePagerState.animateScrollToPage(page) } },
+                    onMenu = homePagesActions.onPageMenu,
+                )
+            }) else null,
             dock = {
                 if (searching) {
                     SearchAppsBar(

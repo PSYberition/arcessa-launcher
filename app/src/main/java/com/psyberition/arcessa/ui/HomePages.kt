@@ -83,8 +83,8 @@ class HomePagesActions(
     val onRequestHandled: () -> Unit,
 )
 
-/** Height of the strip with the page dots, in the gap between the pages and the dock. */
-private val PageDotsHeight = CardSpacing * 2
+/** Height of the strip with the page dots, in the gap between the dock and the search bar (#149). */
+internal val HomePageDotsHeight = CardSpacing * 2
 
 /**
  * The free-arranged home: [pages] of items, each a [FreeArrangeHome], in a sideways pager with page
@@ -228,18 +228,6 @@ fun FreeArrangePages(
                     ),
             )
         }
-        if (pageCount > 1) {
-            PageDots(
-                count = pageCount,
-                current = pagerState.currentPage,
-                leftHanded = leftHanded,
-                onGo = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
-                onMenu = { page -> callbacks.onPageMenu(page) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = (contentPadding.calculateBottomPadding() - PageDotsHeight).coerceAtLeast(0.dp)),
-            )
-        }
     }
 }
 
@@ -251,13 +239,13 @@ private suspend fun showPage(pagerState: PagerState, page: Int) {
 }
 
 /**
- * The page dots, in the gap above the dock on the thumb's side: the current page is the bright one.
+ * The page dots, in the gap between the dock and the search bar on the thumb's side: the current page is the bright one.
  * Tapping a dot goes to its page and holding one opens that page's menu; screen readers hear
  * "Page 2 of 3" and get the same through their actions.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageDots(
+internal fun HomePageDots(
     count: Int,
     current: Int,
     leftHanded: Boolean,
@@ -268,9 +256,9 @@ private fun PageDots(
     Row(
         modifier
             .fillMaxWidth()
-            .height(PageDotsHeight)
+            .height(HomePageDotsHeight)
             .padding(horizontal = SearchBarSideMargin + 8.dp),
-        horizontalArrangement = if (leftHanded) Arrangement.Start else Arrangement.End,
+        horizontalArrangement = if (pageIndicatorOnLeft(leftHanded)) Arrangement.Start else Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (page in 0 until count) {
@@ -278,7 +266,7 @@ private fun PageDots(
             Box(
                 Modifier
                     .width(18.dp)
-                    .height(PageDotsHeight)
+                    .height(HomePageDotsHeight)
                     .combinedClickable(onClick = { onGo(page) }, onLongClick = { onMenu(page) })
                     .semantics {
                         contentDescription = "Page ${page + 1} of $count"
