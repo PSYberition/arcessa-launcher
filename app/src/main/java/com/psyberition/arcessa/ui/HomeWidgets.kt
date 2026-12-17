@@ -849,16 +849,12 @@ internal fun widgetActionsFor(vm: AppListViewModel, surface: WidgetSurface, setO
     onResizeDone = vm::endWidgetResize,
 )
 
-/**
- * The menu of the History home (press and hold an empty spot): add a widget, or change the wallpaper (#145).
- * [onAddWidget] is null on Minimal's hidden home, which offers Wallpaper only.
- */
+/** The menu of the History and Minimal homes (press and hold an empty spot): change the wallpaper (#145). Widgets are Grid-only. */
 @Composable
-internal fun HistoryHomeMenuDialog(onAddWidget: (() -> Unit)?, onWallpaper: () -> Unit, dismiss: () -> Unit) {
+internal fun HistoryHomeMenuDialog(onWallpaper: () -> Unit, dismiss: () -> Unit) {
     LauncherDialog(dismiss) {
         DialogTitle("Home", alignEnd = true)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
-            if (onAddWidget != null) ActionRow(R.drawable.ic_add, "Add a widget", onClick = onAddWidget)
             ActionRow(R.drawable.ic_image, "Wallpaper", onClick = onWallpaper)
         }
     }

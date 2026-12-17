@@ -4,9 +4,10 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Which home a widget sits on. [Grid] widgets live on a Grid home page, next to items the user placed;
- * [History] widgets reserve cells of the History home, whose items fill the cells left over (#139).
- * Minimal shows the History home when it is revealed, so it shows History's widgets too.
+ * Which home a widget sits on. Only the Grid home has widgets: [Grid] widgets live on a Grid home page, next to
+ * items the user placed. [History] is kept so widgets saved on the History home by 1.6.0-beta.1 still read back
+ * (see [WidgetLayout.withoutLegacy]); they are dropped when the widgets are loaded, and nothing puts a widget
+ * on History or Minimal any more.
  */
 enum class WidgetSurface(val id: String) {
     Grid("grid"),
@@ -327,6 +328,12 @@ object WidgetLayout {
     fun encode(widgets: List<HomeWidget>): String = widgets.joinToString("\n") { w ->
         listOf(w.id, w.provider, w.surface.id, w.page, w.rect.column, w.rect.row, w.rect.colSpan, w.rect.rowSpan).joinToString("|")
     }
+
+    /**
+     * [widgets] without the ones saved on a home other than Grid (History widgets of 1.6.0-beta.1), which
+     * widgets being Grid-only leaves nowhere to show.
+     */
+    fun withoutLegacy(widgets: List<HomeWidget>): List<HomeWidget> = widgets.filter { it.surface == WidgetSurface.Grid }
 
     /** The widgets stored by [encode]; a line that can't be read is skipped, and an id is kept once. */
     fun decode(text: String?): List<HomeWidget> {

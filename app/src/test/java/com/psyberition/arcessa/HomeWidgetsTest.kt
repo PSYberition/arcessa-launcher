@@ -294,4 +294,39 @@ class HomeWidgetsTest {
         val text = WidgetLayout.encode(w) + "\nnot|a|widget\n12|x/.Y|grid|0|0|0|1|1\n14|x/.Y|nowhere|0|0|0|1|1\n15|x/.Y|grid|0|0|0|0|1"
         assertEquals(w, WidgetLayout.decode(text))
     }
+
+    // ---- widgets Grid-only ----
+
+    @Test
+    fun legacyHistoryWidgetsSavedByBeta1AreDroppedOnLoad() {
+        // As 1.6.0-beta.1 stored them: Grid widgets on pages, History widgets on the History home.
+        val stored = listOf(
+            "12|com.example/.ClockWidget|grid|3|1|2|3|2",
+            "13|com.example/com.example.Notes|history|0|0|4|4|1",
+            "14|com.example/.Weather|grid|0|0|0|2|2",
+            "15|com.example/.Calendar|history|0|2|0|2|1",
+        ).joinToString("\n")
+        val decoded = WidgetLayout.decode(stored)
+        assertEquals(listOf(12, 13, 14, 15), decoded.map { it.id })
+        val kept = WidgetLayout.withoutLegacy(decoded)
+        assertEquals(listOf(12, 14), kept.map { it.id })
+        assertTrue(kept.all { it.surface == WidgetSurface.Grid })
+        // What is written back holds only the Grid widgets, and reads back the same.
+        assertEquals(kept, WidgetLayout.decode(WidgetLayout.encode(kept)))
+    }
+
+    @Test
+    fun legacySavedWidgetsNeverFailToLoad() {
+        val odd = listOf(
+            "",
+            "13|com.example/.Notes|history|0|0|4|4|1",
+            "garbage\n16|x/.Y|minimal|0|0|0|1|1\n17|x/.Z|history|-1|0|0|1|1",
+            "18|x/.W|HISTORY|0|0|0|1|1\n19|x/.V|history",
+        )
+        for (text in odd) assertEquals(text, emptyList<HomeWidget>(), WidgetLayout.withoutLegacy(WidgetLayout.decode(text)))
+        assertEquals(emptyList<HomeWidget>(), WidgetLayout.withoutLegacy(WidgetLayout.decode(null)))
+        val grid = listOf(HomeWidget(1, "p/.A", WidgetSurface.Grid, 0, CellRect(0, 0, 1, 1)))
+        assertEquals(grid, WidgetLayout.withoutLegacy(grid))
+    }
+
 }

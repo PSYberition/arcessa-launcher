@@ -1,27 +1,27 @@
 package com.psyberition.arcessa.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
-/** The home's empty-space long-press menu (#145). */
+/** The home's empty-space long-press menu (#145), with widgets Grid-only. */
 class HomeMenuTest {
     @Test
-    fun gridAndHistoryOfferAddWidgetAndWallpaper() {
-        val both = listOf(HomeMenuItem.AddWidget, HomeMenuItem.Wallpaper)
-        assertEquals(both, HomeMenu.items(HomeMode.Grid))
-        assertEquals(both, HomeMenu.items(HomeMode.History))
+    fun gridOffersAddWidgetAndWallpaper() {
+        assertEquals(listOf(HomeMenuItem.AddWidget, HomeMenuItem.Wallpaper), HomeMenu.items(HomeMode.Grid))
     }
 
     @Test
-    fun minimalOffersWallpaperOnlyUntilItsHistoryIsShown() {
+    fun historyAndMinimalOfferWallpaperOnly() {
+        assertEquals(listOf(HomeMenuItem.Wallpaper), HomeMenu.items(HomeMode.History))
         assertEquals(listOf(HomeMenuItem.Wallpaper), HomeMenu.items(HomeMode.Minimal))
-        assertEquals(listOf(HomeMenuItem.AddWidget, HomeMenuItem.Wallpaper), HomeMenu.items(HomeMode.Minimal, minimalHistoryShown = true))
     }
 
     @Test
-    fun addWidgetTargetsTheActiveScreenType() {
-        assertEquals(WidgetSurface.Grid, HomeMenu.widgetSurface(HomeMode.Grid))
-        assertEquals(WidgetSurface.History, HomeMenu.widgetSurface(HomeMode.History))
-        assertEquals(WidgetSurface.History, HomeMenu.widgetSurface(HomeMode.Minimal))
+    fun onlyGridOffersAddWidget() {
+        for (mode in HomeMode.entries) {
+            assertEquals(mode.name, mode == HomeMode.Grid, HomeMenuItem.AddWidget in HomeMenu.items(mode))
+        }
+        assertFalse(HomeMenuItem.AddWidget in HomeMenu.items(HomeMode.History))
     }
 }

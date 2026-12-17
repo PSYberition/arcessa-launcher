@@ -95,9 +95,6 @@ fun HomeOverlays(
     setOverlay: (Overlay?) -> Unit,
     vm: AppListViewModel,
     dir: Directory,
-    /** The home mode and whether Minimal's history is revealed, for the empty-space menu's entries (#145). */
-    homeMode: com.psyberition.arcessa.data.HomeMode = com.psyberition.arcessa.data.HomeMode.Grid,
-    minimalHistoryShown: Boolean = false,
     onWallpaperGallery: () -> Unit = {},
     onWallpaperSystem: () -> Unit = {},
 ) {
@@ -131,15 +128,8 @@ fun HomeOverlays(
             val widget = widgets.firstOrNull { it.id == overlay.widgetId }
             if (widget == null) dismiss() else WidgetMenuDialog(widget, onResize = { vm.startWidgetResize(widget.id) }, onRemove = { vm.removeWidget(widget) }, dismiss = dismiss)
         }
+        // The History and Minimal homes offer Wallpaper only: widgets are Grid-only.
         Overlay.HistoryHomeMenu -> HistoryHomeMenuDialog(
-            onAddWidget = if (com.psyberition.arcessa.data.HomeMenuItem.AddWidget in
-                com.psyberition.arcessa.data.HomeMenu.items(homeMode, minimalHistoryShown)
-            ) {
-                {
-                    dismiss()
-                    vm.openWidgetPicker(com.psyberition.arcessa.data.HomeMenu.widgetSurface(homeMode))
-                }
-            } else null,
             onWallpaper = { setOverlay(Overlay.WallpaperMenu) },
             dismiss = dismiss,
         )
