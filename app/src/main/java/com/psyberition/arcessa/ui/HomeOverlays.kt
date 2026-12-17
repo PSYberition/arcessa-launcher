@@ -532,7 +532,7 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
             }
             if (count < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES) {
                 ActionRow(R.drawable.ic_add, "Add a page after this one") {
-                    vm.addHomePage(page + 1)?.let(vm::requestHomePage)
+                    vm.addHomePage(page + 1, kept = true)?.let(vm::requestHomePage)
                     dismiss()
                 }
             }
@@ -549,7 +549,7 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
                 }
             }
             if (count > 1) {
-                val held = homeKeys[page].size
+                val held = com.psyberition.arcessa.data.HomeLayout.slotsOf(homeKeys[page]).size
                 ActionRow(R.drawable.ic_delete, if (held == 0) "Remove page" else "Remove page and the $held on it") {
                     vm.removeHomePage(page)
                     dismiss()

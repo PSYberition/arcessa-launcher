@@ -735,14 +735,18 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The number of home pages stored now (at least one). */
     fun homePageCount(): Int = homeStore.entries.value.size.coerceAtLeast(1)
 
-    /** Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES]. */
-    fun addHomePage(at: Int? = null): Int? {
+    /**
+     * Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES].
+     * [kept]: added by the user from the page menu, so it stays when left empty; otherwise it was made by
+     * carrying an item past the last page and goes if left empty (#140).
+     */
+    fun addHomePage(at: Int? = null, kept: Boolean = false): Int? {
         val before = homeStore.entries.value.size
         if (before >= HomeLayout.MAX_PAGES) {
             toast("Home has the most pages (${HomeLayout.MAX_PAGES})")
             return null
         }
-        homeStore.change { HomeLayout.addPage(it, at) }
+        homeStore.change { HomeLayout.addPage(it, at, kept) }
         val index = (at ?: before).coerceIn(0, before)
         if (index < before) widgetStore.change { WidgetLayout.afterPageAdded(it, index) }
         return index
@@ -844,7 +848,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** Page [page] of the Grid home as the slots of a grid of [capacity] (null = empty), from what is stored. */
     private fun gridPageSlots(page: Int, capacity: Int): List<String?> {
         val stored = HomeLayout.normalize(homeStore.entries.value, directory.value.links).getOrElse(page) { emptyList() }
-        return List(capacity) { i -> stored.getOrNull(i)?.takeIf { it != HomeLayout.EMPTY } }
+        return HomeLayout.gridSlots(stored, capacity)
     }
 
     /** Stores [slots] as page [page]'s first slots, keeping whatever is stored past them (a page past the end is made). */
@@ -852,7 +856,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         homeStore.change { stored ->
             val grown = stored + List((page + 1 - stored.size).coerceAtLeast(0)) { emptyList<String>() }
             grown.mapIndexed { i, keys ->
-                if (i != page) keys else HomeLayout.trimSlots(slots.map { it ?: HomeLayout.EMPTY } + keys.drop(slots.size))
+                if (i != page) keys else HomeLayout.withGridSlots(keys, slots)
             }
         }
     }
@@ -998,10 +1002,10 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         for ((page, widgets) in byPage) {
             if (page !in out.indices) continue
             val mask = WidgetLayout.mask(widgets.map { it.rect }, columns, rows, left)
-            val slots = List(capacity) { i -> out[page].getOrNull(i)?.takeIf { it != HomeLayout.EMPTY } }
+            val slots = HomeLayout.gridSlots(out[page], capacity)
             if (mask.none { slots.getOrNull(it) != null }) continue
             val (fixed, overflow) = WidgetLayout.evict(slots, mask, columns, left)
-            out[page] = HomeLayout.trimSlots(fixed.map { it ?: HomeLayout.EMPTY } + out[page].drop(capacity))
+            out[page] = HomeLayout.withGridSlots(out[page], fixed)
             overflow.forEach { spill += page to it }
             changed = true
         }

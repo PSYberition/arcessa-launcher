@@ -186,6 +186,13 @@ object HomeLayout {
     /** An empty slot of a page, as stored on a line of its own. Like [PAGE_SEPARATOR] it can't clash with a key. */
     const val EMPTY_LINE = "#empty"
 
+    /**
+     * Marks a page the user added from the page menu, on a line of its own like [PAGE_SEPARATOR] (#140).
+     * Such a page stays even when it is empty and left; an empty page made by carrying an item past the
+     * last page has no mark and is still cleaned up when left empty. Travels with its page.
+     */
+    const val KEPT_LINE = "#kept"
+
     /** What a key can be resolved against right now, for [prune]. Null sets are "not known now, keep everything". */
     class Catalog(
         /** [AppEntry.linkKey] of every installed launchable app, hidden ones included. */
@@ -226,12 +233,45 @@ object HomeLayout {
     fun normalize(pages: HomePages, links: LinkState): HomePages {
         val seen = HashSet<String>()
         return pages.map { page ->
-            trimSlots(page.map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }.map { if (it == EMPTY || seen.add(it)) it else EMPTY })
+            withKept(trimSlots(slotsOf(page).map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }.map { if (it == EMPTY || seen.add(it)) it else EMPTY }), isKept(page))
         }.ifEmpty { listOf(emptyList()) }
     }
 
-    /** [page] without the empty slots at its end (they are implied). */
-    fun trimSlots(page: List<String>): List<String> = page.dropLastWhile { it == EMPTY }
+    /** Whether [page] is marked as added by the user from the page menu (see [KEPT_LINE]). */
+    fun isKept(page: List<String>): Boolean = KEPT_LINE in page
+
+    /** The slots of [page], without its kept mark. */
+    fun slotsOf(page: List<String>): List<String> = if (isKept(page)) page.filter { it != KEPT_LINE } else page
+
+    /** [page] with its kept mark set to [kept] (after its slots). */
+    fun withKept(page: List<String>, kept: Boolean): List<String> =
+        if (kept) slotsOf(page) + KEPT_LINE else if (isKept(page)) slotsOf(page) else page
+
+    /**
+     * Page [page] as the slots of a grid of [capacity] (null = empty), from what is stored, without its kept mark:
+     * the kept mark is never a slot, even on a short kept page (#142 with #140).
+     */
+    fun gridSlots(page: List<String>, capacity: Int): List<String?> {
+        val stored = slotsOf(page)
+        return List(capacity.coerceAtLeast(0)) { i -> stored.getOrNull(i)?.takeIf { it != EMPTY } }
+    }
+
+    /**
+     * [page] with its first slots replaced by [slots] (null = empty), keeping the slots stored past them and its
+     * kept mark (#140), so a widget placing or moving items on a kept page never drops the mark.
+     */
+    fun withGridSlots(page: List<String>, slots: List<String?>): List<String> {
+        val stored = slotsOf(page)
+        return withKept(trimSlots(slots.map { it ?: EMPTY } + stored.drop(slots.size)), isKept(page))
+    }
+
+    /** [pages] with the kept marks of [before], page by page; pages added past [before]'s end are not kept. */
+    private fun carryKept(before: HomePages, pages: HomePages): HomePages =
+        if (before.none(::isKept)) pages else pages.mapIndexed { i, page -> withKept(page, before.getOrNull(i)?.let(::isKept) ?: false) }
+
+    /** [page] without the empty slots at its end (they are implied); a kept mark stays. */
+    fun trimSlots(page: List<String>): List<String> =
+        if (isKept(page)) slotsOf(page).dropLastWhile { it == EMPTY } + KEPT_LINE else page.dropLastWhile { it == EMPTY }
 
     /**
      * The key in each slot of [page] (slot 0 is the thumb corner, see [HomeGrid.cellOf]), null for an empty
@@ -244,7 +284,7 @@ object HomeLayout {
         concealedPackages: Set<String>,
         page: Int = FIRST_PAGE,
     ): List<String?> {
-        val keys = normalize(pages, links).getOrElse(page) { emptyList() }
+        val keys = slotsOf(normalize(pages, links).getOrElse(page) { emptyList() })
         val visible = AppVisibility.dockKeys(keys.filter { it != EMPTY }, hidden, concealedPackages).toHashSet()
         return keys.map { key -> key.takeIf { it != EMPTY && it in visible } }
     }
@@ -255,10 +295,11 @@ object HomeLayout {
      * no slot. So the shown keys keep their order from slot 0 and the others follow them. Run once.
      */
     fun packedToSlots(pages: HomePages, shown: (String) -> Boolean): HomePages =
-        pages.map { page ->
+        pages.map { marked ->
+            val page = slotsOf(marked)
             val keys = page.filter { it != EMPTY }
             val (on, off) = keys.partition(shown)
-            on + off
+            withKept(on + off, isKept(marked))
         }.ifEmpty { listOf(emptyList()) }
 
     /** The keys of [page] to show, in slot order: without hidden apps and shortcuts of fully hidden packages. */
@@ -269,7 +310,7 @@ object HomeLayout {
         concealedPackages: Set<String>,
         page: Int = FIRST_PAGE,
     ): List<String> =
-        AppVisibility.dockKeys(normalize(pages, links).getOrElse(page) { emptyList() }.filter { it != EMPTY }, hidden, concealedPackages)
+        AppVisibility.dockKeys(slotsOf(normalize(pages, links).getOrElse(page) { emptyList() }).filter { it != EMPTY }, hidden, concealedPackages)
 
     /** The page [key] (or what it counts as) is on, or null if it is on none. */
     fun pageOf(pages: HomePages, key: String, links: LinkState): Int? {
@@ -289,6 +330,10 @@ object HomeLayout {
         val canonical = canonicalKey(key, links)
         val current = normalize(pages, links)
         if (current.any { canonical in it }) return current
+        return carryKept(current, addToSlots(current.map(::slotsOf), canonical, at, page))
+    }
+
+    private fun addToSlots(current: HomePages, canonical: String, at: Int?, page: Int): HomePages {
         val target = page.coerceAtLeast(0)
         val grown = current + List((target + 1 - current.size).coerceAtLeast(0)) { emptyList<String>() }
         val onPage = grown[target].toMutableList()
@@ -309,7 +354,9 @@ object HomeLayout {
         if (page < 0) return current to null
         val index = current[page].indexOf(canonical)
         // Its slot is left empty; nothing else moves.
-        return current.mapIndexed { i, keys -> if (i == page) trimSlots(keys.mapIndexed { j, k -> if (j == index) EMPTY else k }) else keys } to HomeSlot(page, index)
+        return current.mapIndexed { i, keys ->
+            if (i == page) withKept(trimSlots(slotsOf(keys).mapIndexed { j, k -> if (j == index) EMPTY else k }), isKept(keys)) else keys
+        } to HomeSlot(page, index)
     }
 
     /** Undo of [remove]: [key] back at [slot] (the end of the first page when it has none). */
@@ -326,7 +373,8 @@ object HomeLayout {
      * so nothing ends up where it can't be seen. Only past the grid when every page is full.
      */
     fun applySlots(pages: HomePages, slots: List<String?>, links: LinkState, page: Int = FIRST_PAGE, capacity: Int? = null): HomePages {
-        val normalized = normalize(pages, links)
+        val marked = normalize(pages, links)
+        val normalized = marked.map(::slotsOf)
         val grown = normalized + List((page + 1 - normalized.size).coerceAtLeast(0)) { emptyList<String>() }
         val cap = (capacity ?: slots.size).coerceAtLeast(1)
         val seen = HashSet<String>()
@@ -348,7 +396,7 @@ object HomeLayout {
         for (key in bumped) {
             if (!spill(out, key, cap, page)) out[page] = out[page] + key
         }
-        return out.map(::trimSlots)
+        return carryKept(marked, out.map(::trimSlots))
     }
 
     /** The first slot of the visible grid ([capacity] slots) of [page] with nothing in it (a hidden or unloaded item is something). */
@@ -387,7 +435,8 @@ object HomeLayout {
         val oldCols = oldColumns.coerceAtLeast(1)
         val newCols = newColumns.coerceAtLeast(1)
         val cap = newCapacity.coerceAtLeast(1)
-        val current = normalize(pages, links)
+        val marked = normalize(pages, links)
+        val current = marked.map(::slotsOf)
         val out = ArrayList<List<String>>()
         val overflow = ArrayList<List<String>>()
         for (page in current) {
@@ -410,12 +459,12 @@ object HomeLayout {
         overflow.forEachIndexed { p, keys ->
             for (key in keys) if (!spill(out, key, cap, p)) out[p] = out[p] + key
         }
-        return out.map(::trimSlots)
+        return carryKept(marked, out.map(::trimSlots))
     }
 
     /** How many slots of each page's visible grid ([capacity] slots) hold something: hidden and unloaded items count, they are there. */
     fun usedCounts(pages: HomePages, links: LinkState, capacity: Int): List<Int> =
-        normalize(pages, links).map { page -> page.take(capacity.coerceAtLeast(0)).count { it != EMPTY } }
+        normalize(pages, links).map { slotsOf(it).take(capacity.coerceAtLeast(0)).count { it != EMPTY } }
 
     /** Whether a source (contacts, shortcuts) is on, allowed to read, and has not delivered anything yet: its items will appear. */
     fun sourceLoading(enabled: Boolean, permitted: Boolean, loaded: Boolean): Boolean = enabled && permitted && !loaded
@@ -449,30 +498,34 @@ object HomeLayout {
     /** [pages] with slots [from] and [to] of [page] swapped (either may be empty); nothing else moves. */
     fun swapSlots(pages: HomePages, page: Int, from: Int, to: Int): HomePages {
         if (page !in pages.indices || from < 0 || to < 0 || from == to) return pages
-        val slots = pages[page].toMutableList()
+        val slots = slotsOf(pages[page]).toMutableList()
         while (slots.size <= maxOf(from, to)) slots.add(EMPTY)
         val moving = slots[from]
         slots[from] = slots[to]
         slots[to] = moving
-        return pages.mapIndexed { i, keys -> if (i == page) trimSlots(slots) else keys }
-    }
-
-    /** [pages] with an empty page inserted at [at] (clamped; null = after the last). Unchanged at [MAX_PAGES]. */
-    fun addPage(pages: HomePages, at: Int? = null): HomePages {
-        val current = pages.ifEmpty { listOf(emptyList()) }
-        if (current.size >= MAX_PAGES) return current
-        val index = (at ?: current.size).coerceIn(0, current.size)
-        return current.toMutableList().also { it.add(index, emptyList()) }
+        return pages.mapIndexed { i, keys -> if (i == page) withKept(trimSlots(slots), isKept(keys)) else keys }
     }
 
     /**
-     * [pages] without page [page], plus the keys it held (for undo). The last page left is emptied
+     * [pages] with an empty page inserted at [at] (clamped; null = after the last). Unchanged at [MAX_PAGES].
+     * [kept]: the user added it from the page menu, so it stays even when left empty (see [KEPT_LINE]).
+     */
+    fun addPage(pages: HomePages, at: Int? = null, kept: Boolean = false): HomePages {
+        val current = pages.ifEmpty { listOf(emptyList()) }
+        if (current.size >= MAX_PAGES) return current
+        val index = (at ?: current.size).coerceIn(0, current.size)
+        return current.toMutableList().also { it.add(index, if (kept) listOf(KEPT_LINE) else emptyList()) }
+    }
+
+    /**
+     * [pages] without page [page], plus the keys it held (for undo; with its kept mark, so undo keeps it).
+     * The last page left is emptied
      * instead, so there is always one page. Unchanged (and no keys) for a page that doesn't exist.
      */
     fun removePage(pages: HomePages, page: Int): Pair<HomePages, List<String>> {
         if (page !in pages.indices) return pages.ifEmpty { listOf(emptyList()) } to emptyList()
         val keys = pages[page]
-        if (pages.size == 1) return listOf(emptyList<String>()) to keys
+        if (pages.size == 1) return listOf(withKept(emptyList(), isKept(keys))) to keys
         return pages.filterIndexed { i, _ -> i != page } to keys
     }
 
@@ -482,12 +535,13 @@ object HomeLayout {
         val elsewhere = current.flatten().filter { it != EMPTY }.toSet()
         val seen = HashSet<String>()
         // Keys back in their slots; one that is on a page again leaves its slot empty.
-        val back = trimSlots(
-            keys.map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }
+        val kept = isKept(keys)
+        val back = withKept(trimSlots(
+            slotsOf(keys).map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }
                 .map { if (it == EMPTY || (it !in elsewhere && seen.add(it))) it else EMPTY },
-        )
+        ), kept)
         // The only page was emptied rather than removed: fill it again.
-        if (current.size == 1 && current[0].isEmpty()) return listOf(back)
+        if (current.size == 1 && slotsOf(current[0]).isEmpty()) return listOf(withKept(back, kept || isKept(current[0])))
         val index = page.coerceIn(0, current.size)
         return current.toMutableList().also { it.add(index, back) }
     }
@@ -502,12 +556,14 @@ object HomeLayout {
 
     /**
      * [pages] without the empty pages at the end, except up to page [keep] (the one on screen, which may
-     * have just been made to drop something on). Empty pages between filled ones stay: the user removes
-     * those. There is always at least one page.
+     * have just been made to drop something on), and except pages the user added from the page menu
+     * (kept, see [KEPT_LINE]). Empty pages between filled ones stay: the user removes those. There is
+     * always at least one page.
      */
     fun trimEmptyTail(pages: HomePages, keep: Int = FIRST_PAGE): HomePages {
         var end = pages.size
-        while (end > 1 && end - 1 > keep && pages[end - 1].all { it == EMPTY }) end--
+        // A page the user added (kept) ends the tail: it and nothing before it goes.
+        while (end > 1 && end - 1 > keep && !isKept(pages[end - 1]) && slotsOf(pages[end - 1]).all { it == EMPTY }) end--
         return if (end == pages.size) pages.ifEmpty { listOf(emptyList()) } else pages.take(end)
     }
 
@@ -533,7 +589,7 @@ object HomeLayout {
     fun prune(pages: HomePages, catalog: Catalog): HomePages {
         if (catalog.appKeys.isEmpty()) return pages
         // A gone key leaves its slot empty, so nothing else on the page moves.
-        return pages.map { page -> trimSlots(page.map { key -> if (key != EMPTY && isGone(key, catalog)) EMPTY else key }) }
+        return pages.map { marked -> withKept(trimSlots(slotsOf(marked).map { key -> if (key != EMPTY && isGone(key, catalog)) EMPTY else key }), isKept(marked)) }
     }
 
     private fun isGone(key: String, catalog: Catalog): Boolean {
@@ -585,6 +641,7 @@ object HomeLayout {
             when {
                 line == PAGE_SEPARATOR -> pages.add(ArrayList())
                 line == EMPTY_LINE -> pages.last().add(EMPTY)
+                line == KEPT_LINE -> if (KEPT_LINE !in pages.last()) pages.last().add(KEPT_LINE)
                 line.isNotBlank() && seen.add(line) -> pages.last().add(line)
             }
         }

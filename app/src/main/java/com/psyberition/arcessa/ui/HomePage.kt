@@ -114,7 +114,7 @@ private const val HOLD_CUE_SCALE = 0.04f
 private const val EMPTY_HOME_HINT =
     "Your Home is empty.\nSearch for an app, contact, shortcut or setting, then press, hold and drag it up here."
 private const val EMPTY_PAGE_HINT =
-    "An empty page.\nDrag something here: rest it on the screen edge to bring it over. An empty last page goes away when you leave it."
+    "An empty page.\nDrag something here: rest it on the screen edge to bring it over. A page made by dragging past the last one goes away if you leave it empty."
 
 /**
  * Hands a long-pressed search result over to the home page while it is dragged. The result's card
