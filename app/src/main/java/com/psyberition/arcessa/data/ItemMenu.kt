@@ -9,6 +9,10 @@ enum class ItemMenuAction {
     RemoveFromFavorites,
     AddToFavorites,
     RemoveFromHistory,
+    /** Takes the app out of the folder it was pressed in (#143): untags it. */
+    RemoveFromFolder,
+    /** A folder's apps: the tag editor for its tag (#143). */
+    EditFolderApps,
     AppInfo,
     EditTags,
     Link,
@@ -33,6 +37,10 @@ data class ItemMenuFacts(
     val isShortcut: Boolean,
     val linked: Boolean,
     val canUninstall: Boolean,
+    /** The card is a Home folder (#143). */
+    val isFolder: Boolean = false,
+    /** The card was pressed inside a folder's overlay (#143): Remove from folder comes first. */
+    val inFolder: Boolean = false,
 )
 
 /**
@@ -49,7 +57,7 @@ data class ItemMenuFacts(
  * Home, then Remove from favorites.
  */
 object ItemMenu {
-    private val removes = setOf(ItemMenuAction.RemoveFromHome, ItemMenuAction.RemoveFromFavorites, ItemMenuAction.RemoveFromHistory)
+    private val removes = setOf(ItemMenuAction.RemoveFromFolder, ItemMenuAction.RemoveFromHome, ItemMenuAction.RemoveFromFavorites, ItemMenuAction.RemoveFromHistory)
 
     /** The actions that go on the far side: the Removes plus Hide app and Uninstall. */
     private val farSideActions = removes + setOf(ItemMenuAction.Hide, ItemMenuAction.Uninstall)
@@ -63,7 +71,8 @@ object ItemMenu {
             ItemMenuSource.History -> listOf(ItemMenuAction.RemoveFromHistory, ItemMenuAction.RemoveFromHome, ItemMenuAction.RemoveFromFavorites)
             else -> listOf(ItemMenuAction.RemoveFromHome, ItemMenuAction.RemoveFromFavorites, ItemMenuAction.RemoveFromHistory)
         }
-        return order.filter { r ->
+        val inFolder = if (f.inFolder) listOf(ItemMenuAction.RemoveFromFolder) else emptyList()
+        return inFolder + order.filter { r ->
             when (r) {
                 ItemMenuAction.RemoveFromHome -> f.homeActions && f.onHome
                 ItemMenuAction.RemoveFromFavorites -> f.canFavorite && f.isFavorite
@@ -76,6 +85,7 @@ object ItemMenu {
     private fun nearSide(f: ItemMenuFacts): List<ItemMenuAction> {
         val out = ArrayList<ItemMenuAction>()
         if (f.isApp) out += ItemMenuAction.AppInfo
+        if (f.isFolder) out += ItemMenuAction.EditFolderApps
         if (f.canFavorite && !f.isFavorite) out += ItemMenuAction.AddToFavorites
         // No Rename: the menu's title is tapped to rename the item instead (#65).
         if (f.isApp) out += ItemMenuAction.EditTags
@@ -125,7 +135,7 @@ object ItemMenu {
     fun isFarSide(action: ItemMenuAction) = action in farSideActions
 
     /** Whether [action] removes the card from somewhere; drawn in the remove colour so it's easy to find. */
-    fun isRemove(action: ItemMenuAction) = action == ItemMenuAction.RemoveFromHome ||
+    fun isRemove(action: ItemMenuAction) = action == ItemMenuAction.RemoveFromFolder || action == ItemMenuAction.RemoveFromHome ||
         action == ItemMenuAction.RemoveFromFavorites || action == ItemMenuAction.RemoveFromHistory
 }
 

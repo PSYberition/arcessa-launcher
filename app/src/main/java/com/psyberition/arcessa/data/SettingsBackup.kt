@@ -246,8 +246,10 @@ object SettingsBackup {
         fun keep(key: String) = isProtected(key) || (file in APP_KEYED && key in hidden) || expectedKind(file, key) == null
         // Import only what the file contains: a key missing from the file keeps its current value.
         val out = LinkedHashMap<String, Value?>()
-        for ((key, value) in incoming) {
+        for ((key, read) in incoming) {
             if (keep(key)) continue
+            // A folder tile (#143) that names no valid tag can't be shown: its slot is left empty.
+            val value = if (file == MAIN && key == PREF_HOME_LAYOUT && read is Value.S) Value.S(HomeFolders.sanitizeLayout(read.v)) else read
             out[key] = if (file == MAIN && key == AppVisibilityStore.PREF_EXCLUDED && value is Value.S) {
                 val keptHidden = (current[key] as? Value.S)?.let { AppVisibility.decode(it.v) }.orEmpty() intersect hidden
                 Value.S(AppVisibility.encode(AppVisibility.decode(value.v) - hidden + keptHidden))
