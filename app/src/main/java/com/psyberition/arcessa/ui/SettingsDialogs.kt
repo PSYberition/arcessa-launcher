@@ -378,6 +378,8 @@ fun HomeModeDialog(
     selected: com.psyberition.arcessa.data.HomeMode,
     onSelect: (com.psyberition.arcessa.data.HomeMode) -> Unit,
     onDismiss: () -> Unit,
+    /** Opens the widget picker for the chosen mode's home (#139). */
+    onAddWidget: (() -> Unit)? = null,
 ) {
     SettingsDialogFrame(title = "Home mode", onDismiss = onDismiss) {
         for (mode in com.psyberition.arcessa.data.HomeMode.entries) {
@@ -395,6 +397,21 @@ fun HomeModeDialog(
                             com.psyberition.arcessa.data.HomeMode.Minimal -> R.drawable.ic_search
                         },
                     ),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(LocalSurface.current.content),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        if (onAddWidget != null) {
+            DialogOptionRow(
+                label = "Add a widget",
+                selected = false,
+                onClick = onAddWidget,
+                subtitle = if (selected == com.psyberition.arcessa.data.HomeMode.Grid) "On the Home page you're on" else "On your History home. History fills the cells around it",
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_cards),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(LocalSurface.current.content),
                     modifier = Modifier.size(24.dp),

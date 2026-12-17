@@ -247,6 +247,24 @@ object HomeLayout {
     fun withKept(page: List<String>, kept: Boolean): List<String> =
         if (kept) slotsOf(page) + KEPT_LINE else if (isKept(page)) slotsOf(page) else page
 
+    /**
+     * Page [page] as the slots of a grid of [capacity] (null = empty), from what is stored, without its kept mark:
+     * the kept mark is never a slot, even on a short kept page (#142 with #140).
+     */
+    fun gridSlots(page: List<String>, capacity: Int): List<String?> {
+        val stored = slotsOf(page)
+        return List(capacity.coerceAtLeast(0)) { i -> stored.getOrNull(i)?.takeIf { it != EMPTY } }
+    }
+
+    /**
+     * [page] with its first slots replaced by [slots] (null = empty), keeping the slots stored past them and its
+     * kept mark (#140), so a widget placing or moving items on a kept page never drops the mark.
+     */
+    fun withGridSlots(page: List<String>, slots: List<String?>): List<String> {
+        val stored = slotsOf(page)
+        return withKept(trimSlots(slots.map { it ?: EMPTY } + stored.drop(slots.size)), isKept(page))
+    }
+
     /** [pages] with the kept marks of [before], page by page; pages added past [before]'s end are not kept. */
     private fun carryKept(before: HomePages, pages: HomePages): HomePages =
         if (before.none(::isKept)) pages else pages.mapIndexed { i, page -> withKept(page, before.getOrNull(i)?.let(::isKept) ?: false) }

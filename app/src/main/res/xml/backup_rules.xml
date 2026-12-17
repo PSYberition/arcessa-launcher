@@ -5,9 +5,11 @@
   restoring. Left out: the icon pack cache (files/iconpacks, rebuilt on demand from the installed icon
   packs), the update checker's state (github flavor only, tied to the installed version) and the hidden
   apps lock (arcessa_hidden_lock.xml: the Custom PIN's hash and the lock mode never leave the phone).
+  Also left out: placed home screen widgets (arcessa_widgets.xml), whose ids only mean something on this device.
 -->
 <full-backup-content>
     <exclude domain="file" path="iconpacks" />
     <exclude domain="sharedpref" path="updater.xml" />
     <exclude domain="sharedpref" path="arcessa_hidden_lock.xml" />
+    <exclude domain="sharedpref" path="arcessa_widgets.xml" />
 </full-backup-content>

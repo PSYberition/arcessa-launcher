@@ -77,6 +77,12 @@ sealed interface Overlay {
 
     /** The menu of free-arranged home page [page]: add, move or remove pages. */
     data class HomePageMenu(val page: Int) : Overlay
+
+    /** The menu of placed widget [widgetId] (#139). */
+    data class WidgetMenu(val widgetId: Int) : Overlay
+
+    /** The menu of the History home (press and hold an empty cell when it has widgets). */
+    data object HistoryHomeMenu : Overlay
 }
 
 /** Routes the [overlay] state to the right dialog. */
@@ -108,6 +114,18 @@ fun HomeOverlays(
         }
         is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay)
         is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss)
+        is Overlay.WidgetMenu -> {
+            val widgets by vm.homeWidgets.collectAsState()
+            val widget = widgets.firstOrNull { it.id == overlay.widgetId }
+            if (widget == null) dismiss() else WidgetMenuDialog(widget, onResize = { vm.startWidgetResize(widget.id) }, onRemove = { vm.removeWidget(widget) }, dismiss = dismiss)
+        }
+        Overlay.HistoryHomeMenu -> HistoryHomeMenuDialog(
+            onAddWidget = {
+                dismiss()
+                vm.openWidgetPicker(com.psyberition.arcessa.data.WidgetSurface.History)
+            },
+            dismiss = dismiss,
+        )
         is Overlay.ManageTags -> {
             val book by vm.tagBook.collectAsState()
             TagManagerDialog(
@@ -508,6 +526,10 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
     LauncherDialog(dismiss) {
         DialogTitle(if (count > 1) "Page ${page + 1} of $count" else "Home page", alignEnd = true)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
+            ActionRow(R.drawable.ic_cards, "Add a widget") {
+                dismiss()
+                vm.openWidgetPicker(com.psyberition.arcessa.data.WidgetSurface.Grid, page)
+            }
             if (count < com.psyberition.arcessa.data.HomeLayout.MAX_PAGES) {
                 ActionRow(R.drawable.ic_add, "Add a page after this one") {
                     vm.addHomePage(page + 1, kept = true)?.let(vm::requestHomePage)

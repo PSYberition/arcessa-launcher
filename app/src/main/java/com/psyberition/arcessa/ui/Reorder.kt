@@ -81,7 +81,12 @@ private const val HELD_SCALE = 0.04f
 private val LiftShadow = 14.dp
 
 /** The empty slots of a free grid: which keys are empty, and a fresh empty key (each one unique). */
-class FreeSlots<K>(val isEmpty: (K) -> Boolean, val newEmpty: () -> K)
+class FreeSlots<K>(
+    val isEmpty: (K) -> Boolean,
+    val newEmpty: () -> K,
+    /** Slots nothing may land in (cells a home widget covers, #139); they are neither empty nor movable. */
+    val isBlocked: (K) -> Boolean = { false },
+)
 
 @Stable
 class ReorderState<K : Any> internal constructor(
@@ -511,7 +516,12 @@ class ReorderState<K : Any> internal constructor(
      */
     private fun freeTarget(slots: FreeSlots<K>, key: K, over: Int): Int? {
         val list = original
-        if (key in list || slots.isEmpty(list[over])) return over
+        if (slots.isBlocked(list[over])) {
+            // Over a widget: an item of this page stays where it was; one new to the page takes the nearest empty slot.
+            if (key in list) return null
+        } else if (key in list || slots.isEmpty(list[over])) {
+            return over
+        }
         val rects = slotList(original.size) ?: return null
         val centre = rects[over]
         return list.indices.filter { slots.isEmpty(list[it]) }.minByOrNull { i ->

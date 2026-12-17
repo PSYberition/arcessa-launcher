@@ -4,6 +4,11 @@ import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSpec
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.HomeSeed
+import com.psyberition.arcessa.data.CellRect
+import com.psyberition.arcessa.data.HomeWidget
+import com.psyberition.arcessa.data.WidgetLayout
+import com.psyberition.arcessa.data.WidgetStore
+import com.psyberition.arcessa.data.WidgetSurface
 import com.psyberition.arcessa.data.SurfaceStyle
 
 import android.app.Application
@@ -80,6 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -481,15 +487,27 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The pager settled on [page]: empty pages after it are cleaned up (it may have just been made). */
     fun reportHomePage(page: Int) {
         _homePage.value = page
-        homeStore.change { HomeLayout.trimEmptyTail(it, keep = page) }
+        // A page that holds only widgets is not empty.
+        val widgetPage = widgetStore.widgets.value.filter { it.surface == WidgetSurface.Grid }.maxOfOrNull { it.page } ?: 0
+        homeStore.change { HomeLayout.trimEmptyTail(it, keep = maxOf(page, widgetPage)) }
     }
 
     /**
      * How many slots of each page's grid on screen are taken. A hidden app or an item not loaded yet looks
      * empty but holds its slot, so only truly empty slots count as room (see [HomeLayout.usedCounts]).
      */
-    private fun homeShownCounts(): List<Int> =
-        HomeLayout.usedCounts(homeStore.entries.value, directory.value.links, _homeCapacity.value)
+    private fun homeShownCounts(): List<Int> {
+        val counts = HomeLayout.usedCounts(homeStore.entries.value, directory.value.links, _homeCapacity.value)
+        val capacity = _homeCapacity.value
+        if (capacity == Int.MAX_VALUE) return counts
+        // Cells under a widget are taken too (#139).
+        val columns = _homeColumns.value.coerceAtLeast(1)
+        val byPage = widgetStore.widgets.value.filter { it.surface == WidgetSurface.Grid }.groupBy { it.page }
+        return counts.mapIndexed { page, used ->
+            val widgets = byPage[page] ?: return@mapIndexed used
+            (used + WidgetLayout.mask(widgets.map { it.rect }, columns, capacity / columns, repository.leftHanded.value).size).coerceAtMost(capacity)
+        }
+    }
 
     /**
      * Today's packed pages as slots that look the same: what each page shows now fills slots 0, 1, 2...
@@ -615,6 +633,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val id: Long,
         /** Set when a whole page was removed: the keys it held, put back as page [HomeSlot.page] on undo. */
         val pageKeys: List<String>? = null,
+        /** Widgets taken off with it (#139): their ids are only given back once Undo is gone. */
+        val widgets: List<HomeWidget> = emptyList(),
     )
 
     private val _homeRemoval = MutableStateFlow<HomeRemoval?>(null)
@@ -664,7 +684,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             slot = at
             next
         }
-        slot?.let { _homeRemoval.value = HomeRemoval(HomeLayout.canonicalKey(key, links), label, it, System.nanoTime()) }
+        slot?.let { setHomeRemoval(HomeRemoval(HomeLayout.canonicalKey(key, links), label, it, System.nanoTime())) }
     }
 
     fun undoHomeRemoval() {
@@ -674,14 +694,17 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         val pageKeys = removal.pageKeys
         if (pageKeys != null) {
             homeStore.change { HomeLayout.insertPage(it, removal.slot.page, pageKeys, links) }
+            if (removal.widgets.isNotEmpty()) widgetStore.change { WidgetLayout.afterPageAdded(it, removal.slot.page) + removal.widgets }
             requestHomePage(removal.slot.page)
+        } else if (removal.widgets.isNotEmpty()) {
+            removal.widgets.forEach(::restoreWidget)
         } else {
             homeStore.change { HomeLayout.restore(it, removal.key, removal.slot, links) }
         }
     }
 
     fun dismissHomeRemoval(id: Long) {
-        if (_homeRemoval.value?.id == id) _homeRemoval.value = null
+        if (_homeRemoval.value?.id == id) setHomeRemoval(null)
     }
 
     /**
@@ -724,7 +747,9 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             return null
         }
         homeStore.change { HomeLayout.addPage(it, at, kept) }
-        return (at ?: before).coerceIn(0, before)
+        val index = (at ?: before).coerceIn(0, before)
+        if (index < before) widgetStore.change { WidgetLayout.afterPageAdded(it, index) }
+        return index
     }
 
     /** Removes home page [page], offering Undo when it held anything. */
@@ -735,16 +760,270 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             keys = removed
             next
         }
-        if (keys.any { it != HomeLayout.EMPTY }) {
-            _homeRemoval.value = HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys)
+        val widgets = widgetStore.widgets.value.filter { it.surface == WidgetSurface.Grid && it.page == page }
+        widgetStore.change { WidgetLayout.afterPageRemoved(it, page) }
+        if (keys.any { it != HomeLayout.EMPTY } || widgets.isNotEmpty()) {
+            setHomeRemoval(HomeRemoval("", "page ${page + 1}", HomeSlot(page, 0), System.nanoTime(), pageKeys = keys, widgets = widgets))
         }
         requestHomePage((page - 1).coerceAtLeast(0))
     }
 
     /** Moves home page [from] to position [to], and the pager with it. */
     fun moveHomePage(from: Int, to: Int) {
+        val target = to.coerceIn(0, homePageCount() - 1)
+        if (from in 0 until homePageCount()) widgetStore.change { WidgetLayout.afterPageMoved(it, from, target) }
         homeStore.change { HomeLayout.movePage(it, from, to) }
         requestHomePage(to.coerceIn(0, homePageCount() - 1))
+    }
+
+    // ---- Home screen widgets (#139) ----
+
+    private val widgetStore = WidgetStore(application)
+
+    /** Every placed widget, on every home. */
+    val homeWidgets: StateFlow<List<HomeWidget>> = widgetStore.widgets
+
+    /** Gives a removed widget's id back to the system (set by the activity, which owns the widget host). */
+    var deleteWidgetId: (Int) -> Unit = {}
+
+    private val widgetGrids = java.util.concurrent.ConcurrentHashMap<WidgetSurface, WidgetGrid>()
+
+    private val _resizingWidget = MutableStateFlow<Int?>(null)
+
+    /** The widget showing its resize handles, if any. */
+    val resizingWidget: StateFlow<Int?> = _resizingWidget.asStateFlow()
+    fun startWidgetResize(id: Int) { _resizingWidget.value = id }
+    fun endWidgetResize() { _resizingWidget.value = null }
+
+    /** A request to show the widget picker for [surface] (page [page] of the Grid home). */
+    data class WidgetPick(val surface: WidgetSurface, val page: Int)
+
+    private val _widgetPick = MutableStateFlow<WidgetPick?>(null)
+    val widgetPick: StateFlow<WidgetPick?> = _widgetPick.asStateFlow()
+
+    fun openWidgetPicker(surface: WidgetSurface, page: Int = _homePage.value) {
+        _widgetPick.value = WidgetPick(surface, if (surface == WidgetSurface.Grid) page else 0)
+    }
+
+    fun closeWidgetPicker() { _widgetPick.value = null }
+
+    /** Where the widgets of [mode] live: Grid's pages, or History's grid (which Minimal shows when revealed). */
+    fun widgetSurfaceFor(mode: HomeMode): WidgetSurface = if (mode == HomeMode.Grid) WidgetSurface.Grid else WidgetSurface.History
+
+    /** The size of [surface]'s grid as last drawn, or null before it was. */
+    fun widgetGrid(surface: WidgetSurface): WidgetGrid? = widgetGrids[surface]
+
+    private val widgetClampJobs = HashMap<WidgetSurface, kotlinx.coroutines.Job>()
+
+    /**
+     * A home grid's size as drawn: widgets that no longer fit it are shrunk or moved, never deleted. Only a size that
+     * holds for a moment counts, so a passing layout (the first frame, a keyboard) never shrinks a widget.
+     */
+    fun reportWidgetGrid(surface: WidgetSurface, grid: WidgetGrid) {
+        if (grid.cellHeightDp < 8f || grid.cellWidthDp < 8f) return
+        if (widgetGrids[surface] == grid) return
+        widgetGrids[surface] = grid
+        widgetClampJobs[surface]?.cancel()
+        widgetClampJobs[surface] = viewModelScope.launch {
+            kotlinx.coroutines.delay(WIDGET_GRID_SETTLE_MS)
+            clampWidgets(surface, widgetGrids[surface] ?: return@launch)
+        }
+    }
+
+    private fun clampWidgets(surface: WidgetSurface, grid: WidgetGrid) {
+        widgetStore.change { all ->
+            val mine = all.filter { it.surface == surface }
+            if (mine.isEmpty()) {
+                all
+            } else {
+                val clamped = WidgetLayout.clampToGrid(mine, grid.columns, grid.rows).associateBy { it.id }
+                all.map { clamped[it.id] ?: it }
+            }
+        }
+    }
+
+    private fun widgetRects(surface: WidgetSurface, page: Int, except: Int? = null): List<CellRect> =
+        widgetStore.widgets.value.filter { it.surface == surface && it.page == page && it.id != except }.map { it.rect }
+
+    /** Page [page] of the Grid home as the slots of a grid of [capacity] (null = empty), from what is stored. */
+    private fun gridPageSlots(page: Int, capacity: Int): List<String?> {
+        val stored = HomeLayout.normalize(homeStore.entries.value, directory.value.links).getOrElse(page) { emptyList() }
+        return HomeLayout.gridSlots(stored, capacity)
+    }
+
+    /** Stores [slots] as page [page]'s first slots, keeping whatever is stored past them (a page past the end is made). */
+    private fun storeGridPageSlots(page: Int, slots: List<String?>) {
+        homeStore.change { stored ->
+            val grown = stored + List((page + 1 - stored.size).coerceAtLeast(0)) { emptyList<String>() }
+            grown.mapIndexed { i, keys ->
+                if (i != page) keys else HomeLayout.withGridSlots(keys, slots)
+            }
+        }
+    }
+
+    /**
+     * Makes room for [rect] on [surface] page [page] (widget [except] itself not counted): on the Grid home, items under
+     * it move to the nearest free cells (#90). False, with a toast, when it doesn't fit there.
+     */
+    private fun claimWidgetCells(surface: WidgetSurface, page: Int, rect: CellRect, except: Int?, grid: WidgetGrid): Boolean {
+        val others = widgetRects(surface, page, except)
+        if (surface == WidgetSurface.History) {
+            if (!rect.fits(grid.columns, grid.rows) || others.any { it.overlaps(rect) }) {
+                toast(WIDGET_NO_ROOM)
+                return false
+            }
+            return true
+        }
+        val placed = WidgetLayout.place(gridPageSlots(page, grid.columns * grid.rows), others, rect, grid.columns, grid.rows, repository.leftHanded.value)
+        if (placed == null) {
+            toast(WIDGET_NO_ROOM)
+            return false
+        }
+        storeGridPageSlots(page, placed)
+        return true
+    }
+
+    /**
+     * Places a bound widget [id] of [provider], [span] cells big on its home's grid, on [surface] (page [page] of
+     * the Grid home): the first free spot from the top, or one whose items can move aside. False when there is none.
+     */
+    fun placeNewWidget(id: Int, provider: String, span: (WidgetGrid) -> Pair<Int, Int>, surface: WidgetSurface, page: Int): Boolean {
+        val grid = widgetGrids[surface] ?: run {
+            toast("Open Home once, then add the widget")
+            return false
+        }
+        val (columns, rows) = span(grid)
+        val target = if (surface == WidgetSurface.Grid) page.coerceIn(0, HomeLayout.MAX_PAGES - 1) else 0
+        val slots = if (surface == WidgetSurface.Grid) gridPageSlots(target, grid.columns * grid.rows) else emptyList()
+        val rect = WidgetLayout.firstFit(slots, widgetRects(surface, target), columns, rows, grid.columns, grid.rows, repository.leftHanded.value)
+        if (rect == null) {
+            toast(if (surface == WidgetSurface.Grid) "No room for this widget on this page" else "No room for this widget")
+            return false
+        }
+        if (!claimWidgetCells(surface, target, rect, null, grid)) return false
+        if (surface == WidgetSurface.Grid && target >= homeStore.entries.value.size) {
+            homeStore.change { it + List((target + 1 - it.size).coerceAtLeast(0)) { emptyList<String>() } }
+        }
+        widgetStore.change { it.filter { w -> w.id != id } + HomeWidget(id, provider, surface, target, rect) }
+        return true
+    }
+
+    /** Moves [widget] to [rect] of [page] (or resizes it, on its own page). False, with a toast, when it doesn't fit. */
+    fun moveWidget(widget: HomeWidget, page: Int, rect: CellRect): Boolean {
+        val grid = widgetGrids[widget.surface] ?: return false
+        if (widgetStore.widgets.value.none { it.id == widget.id }) return false
+        if (!claimWidgetCells(widget.surface, page, rect, widget.id, grid)) return false
+        widgetStore.change { list -> list.map { if (it.id == widget.id) it.copy(page = page, rect = rect) else it } }
+        return true
+    }
+
+    fun resizeWidget(widget: HomeWidget, rect: CellRect): Boolean = moveWidget(widget, widget.page, rect)
+
+    /** Dropped on a side edge: to the page next door (a new one past the last), where it was or the first spot that fits. */
+    fun moveWidgetToPage(widget: HomeWidget, side: Int) {
+        if (widget.surface != WidgetSurface.Grid) return
+        val to = widget.page + side
+        if (to < 0) return
+        if (to >= HomeLayout.MAX_PAGES) {
+            toast("Home has the most pages (" + HomeLayout.MAX_PAGES + ")")
+            return
+        }
+        val grid = widgetGrids[WidgetSurface.Grid] ?: return
+        val left = repository.leftHanded.value
+        val slots = gridPageSlots(to, grid.columns * grid.rows)
+        val others = widgetRects(WidgetSurface.Grid, to)
+        val rect = widget.rect.takeIf { WidgetLayout.place(slots, others, it, grid.columns, grid.rows, left) != null }
+            ?: WidgetLayout.firstFit(slots, others, widget.rect.colSpan, widget.rect.rowSpan, grid.columns, grid.rows, left)
+        if (rect == null) {
+            toast("Page " + (to + 1) + " is full")
+            return
+        }
+        if (moveWidget(widget, to, rect)) requestHomePage(to)
+    }
+
+    /** Takes [widget] off Home, offering Undo; its id goes back to the system once the offer is gone. */
+    fun removeWidget(widget: HomeWidget) {
+        if (_resizingWidget.value == widget.id) _resizingWidget.value = null
+        widgetStore.change { list -> list.filter { it.id != widget.id } }
+        setHomeRemoval(HomeRemoval("", "widget", HomeSlot(widget.page, 0), System.nanoTime(), widgets = listOf(widget)))
+    }
+
+    /** Ids Home still holds (placed, or waiting on Undo), so the widget host can delete any others it holds. */
+    fun keptWidgetIds(): Set<Int> = widgetStore.widgets.value.mapTo(HashSet()) { it.id } +
+        (_homeRemoval.value?.widgets?.map { it.id } ?: emptyList())
+
+    /** Undo of a widget removal: back where it was, or the nearest spot that fits, or (no room) gone with a toast. */
+    private fun restoreWidget(widget: HomeWidget) {
+        val grid = widgetGrids[widget.surface]
+        val placed = grid != null && claimWidgetCellsQuietly(widget, grid)
+        if (!placed) {
+            toast("No room to put the widget back")
+            deleteWidgetId(widget.id)
+        }
+    }
+
+    private fun claimWidgetCellsQuietly(widget: HomeWidget, grid: WidgetGrid): Boolean {
+        val left = repository.leftHanded.value
+        val others = widgetRects(widget.surface, widget.page, widget.id)
+        val slots = if (widget.surface == WidgetSurface.Grid) gridPageSlots(widget.page, grid.columns * grid.rows) else emptyList()
+        val rect = widget.rect.takeIf { WidgetLayout.place(slots, others, it, grid.columns, grid.rows, left) != null }
+            ?: WidgetLayout.firstFit(slots, others, widget.rect.colSpan, widget.rect.rowSpan, grid.columns, grid.rows, left)
+            ?: return false
+        if (widget.surface == WidgetSurface.Grid) {
+            storeGridPageSlots(widget.page, WidgetLayout.place(slots, others, rect, grid.columns, grid.rows, left) ?: return false)
+        }
+        widgetStore.change { it + widget.copy(rect = rect) }
+        return true
+    }
+
+    private fun setHomeRemoval(next: HomeRemoval?) {
+        val old = _homeRemoval.value
+        if (old != null && old.id != next?.id) old.widgets.forEach { deleteWidgetId(it.id) }
+        _homeRemoval.value = next
+    }
+
+    /**
+     * Keeps the Grid home's items out of widget cells: an item stored in a cell a widget covers (after a grid size
+     * change, a widget restored, or an item added to the first free slot) moves to the nearest free cell, or to the
+     * next page when its page has none. Nothing is dropped.
+     */
+    private fun keepItemsOutOfWidgets() {
+        val capacity = _homeCapacity.value
+        if (capacity == Int.MAX_VALUE || capacity <= 0) return
+        val columns = _homeColumns.value.coerceAtLeast(1)
+        val rows = capacity / columns
+        val byPage = widgetStore.widgets.value.filter { it.surface == WidgetSurface.Grid }.groupBy { it.page }
+        if (byPage.isEmpty() || rows < 1) return
+        val left = repository.leftHanded.value
+        val links = directory.value.links
+        val out = HomeLayout.normalize(homeStore.entries.value, links).toMutableList()
+        val spill = ArrayList<Pair<Int, String>>()
+        var changed = false
+        for ((page, widgets) in byPage) {
+            if (page !in out.indices) continue
+            val mask = WidgetLayout.mask(widgets.map { it.rect }, columns, rows, left)
+            val slots = HomeLayout.gridSlots(out[page], capacity)
+            if (mask.none { slots.getOrNull(it) != null }) continue
+            val (fixed, overflow) = WidgetLayout.evict(slots, mask, columns, left)
+            out[page] = HomeLayout.withGridSlots(out[page], fixed)
+            overflow.forEach { spill += page to it }
+            changed = true
+        }
+        if (!changed) return
+        var result: HomePages = out
+        for ((page, key) in spill) result = HomeLayout.add(result, key, links, page = page + 1)
+        homeStore.change { result }
+    }
+
+    init {
+        viewModelScope.launch {
+            combine(homeStore.entries, widgetStore.widgets, _homeCapacity, _homeColumns, repository.leftHanded) { _, _, _, _, _ -> Unit }
+                .collectLatest {
+                    // Settled first, like the widgets' own grid (see [reportWidgetGrid]).
+                    kotlinx.coroutines.delay(WIDGET_GRID_SETTLE_MS)
+                    keepItemsOutOfWidgets()
+                }
+        }
     }
 
     /** Drops what is gone for good (uninstalled apps, removed shortcuts, deleted contacts) from the home page. */
@@ -1406,3 +1685,9 @@ private data class Catalog(
     val links: LinkState,
     val deviceSettings: List<DeviceSetting>,
 )
+
+/** Said when a widget can't go where it was dropped or resized to. */
+private const val WIDGET_NO_ROOM = "Not enough room there"
+
+/** How long a home grid's size must hold before widgets are fitted to it. */
+private const val WIDGET_GRID_SETTLE_MS = 600L
