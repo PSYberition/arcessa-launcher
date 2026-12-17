@@ -712,14 +712,18 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     /** The number of home pages stored now (at least one). */
     fun homePageCount(): Int = homeStore.entries.value.size.coerceAtLeast(1)
 
-    /** Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES]. */
-    fun addHomePage(at: Int? = null): Int? {
+    /**
+     * Adds an empty home page at [at] (null = after the last). Returns its index, or null at [HomeLayout.MAX_PAGES].
+     * [kept]: added by the user from the page menu, so it stays when left empty; otherwise it was made by
+     * carrying an item past the last page and goes if left empty (#140).
+     */
+    fun addHomePage(at: Int? = null, kept: Boolean = false): Int? {
         val before = homeStore.entries.value.size
         if (before >= HomeLayout.MAX_PAGES) {
             toast("Home has the most pages (${HomeLayout.MAX_PAGES})")
             return null
         }
-        homeStore.change { HomeLayout.addPage(it, at) }
+        homeStore.change { HomeLayout.addPage(it, at, kept) }
         return (at ?: before).coerceIn(0, before)
     }
 
