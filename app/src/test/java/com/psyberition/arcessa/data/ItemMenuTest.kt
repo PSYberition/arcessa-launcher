@@ -141,4 +141,25 @@ class ItemMenuTest {
         assertTrue(ItemMenu.actions(contact).none { it.name == "Rename" })
         assertTrue(ItemMenu.actions(shortcut).none { it.name == "Rename" })
     }
+
+    @Test fun folderMenuOffersItsAppsAndRemoveFromHomeOnTheFarSide() {
+        // #143: a folder can't be favorited; its tag editor is on the thumb side, Remove from Home away from it.
+        val f = ItemMenuFacts(ItemMenuSource.Home, homeActions = true, onHome = true, canFavorite = false, isFavorite = false, isApp = false, isContact = false, isShortcut = false, linked = false, canUninstall = false, isFolder = true)
+        assertEquals(listOf(ItemMenuAction.EditFolderApps, ItemMenuAction.RemoveFromHome), ItemMenu.slots(f))
+        assertTrue(ItemMenu.isFarSide(ItemMenuAction.RemoveFromHome))
+        assertFalse(ItemMenu.isFarSide(ItemMenuAction.EditFolderApps))
+    }
+
+    @Test fun appInAFolderPutsRemoveFromFolderFirstOnTheFarSide() {
+        val f = app(ItemMenuSource.Grid, onHome = false, favorite = false).copy(inFolder = true)
+        val slots = ItemMenu.slots(f)
+        // Logical 1 is the bottom row's far-side cell.
+        assertEquals(ItemMenuAction.RemoveFromFolder, slots[1])
+        assertTrue(ItemMenu.isRemove(ItemMenuAction.RemoveFromFolder))
+        assertTrue(ItemMenu.isFarSide(ItemMenuAction.RemoveFromFolder))
+    }
+
+    @Test fun noRemoveFromFolderOutsideAFolder() {
+        assertFalse(ItemMenuAction.RemoveFromFolder in ItemMenu.slots(app(ItemMenuSource.Grid)))
+    }
 }
