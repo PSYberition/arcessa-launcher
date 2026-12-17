@@ -222,7 +222,8 @@ class Directory(
     }
 
     /** The item the dock shows for [key], or null when it can't be shown now. */
-    fun favoriteItem(key: String): HomeItem? = itemsFor(listOf(key)).firstOrNull()
+    fun favoriteItem(key: String): HomeItem? =
+        if (HomeFolders.isFolder(key)) HomeFolders.tagOf(key)?.let(::folder) else itemsFor(listOf(key)).firstOrNull()
 
     /**
      * One page of the Grid home, slot by slot (slot 0 is the thumb corner): null is an empty slot. Hidden

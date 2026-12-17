@@ -136,6 +136,78 @@ class ReorderState<K : Any> internal constructor(
     /** Takes a key dropped onto an item [canDropOnto] accepts. The key then leaves this list (its slot left empty). */
     var onDropOnto: ((dragged: K, onto: K) -> Unit)? = null
 
+    /**
+     * With [canDropOnto] (#143 review): whether letting go over [onto] takes the dragged key only after a dwell
+     * over its center (an app over another app: makes a folder), instead of at once (over a folder: goes in).
+     * Without a dwell, or on the edge, the drop is the usual swap or insert.
+     */
+    var dropOntoNeedsDwell: ((onto: K) -> Boolean)? = null
+
+    /** The slot showing the folder-preview ring: a folder under the dragged app, or an app whose center was dwelled on. */
+    var folderPreviewSlot by mutableStateOf<Int?>(null)
+        private set
+
+    private var dwellSlot: Int? = null
+    private var dwellSince = 0L
+    private var dwellInCenter = false
+    private var dwellJob: Job? = null
+
+    private fun clearDwell() {
+        dwellJob?.cancel()
+        dwellJob = null
+        dwellSlot = null
+        dwellInCenter = false
+        folderPreviewSlot = null
+    }
+
+    /** Tracks the dragged [key] over slot [target] at [point]; arms folder creation after the dwell in the center. */
+    private fun trackDwell(slots: FreeSlots<K>, key: K, target: Int?, point: Offset) {
+        val onto = target?.let { original.getOrNull(it) }
+        if (onto == null || !acceptsOnto(key, onto, slots)) {
+            clearDwell()
+            return
+        }
+        if (dropOntoNeedsDwell?.invoke(onto) != true) {
+            // Over a folder: goes in on release, ring at once.
+            dwellJob?.cancel()
+            dwellJob = null
+            dwellSlot = null
+            folderPreviewSlot = target
+            return
+        }
+        val rect = slotRect(target!!)
+        val center = rect != null && com.psyberition.arcessa.data.HomeFolders.inCenterZone(
+            point.x, point.y, rect.left, rect.top, rect.right, rect.bottom,
+        )
+        if (!center) {
+            clearDwell()
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (dwellSlot != target || !dwellInCenter) {
+            dwellJob?.cancel()
+            dwellSlot = target
+            dwellSince = now
+            dwellInCenter = true
+            folderPreviewSlot = null
+            val slot = target
+            dwellJob = scope.launch {
+                kotlinx.coroutines.delay(com.psyberition.arcessa.data.HomeFolders.FOLDER_DWELL_MS)
+                if (dwellSlot == slot && dwellInCenter && lifted != null) {
+                    folderPreviewSlot = slot
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+        }
+    }
+
+    /** Whether letting go now over [onto] (slot [target]) puts the dragged key into it or makes a folder. */
+    private fun dwellSatisfied(onto: K, target: Int): Boolean {
+        if (dropOntoNeedsDwell?.invoke(onto) != true) return true
+        if (dwellSlot != target || !dwellInCenter) return false
+        return com.psyberition.arcessa.data.HomeFolders.createsFolder(true, android.os.SystemClock.uptimeMillis() - dwellSince)
+    }
+
     private fun acceptsOnto(key: K, onto: K, slots: FreeSlots<K>): Boolean =
         onto != key && !slots.isEmpty(onto) && canDropOnto?.invoke(key, onto) == true
 
@@ -483,6 +555,7 @@ class ReorderState<K : Any> internal constructor(
             // Over another place that takes it (the dock): this list's preview goes back to how it was.
             if (order != original) order = original
             targetSlot = null
+            clearDwell()
             outside = false
             return
         }
@@ -499,6 +572,7 @@ class ReorderState<K : Any> internal constructor(
                 order = Reorder.insertPreview(original, original.indexOf(key), target, slots.isEmpty)
             }
             outside = away || (external && target == null)
+            trackDwell(slots, key, if (away) null else target, point)
             if (target != targetSlot) {
                 targetSlot = target
                 if (target != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -616,10 +690,12 @@ class ReorderState<K : Any> internal constructor(
         val target = targetSlot
         targetSlot = null
         val slots = free
-        // Let go over an item that takes it (a Home folder, #143): it goes in, nothing swaps.
+        // Let go over an item that takes it (#143): a folder takes it, another app only after a dwell over its
+        // center; otherwise it swaps (or inserts) as usual, and no folder is made.
         val onto = if (slots != null && target != null && !cancel && !outside && enabled) {
-            original.getOrNull(target)?.takeIf { acceptsOnto(key, it, slots) }
+            original.getOrNull(target)?.takeIf { acceptsOnto(key, it, slots) && dwellSatisfied(it, target) }
         } else null
+        clearDwell()
         val intoOther = onDropOnto
         if (onto != null && intoOther != null) {
             lifted = null

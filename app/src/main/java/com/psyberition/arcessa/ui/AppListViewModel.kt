@@ -403,12 +403,20 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun addFavorite(item: HomeItem) {
         val capacity = favoriteCapacity()
+        val links = directory.value.links
+        // A folder lives on Home or in the dock, not both (#143): one already in the dock has no room to find.
+        if (item is FolderItem && DockSlots.indexOf(favoriteStore.entries.value, item.historyKey, links) != null) {
+            toast("ITEM is already in the dock".replace("ITEM", item.label))
+            return
+        }
         // Only truly empty slots are room: a hidden or unloaded favorite holds its slot, and a #empty gap is room.
         if (!DockSlots.hasRoom(favoriteStore.entries.value, directory.value.links, capacity)) {
             _dockFullPrompt.value = DockFullPrompt(capacity, System.nanoTime())
             return
         }
         favoriteStore.change { Favorites.add(it, item.historyKey, directory.value.links) }
+        // A folder put in the dock leaves Home (one copy).
+        if (item is FolderItem) homeStore.change { HomeLayout.remove(it, item.historyKey, links).first }
     }
 
     /**
@@ -718,6 +726,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
     fun setHomeOrder(page: Int, slots: List<String?>) {
         val capacity = _homeCapacity.value.takeIf { it != Int.MAX_VALUE }
         homeStore.change { HomeLayout.applySlots(it, slots, directory.value.links, page, capacity) }
+        // A folder lives on Home or in the dock, not both (#143): one that landed on Home leaves the dock.
+        val folders = slots.filterNotNull().filter(HomeFolders::isFolder)
+        if (folders.isNotEmpty()) {
+            favoriteStore.change { stored -> folders.fold(stored) { acc, key -> Favorites.remove(acc, key, directory.value.links) } }
+        }
     }
 
     /**
@@ -1082,6 +1095,25 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         showTutorialIfUnseen(TutorialStore.TAG_EDITOR)
     }
 
+    private val _drawerFolderTag = MutableStateFlow<String?>(null)
+
+    /**
+     * The folder whose tag the app drawer is filtered to (#143 review): tapping a folder on Home or in the
+     * dock opens the drawer showing that tag's apps. Null when the drawer shows everything.
+     */
+    val drawerFolderTag: StateFlow<String?> = _drawerFolderTag.asStateFlow()
+
+    /** Opens the app drawer filtered to folder [tag]'s apps. */
+    fun openFolder(tag: String) {
+        stopTagEdit()
+        _drawerFolderTag.value = tag
+    }
+
+    /** Leaves the folder view of the drawer (Back or closing it). */
+    fun closeFolder() {
+        _drawerFolderTag.value = null
+    }
+
     fun stopTagEdit() {
         _editingTag.value = null
     }
@@ -1099,6 +1131,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (!repository.tags.rename(old, typed)) return false
         val new = cleanTag(typed) ?: return true
         homeStore.change { HomeFolders.renamed(it, old, new) }
+        favoriteStore.change { HomeFolders.renamedDock(it, old, new) }
+        if (_drawerFolderTag.value == old) _drawerFolderTag.value = new
         if (_editingTag.value == old) _editingTag.value = new
         return true
     }
@@ -1108,6 +1142,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         if (_editingTag.value == tag) _editingTag.value = null
         repository.tags.delete(tag)
         homeStore.change { HomeFolders.withoutTag(it, tag) }
+        favoriteStore.change { HomeFolders.withoutTagDock(it, tag) }
+        if (_drawerFolderTag.value == tag) _drawerFolderTag.value = null
     }
 
     // ---- Home folders (#143): a folder is a tag shown on Home ----

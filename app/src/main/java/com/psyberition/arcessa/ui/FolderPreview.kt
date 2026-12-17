@@ -1,4 +1,5 @@
 package com.psyberition.arcessa.ui
+// The folder dialog that lived here was removed (#143 review): tapping a folder opens the app drawer filtered to its tag.
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,22 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.psyberition.arcessa.R
@@ -76,75 +72,6 @@ internal fun FolderPreview(item: FolderItem, size: Dp, actions: ResultActions, i
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * The overlay of Home folder [tag] (#143): the apps that carry the tag, in the shared grid (bottom-up,
- * thumb-first). Tap the title to rename the folder (renames the tag); tap an app to open it; hold one for
- * its menu, where Remove from the folder comes first. "Add or remove apps" opens the tag editor.
- */
-@Composable
-internal fun FolderDialog(tag: String, dir: Directory, vm: AppListViewModel, setOverlay: (Overlay?) -> Unit) {
-    val dismiss = { setOverlay(null) }
-    val folder = dir.folder(tag)
-    if (folder == null) {
-        dismiss()
-        return
-    }
-    val leftHanded = LocalHandedness.current == Handedness.Left
-    val currentSetOverlay by rememberUpdatedState(setOverlay)
-    val actions = remember(vm, tag) {
-        ResultActions(
-            cachedIcon = vm::cachedIcon,
-            loadIcon = vm::loadIcon,
-            cachedBadge = vm::cachedBadge,
-            loadBadge = vm::loadBadge,
-            onClick = { item ->
-                if (item is AppItem) {
-                    currentSetOverlay(null)
-                    vm.launch(item.app)
-                }
-            },
-            onLongClick = { item -> currentSetOverlay(Overlay.Menu(item, MenuSource.Grid, folderTag = tag)) },
-        )
-    }
-    val items = remember(folder) { folder.apps.map(::AppItem) }
-    LauncherDialog(dismiss) {
-        InlineRenameName(
-            name = folder.tag,
-            original = folder.tag,
-            onCommit = { typed ->
-                val renamed = vm.renameFolder(folder.tag, typed)
-                if (renamed != null && renamed != folder.tag) setOverlay(Overlay.Folder(renamed))
-            },
-            style = dialogTitleStyle(),
-            color = LocalSurface.current.content,
-            textAlign = if (leftHanded) TextAlign.Start else TextAlign.End,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-        )
-        if (items.isEmpty()) {
-            Text(
-                "Nothing in this folder yet. Apps tagged ${folder.tag} show up here.",
-                color = LocalSurface.current.content,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = if (leftHanded) TextAlign.Start else TextAlign.End,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-        } else {
-            ResultList(
-                items = items,
-                actions = actions,
-                columns = 2,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(horizontal = 12.dp),
-            )
-        }
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)) {
-            ActionRow(R.drawable.ic_edit, "Add or remove apps") {
-                dismiss()
-                vm.startTagEdit(folder.tag)
             }
         }
     }

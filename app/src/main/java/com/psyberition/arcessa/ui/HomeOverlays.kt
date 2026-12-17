@@ -50,9 +50,6 @@ sealed interface Overlay {
     /** The long-press menu of a card. */
     data class Menu(val item: HomeItem, val source: MenuSource = MenuSource.Grid, val folderTag: String? = null) : Overlay
 
-    /** The overlay of Home folder [tag] (#143): its apps, rename by tapping the title. */
-    data class Folder(val tag: String) : Overlay
-
     /** Edit an app's tags (by [AppEntry.linkKey]). */
     data class EditTags(val appKey: String) : Overlay
 
@@ -116,8 +113,7 @@ fun HomeOverlays(
             )
         }
         is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay, overlay.folderTag)
-        is Overlay.Folder -> FolderDialog(overlay.tag, dir, vm, setOverlay)
-        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss, onFolder = { setOverlay(Overlay.Folder(it)) })
+        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss, onFolder = { dismiss(); vm.openFolder(it) })
         is Overlay.WidgetMenu -> {
             val widgets by vm.homeWidgets.collectAsState()
             val widget = widgets.firstOrNull { it.id == overlay.widgetId }
@@ -268,12 +264,11 @@ private fun ItemMenuDialog(
             dismiss()
         }
     }
-    // Folders stay on Home: the dock doesn't take them (#143).
-    val placeable = item !is DeviceSettingItem && item !is CustomLinkItem && item !is FolderItem
+    val placeable = item !is DeviceSettingItem && item !is CustomLinkItem
     if (folderTag != null && item is AppItem) {
         cards[ItemMenuAction.RemoveFromFolder] = MenuCard("Remove from $folderTag", R.drawable.ic_close, true) {
             vm.removeFromFolder(folderTag, item.app)
-            setOverlay(Overlay.Folder(folderTag))
+            dismiss()
         }
     }
     if (placeable) {

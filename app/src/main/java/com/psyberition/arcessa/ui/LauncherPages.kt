@@ -402,6 +402,7 @@ fun HistoryScreen(
                     iconEpoch = iconEpoch,
                     reorderEnabled = DockOrder.canReorder(dockSort),
                     onReorder = viewModel::setFavoriteSlots,
+                    onDropIntoFolder = { app, folder -> if (app is AppItem && folder is FolderItem) viewModel.addToFolder(folder.tag, app.app) },
                     dockToHome = if (freeArrange) dockToHome else null,
                     onMoveToHome = if (freeArrange) viewModel::moveFavoriteToHome else null,
                     onReorderBlocked = {
@@ -616,9 +617,13 @@ fun AppDrawerScreen(
     // Drawer > Exclude favorites: dock favorites are left out (but never while picking apps for a tag).
     val drawerExcludeFavorites by viewModel.drawerExcludeFavorites.collectAsState()
     val favoriteKeys by viewModel.favoriteKeys.collectAsState()
-    val items = remember(directory, query, drawerExcludeFavorites, favoriteKeys, editing) {
+    // A folder opened from Home or the dock (#143 review): the drawer, filtered to the folder's tag.
+    val folderTag by viewModel.drawerFolderTag.collectAsState()
+    val items = remember(directory, query, drawerExcludeFavorites, favoriteKeys, editing, folderTag) {
         val all = directory.appResults(query)
-        if (drawerExcludeFavorites && !editing) all.filter { it.key !in favoriteKeys.toSet() } else all
+        val tag = folderTag
+        val shown = if (tag == null) all else all.filter { it is AppItem && tag in it.app.tags }
+        if (drawerExcludeFavorites && !editing && folderTag == null) shown.filter { it.key !in favoriteKeys.toSet() } else shown
     }
     val autoSingleColumn by viewModel.autoSingleColumn.collectAsState()
     val grid by viewModel.gridSettings.collectAsState()
@@ -629,6 +634,7 @@ fun AppDrawerScreen(
     val back = {
         focusManager.clearFocus(force = true)
         keyboard?.hide()
+        viewModel.closeFolder()
         onBack()
     }
     BackHandler(onBack = back)
@@ -711,8 +717,8 @@ fun AppDrawerScreen(
             BottomBar(
                 query = query,
                 onQueryChange = { query = it },
-                hint = "Search apps",
-                buttonDescription = if (editing) "Done editing tag" else "Back (hold for Settings)",
+                hint = folderTag?.let { "Search " + it } ?: "Search apps",
+                buttonDescription = if (editing) "Done editing tag" else if (folderTag != null) "Back from " + folderTag else "Back (hold for Settings)",
                 onButton = if (editing) doneEditing else back,
                 onButtonLongClick = if (editing) null else onOpenSettings,
                 idleIcon = { RoundButtonGlyph(if (editing) R.drawable.ic_check else R.drawable.ic_back) },
@@ -995,7 +1001,7 @@ private fun rememberResultActions(
                     is DeviceSettingItem -> vm.launchDeviceSetting(item.setting)
                     is CustomLinkItem -> vm.launchCustomLink(item.link)
                     is ContactItem -> currentSetOverlay(Overlay.Card(item.contact.key))
-                    is FolderItem -> currentSetOverlay(Overlay.Folder(item.tag))
+                    is FolderItem -> vm.openFolder(item.tag)
                 }
             },
             // A settings page has no menu: it can't be favorited, linked or put in history.

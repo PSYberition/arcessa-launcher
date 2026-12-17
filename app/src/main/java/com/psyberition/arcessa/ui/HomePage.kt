@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -664,12 +665,14 @@ fun FreeArrangeHome(
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
-        // Home folders (#143): an app let go over a folder goes into it; over another app makes a folder of both.
+        // Home folders (#143): an app let go over a folder goes into it; over another app, holding it over the
+        // app's center arms a folder of both, while a quick drop or one on the edge swaps them.
         state.canDropOnto = { dragged, onto ->
             val a = itemFor(dragged)
             val b = byKey[onto]
             a is AppItem && (b is FolderItem || b is AppItem)
         }
+        state.dropOntoNeedsDwell = { onto -> byKey[onto] is AppItem }
         state.onDropOnto = drop@{ dragged, onto ->
             val app = itemFor(dragged) as? AppItem ?: return@drop
             when (val target = byKey[onto]) {
@@ -690,11 +693,6 @@ fun FreeArrangeHome(
             val item = key?.let { byKey[it] }
             when {
                 key == null || item == null || state.isExternalDrag -> false
-                // Folders stay on Home (#143): over the dock nothing previews, and letting go there puts it back.
-                item is FolderItem -> if (!release) dockTarget.contains(window) else {
-                    if (!cancel && dockTarget.contains(window)) dragSource.onToast("Folders stay on Home")
-                    false
-                }
                 !release -> { dockTarget.moved(item.key, item, window); dockTarget.contains(window) }
                 else -> dockTarget.release(item.key, item, window, cancel)
             }
@@ -845,6 +843,7 @@ fun FreeArrangeHome(
                         border = tileFill.border,
                         overlay = Modifier
                             .then(if (target == index && !state.isLifted(key)) Modifier.border(2.dp, Color.White, tileShape) else Modifier)
+                            .then(if (state.folderPreviewSlot == index) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
                             .selectedAccent(item.key == selectedKey, tileShape),
                         reorder = SlotReorder(state, key, index, moves),
                     ) {

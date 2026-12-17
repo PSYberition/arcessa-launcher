@@ -107,6 +107,8 @@ fun FavoritesDock(
     onDragActive: (Boolean) -> Unit = {},
     /** Home items dragged onto the dock (Grid home mode); null leaves the dock as a target out. */
     homeToDock: HomeToDockTarget? = null,
+    /** An app let go over a folder in the dock (#143): the app is tagged with the folder's tag. */
+    onDropIntoFolder: (app: HomeItem, folder: HomeItem) -> Unit = { _, _ -> },
     /**
      * How many favorites the dock holds (the same capacity adding a favorite checks). The slots drawn can be
      * fewer (a 1-row Auto dock and a Dynamic dock draw only their favorites), so they can't say whether it is full.
@@ -134,6 +136,13 @@ fun FavoritesDock(
     reorder.free = FreeDockSlots
     // Hovering over a favorite inserts the dragged one there and shifts the ones between, as the drop does (#126).
     reorder.previewSwap = true
+    // Folders in the dock (#143 review): an app let go over a dock folder goes into it, with the ring as on Home.
+    reorder.canDropOnto = { dragged, onto -> byKey[dragged] is AppItem && byKey[onto] is FolderItem }
+    reorder.onDropOnto = { dragged, onto ->
+        val app = byKey[dragged] as? AppItem
+        val folder = byKey[onto] as? FolderItem
+        if (app != null && folder != null) onDropIntoFolder(app, folder)
+    }
     reorder.onMenuInterrupted = actions.onMenuInterrupted
     // A sorted dock can't be rearranged, but in Grid home mode its favorites can still be dragged out to Home (#90).
     reorder.dragOutWhenDisabled = dockToHome != null
@@ -237,7 +246,8 @@ fun FavoritesDock(
             label = item.label,
             fill = fill.fill,
             border = fill.border,
-            overlay = if ((target == index && !reorder.isLifted(key)) || (incomingSlot == index && !incomingHere)) Modifier.border(2.dp, Color.White, shape) else Modifier,
+            overlay = (if ((target == index && !reorder.isLifted(key)) || (incomingSlot == index && !incomingHere)) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                .then(if (reorder.folderPreviewSlot == index) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape) else Modifier),
             reorder = SlotReorder(
                 state = reorder,
                 key = key,
