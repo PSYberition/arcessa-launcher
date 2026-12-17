@@ -520,6 +520,14 @@ object HomeLayout {
     }
 
     /**
+     * Where a page the user adds from the menu of page [page] goes (#147): on the side of it farther from the
+     * active hand. Pages run left to right in list order in either hand. Right-handed, the thumb is on the right,
+     * so the new page goes to the left of [page] (at [page], which moves one to the right). Left-handed (Lefty
+     * Mode), the thumb is on the left, so it goes to the right of [page] (at [page] + 1).
+     */
+    fun newPageAt(page: Int, leftHanded: Boolean): Int = if (leftHanded) page + 1 else page
+
+    /**
      * [pages] without page [page], plus the keys it held (for undo; with its kept mark, so undo keeps it).
      * The last page left is emptied
      * instead, so there is always one page. Unchanged (and no keys) for a page that doesn't exist.
