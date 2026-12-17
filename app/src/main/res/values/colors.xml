@@ -10,6 +10,7 @@
     <color name="cat_dock_bg">#FFE9A8</color>
     <color name="cat_search_bg">#FFD1E1</color>
     <color name="cat_drawer_bg">#C4F0EC</color>
+    <color name="cat_organization_bg">#E0D4FA</color>
     <color name="cat_defaults_bg">#FFD0D0</color>
     <color name="cat_system_bg">#D6D9E4</color>
 </resources>

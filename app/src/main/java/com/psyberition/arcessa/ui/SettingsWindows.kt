@@ -174,6 +174,7 @@ internal fun categoryIconRes(category: SettingsCategory): Int = when (category) 
     SettingsCategory.History -> R.drawable.ic_cat_history
     SettingsCategory.Dock -> R.drawable.ic_cat_dock
     SettingsCategory.Search -> R.drawable.ic_cat_search
+    SettingsCategory.Organization -> R.drawable.ic_cat_organization
     SettingsCategory.Drawer -> R.drawable.ic_cat_drawer
     SettingsCategory.Defaults -> R.drawable.ic_cat_defaults
     SettingsCategory.System -> R.drawable.ic_cat_system
