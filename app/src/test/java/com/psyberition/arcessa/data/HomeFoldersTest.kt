@@ -2,6 +2,7 @@ package com.psyberition.arcessa.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,5 +88,57 @@ class HomeFoldersTest {
         assertEquals(listOf(listOf("app:a", "folder:games")), once)
         assertEquals(once, HomeLayout.add(once, "folder:games", links, page = 1))
         assertEquals(listOf(listOf("app:a")) to HomeSlot(0, 1), HomeLayout.remove(once, "folder:games", links))
+    }
+
+    private val K = HomeLayout.KEPT_LINE
+
+    @Test fun aFolderIsOneCellNextToWidgetsAndNeverTheKeptMark() {
+        val cols = 4
+        val rows = 5
+        val capacity = cols * rows
+        // The folder sits in the top-left cell (row rows - 1), which a 1x1 widget there covers.
+        val covered = HomeGrid.indexOf(HomeGrid.Cell(rows - 1, 0), cols, false)
+        val page = MutableList(covered + 1) { E }.also { it[covered] = "folder:games"; it[if (covered == 0) 1 else 0] = "app:a" } + K
+        val slots = HomeLayout.gridSlots(page, capacity)
+        assertEquals("folder:games", slots[covered])
+        assertFalse(K in slots)
+        assertEquals(2, slots.count { it != null })
+        // A widget covering the folder's cell moves it, as one item, to a free cell; the mark stays.
+        val mask = WidgetLayout.mask(listOf(CellRect(0, rows - 1, 1, 1)), cols, rows, false)
+        assertTrue(covered in mask)
+        val (fixed, overflow) = WidgetLayout.evict(slots, mask, cols, false)
+        assertTrue(overflow.isEmpty())
+        assertEquals(null, fixed[covered])
+        assertEquals(1, fixed.count { it == "folder:games" })
+        val stored = HomeLayout.withGridSlots(page, fixed)
+        assertTrue(HomeLayout.isKept(stored))
+        assertEquals(setOf("folder:games", "app:a"), HomeLayout.slotsOf(stored).filter { it != E }.toSet())
+        // Placing a widget on a kept page holding a folder keeps the folder and the mark.
+        val placed = WidgetLayout.place(slots, emptyList(), CellRect(0, rows - 2, 2, 2), cols, rows, false)
+        assertNotNull(placed)
+        val after = HomeLayout.withGridSlots(page, placed!!)
+        assertTrue(HomeLayout.isKept(after))
+        assertEquals(1, HomeLayout.slotsOf(after).count { it == "folder:games" })
+    }
+
+    @Test fun foldersOnKeptPagesKeepTheMarkThroughRenameDeleteAndPrune() {
+        val kept = listOf(listOf("app:a"), listOf("folder:games", E, "folder:gone", K))
+        val renamed = HomeFolders.renamed(kept, "games", "play")
+        assertEquals(listOf("folder:play", E, "folder:gone", K), renamed[1])
+        val deleted = HomeFolders.withoutTag(kept, "gone")
+        assertTrue(HomeLayout.isKept(deleted[1]))
+        assertEquals(listOf("folder:games"), HomeLayout.slotsOf(deleted[1]))
+        // Deleting the only folder of an otherwise empty kept page leaves the page, still kept.
+        val only = HomeFolders.withoutTag(listOf(listOf("app:a"), listOf("folder:games", K)), "games")
+        assertEquals(listOf(listOf("app:a"), listOf(K)), only)
+        val pruned = HomeLayout.prune(kept, catalog(setOf("games")))
+        assertEquals(listOf("folder:games", K), pruned[1])
+        // Adding a folder to a kept page keeps its mark.
+        val added = HomeLayout.add(listOf(listOf("app:a"), listOf(K)), "folder:games", links, page = 1)
+        assertTrue(HomeLayout.isKept(added[1]))
+        assertTrue("folder:games" in HomeLayout.slotsOf(added[1]))
+        // Import cleanup leaves the mark alone.
+        val bad = HomeLayout.encode(listOf(listOf("folder:Games", "folder:games", K)))
+        assertEquals(listOf(listOf(E, "folder:games", K)), HomeLayout.decode(HomeFolders.sanitizeLayout(bad)))
     }
 }
