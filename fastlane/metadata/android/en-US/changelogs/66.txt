@@ -1,0 +1,1 @@
+New PCB-trace thumbprint app icon. New layouts: Grid home, Minimal home, several home pages and a multi-row dock with free placement and Dynamic mode. Settings redesigned into categories with dock-style cards. Card menus open on release after a hold. New card backgrounds and surface styles. Import / Export for settings.

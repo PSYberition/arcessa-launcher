@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0
+
+- **New app icon:** a PCB-trace thumbprint, tilted for thumb reach.
+- **New layouts:** a unified grid for every screen, with Grid home (a home grid you arrange yourself, where new installs start), Minimal home (just the dock and search bar) and History. Home can have several pages that scroll sideways, and each screen has its own grid size (columns and rows, set with scroll wheels) and name tags switch. Name tags are off by default on the dock and Grid home.
+- **Dock:** several rows, free placement with gaps that stay where you leave them, and Dynamic mode, where cards size themselves to the number of favorites. Dragging a favorite onto another one inserts it there and shifts the ones between, keeping their order. In Grid mode, drag a favorite onto Home. When a grid size change no longer fits something, it moves to the next free slot with a notice and Undo.
+- **Card menus** open when you lift your finger after holding a card, and the long-press menu is redesigned as action cards with the first action nearest your thumb.
+- **Settings redesigned:** categories (General, Cards, Home, History, Dock, Search, Drawer, Defaults, System) chosen from a row of cards above the search bar, sized and spaced like the dock's app cards. Swipe between categories, and each area can have its own surface style.
+- **Looks:** the card background is now Surface style, Adaptive (formerly Colored cards) or Custom color. Surface styles include For you (Material You), Amoled, Dark, Transparent, Light and Flashbang, plus a Border option. Borders are stronger on Adaptive cards and take the fill's tint on opaque cards.
+- **Import / Export** in Settings > System saves your settings to a file and loads them back.
+- Handedness applies throughout: history, search results, the search bar, contact cards and menus mirror for left-handed use. Tap a contact's name to rename it.
+- Three-way toggles cycle on a tap anywhere, and swipes that start on them still change category.
+- Factory reset asks you to confirm before it asks for a lock.
+- The tutorials are turned off for now while they are reworked.
+- Hidden apps: Settings > Hidden apps now lets you search for an app and tap it to hide it.
+
 ## 1.4.0
 
 - **Hidden apps lock** moved into the Hidden apps list. Tap the lock icon in its corner and choose **Device** (your screen lock), **Custom PIN** (a PIN used only in Arcessa) or **None** (the default). Switching away from a lock, or changing the PIN, asks for the current lock first. If the phone has no screen lock, tapping Device opens Android's settings to set one up. The PIN is kept only as a salted hash and is never included in Android backups or device transfers, so after a restore your hidden apps stay hidden but are not protected until you set a new lock. If you forget the PIN, your device lock can open the list; without one, clear Arcessa's storage in Android Settings > Apps > Arcessa > Storage (which also clears the hidden list).
