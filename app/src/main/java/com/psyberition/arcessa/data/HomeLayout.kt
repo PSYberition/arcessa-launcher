@@ -193,6 +193,14 @@ object HomeLayout {
      */
     const val KEPT_LINE = "#kept"
 
+    /**
+     * Marks the user's primary home page, the one returning to the launcher lands on, on a line of its own
+     * like [KEPT_LINE] (#147). Only written once a page is inserted before it (a page added to its left when
+     * right-handed), so it keeps landing on the same page after that page's index moves. Without the mark
+     * the landing page is [FIRST_PAGE]. Travels with its page, also through export and import.
+     */
+    const val HOME_LINE = "#home"
+
     /** What a key can be resolved against right now, for [prune]. Null sets are "not known now, keep everything". */
     class Catalog(
         /** [AppEntry.linkKey] of every installed launchable app, hidden ones included. */
@@ -235,7 +243,7 @@ object HomeLayout {
     fun normalize(pages: HomePages, links: LinkState): HomePages {
         val seen = HashSet<String>()
         return pages.map { page ->
-            withKept(trimSlots(slotsOf(page).map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }.map { if (it == EMPTY || seen.add(it)) it else EMPTY }), isKept(page))
+            withHome(withKept(trimSlots(slotsOf(page).map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }.map { if (it == EMPTY || seen.add(it)) it else EMPTY }), isKept(page)), isHome(page))
         }.ifEmpty { listOf(emptyList()) }
     }
 
@@ -243,11 +251,27 @@ object HomeLayout {
     fun isKept(page: List<String>): Boolean = KEPT_LINE in page
 
     /** The slots of [page], without its kept mark. */
-    fun slotsOf(page: List<String>): List<String> = if (isKept(page)) page.filter { it != KEPT_LINE } else page
+    fun slotsOf(page: List<String>): List<String> =
+        if (isKept(page) || isHome(page)) page.filter { it != KEPT_LINE && it != HOME_LINE } else page
+
+    /** Whether [page] is marked as the primary home page (see [HOME_LINE]). */
+    fun isHome(page: List<String>): Boolean = HOME_LINE in page
+
+    /**
+     * The page returning to the launcher lands on: the one marked [HOME_LINE], else [FIRST_PAGE]. Never a page
+     * added to the left of the primary home page (#147).
+     */
+    fun landingPage(pages: HomePages): Int = pages.indexOfFirst(::isHome).takeIf { it >= 0 } ?: FIRST_PAGE
+
+    /** [page] with the primary home mark set to [home] (after its slots and kept mark). */
+    fun withHome(page: List<String>, home: Boolean): List<String> {
+        val rest = page.filter { it != HOME_LINE }
+        return if (home) rest + HOME_LINE else rest
+    }
 
     /** [page] with its kept mark set to [kept] (after its slots). */
     fun withKept(page: List<String>, kept: Boolean): List<String> =
-        if (kept) slotsOf(page) + KEPT_LINE else if (isKept(page)) slotsOf(page) else page
+        (if (kept) slotsOf(page) + KEPT_LINE else slotsOf(page)) + (if (isHome(page)) listOf(HOME_LINE) else emptyList())
 
     /**
      * Page [page] as the slots of a grid of [capacity] (null = empty), from what is stored, without its kept mark:
@@ -264,16 +288,22 @@ object HomeLayout {
      */
     fun withGridSlots(page: List<String>, slots: List<String?>): List<String> {
         val stored = slotsOf(page)
-        return withKept(trimSlots(slots.map { it ?: EMPTY } + stored.drop(slots.size)), isKept(page))
+        return withHome(withKept(trimSlots(slots.map { it ?: EMPTY } + stored.drop(slots.size)), isKept(page)), isHome(page))
     }
 
     /** [pages] with the kept marks of [before], page by page; pages added past [before]'s end are not kept. */
     private fun carryKept(before: HomePages, pages: HomePages): HomePages =
-        if (before.none(::isKept)) pages else pages.mapIndexed { i, page -> withKept(page, before.getOrNull(i)?.let(::isKept) ?: false) }
+        if (before.none { isKept(it) || isHome(it) }) pages else pages.mapIndexed { i, page ->
+            val was = before.getOrNull(i)
+            withHome(withKept(page, was?.let(::isKept) ?: false), was?.let(::isHome) ?: false)
+        }
 
     /** [page] without the empty slots at its end (they are implied); a kept mark stays. */
     fun trimSlots(page: List<String>): List<String> =
-        if (isKept(page)) slotsOf(page).dropLastWhile { it == EMPTY } + KEPT_LINE else page.dropLastWhile { it == EMPTY }
+        if (isKept(page) || isHome(page)) {
+            slotsOf(page).dropLastWhile { it == EMPTY } + (if (isKept(page)) listOf(KEPT_LINE) else emptyList()) +
+                (if (isHome(page)) listOf(HOME_LINE) else emptyList())
+        } else page.dropLastWhile { it == EMPTY }
 
     /**
      * The key in each slot of [page] (slot 0 is the thumb corner, see [HomeGrid.cellOf]), null for an empty
@@ -301,7 +331,7 @@ object HomeLayout {
             val page = slotsOf(marked)
             val keys = page.filter { it != EMPTY }
             val (on, off) = keys.partition(shown)
-            withKept(on + off, isKept(marked))
+            withHome(withKept(on + off, isKept(marked)), isHome(marked))
         }.ifEmpty { listOf(emptyList()) }
 
     /** The keys of [page] to show, in slot order: without hidden apps and shortcuts of fully hidden packages. */
@@ -357,7 +387,7 @@ object HomeLayout {
         val index = current[page].indexOf(canonical)
         // Its slot is left empty; nothing else moves.
         return current.mapIndexed { i, keys ->
-            if (i == page) withKept(trimSlots(slotsOf(keys).mapIndexed { j, k -> if (j == index) EMPTY else k }), isKept(keys)) else keys
+            if (i == page) withHome(withKept(trimSlots(slotsOf(keys).mapIndexed { j, k -> if (j == index) EMPTY else k }), isKept(keys)), isHome(keys)) else keys
         } to HomeSlot(page, index)
     }
 
@@ -505,7 +535,7 @@ object HomeLayout {
         val moving = slots[from]
         slots[from] = slots[to]
         slots[to] = moving
-        return pages.mapIndexed { i, keys -> if (i == page) withKept(trimSlots(slots), isKept(keys)) else keys }
+        return pages.mapIndexed { i, keys -> if (i == page) withHome(withKept(trimSlots(slots), isKept(keys)), isHome(keys)) else keys }
     }
 
     /**
@@ -516,8 +546,21 @@ object HomeLayout {
         val current = pages.ifEmpty { listOf(emptyList()) }
         if (current.size >= MAX_PAGES) return current
         val index = (at ?: current.size).coerceIn(0, current.size)
-        return current.toMutableList().also { it.add(index, if (kept) listOf(KEPT_LINE) else emptyList()) }
+        // Inserted at or before the landing page: mark that page so returning home still lands on it (#147).
+        val landing = landingPage(current)
+        val base = if (index <= landing && current.none(::isHome)) {
+            current.mapIndexed { i, page -> if (i == landing) withHome(page, true) else page }
+        } else current
+        return base.toMutableList().also { it.add(index, if (kept) listOf(KEPT_LINE) else emptyList()) }
     }
+
+    /**
+     * Where a page the user adds from the menu of page [page] goes (#147): on the side of it farther from the
+     * active hand. Pages run left to right in list order in either hand. Right-handed, the thumb is on the right,
+     * so the new page goes to the left of [page] (at [page], which moves one to the right). Left-handed (Lefty
+     * Mode), the thumb is on the left, so it goes to the right of [page] (at [page] + 1).
+     */
+    fun newPageAt(page: Int, leftHanded: Boolean): Int = if (leftHanded) page + 1 else page
 
     /**
      * [pages] without page [page], plus the keys it held (for undo; with its kept mark, so undo keeps it).
@@ -527,8 +570,15 @@ object HomeLayout {
     fun removePage(pages: HomePages, page: Int): Pair<HomePages, List<String>> {
         if (page !in pages.indices) return pages.ifEmpty { listOf(emptyList()) } to emptyList()
         val keys = pages[page]
-        if (pages.size == 1) return listOf(withKept(emptyList(), isKept(keys))) to keys
-        return pages.filterIndexed { i, _ -> i != page } to keys
+        if (pages.size == 1) return listOf(withHome(withKept(emptyList(), isKept(keys)), isHome(keys))) to keys
+        val rest = pages.filterIndexed { i, _ -> i != page }
+        // The landing page is removed: the page that takes its place (the one to its right, else its left) becomes
+        // the landing page, unless nothing is marked and it is page 0 anyway (#147).
+        if (isHome(keys) && rest.none(::isHome)) {
+            val next = page.coerceAtMost(rest.lastIndex)
+            if (next != FIRST_PAGE) return rest.mapIndexed { i, p -> if (i == next) withHome(p, true) else p } to keys
+        }
+        return rest to keys
     }
 
     /** Undo of [removePage]: [keys] back as page [page] (clamped), leaving out any that is on a page again. */
@@ -538,14 +588,19 @@ object HomeLayout {
         val seen = HashSet<String>()
         // Keys back in their slots; one that is on a page again leaves its slot empty.
         val kept = isKept(keys)
-        val back = withKept(trimSlots(
+        val home = isHome(keys)
+        val back = withHome(withKept(trimSlots(
             slotsOf(keys).map { if (it == EMPTY) EMPTY else canonicalKey(it, links) }
                 .map { if (it == EMPTY || (it !in elsewhere && seen.add(it))) it else EMPTY },
-        ), kept)
+        ), kept), home)
         // The only page was emptied rather than removed: fill it again.
-        if (current.size == 1 && slotsOf(current[0]).isEmpty()) return listOf(withKept(back, kept || isKept(current[0])))
+        if (current.size == 1 && slotsOf(current[0]).isEmpty()) {
+            return listOf(withHome(withKept(back, kept || isKept(current[0])), home || isHome(current[0])))
+        }
         val index = page.coerceIn(0, current.size)
-        return current.toMutableList().also { it.add(index, back) }
+        // A landing page coming back takes the mark over from the page that stood in for it.
+        val base = if (home) current.map { withHome(it, false) } else current
+        return base.toMutableList().also { it.add(index, withHome(back, home)) }
     }
 
     /** [pages] with page [from] moved to position [to] (both clamped); the others keep their order. */
@@ -565,7 +620,9 @@ object HomeLayout {
     fun trimEmptyTail(pages: HomePages, keep: Int = FIRST_PAGE): HomePages {
         var end = pages.size
         // A page the user added (kept) ends the tail: it and nothing before it goes.
-        while (end > 1 && end - 1 > keep && !isKept(pages[end - 1]) && slotsOf(pages[end - 1]).all { it == EMPTY }) end--
+        while (end > 1 && end - 1 > keep && !isKept(pages[end - 1]) && !isHome(pages[end - 1]) &&
+            slotsOf(pages[end - 1]).all { it == EMPTY }
+        ) end--
         return if (end == pages.size) pages.ifEmpty { listOf(emptyList()) } else pages.take(end)
     }
 
@@ -591,7 +648,7 @@ object HomeLayout {
     fun prune(pages: HomePages, catalog: Catalog): HomePages {
         if (catalog.appKeys.isEmpty()) return pages
         // A gone key leaves its slot empty, so nothing else on the page moves.
-        return pages.map { marked -> withKept(trimSlots(slotsOf(marked).map { key -> if (key != EMPTY && isGone(key, catalog)) EMPTY else key }), isKept(marked)) }
+        return pages.map { marked -> withHome(withKept(trimSlots(slotsOf(marked).map { key -> if (key != EMPTY && isGone(key, catalog)) EMPTY else key }), isKept(marked)), isHome(marked)) }
     }
 
     private fun isGone(key: String, catalog: Catalog): Boolean {
@@ -645,6 +702,7 @@ object HomeLayout {
                 line == PAGE_SEPARATOR -> pages.add(ArrayList())
                 line == EMPTY_LINE -> pages.last().add(EMPTY)
                 line == KEPT_LINE -> if (KEPT_LINE !in pages.last()) pages.last().add(KEPT_LINE)
+                line == HOME_LINE -> if (HOME_LINE !in pages.last()) pages.last().add(HOME_LINE)
                 line.isNotBlank() && seen.add(line) -> pages.last().add(line)
             }
         }

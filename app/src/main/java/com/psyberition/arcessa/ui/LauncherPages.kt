@@ -220,9 +220,12 @@ fun HistoryScreen(
     val homePageRequest by viewModel.homePageRequest.collectAsState()
     // Kept here, so the home page on screen stays put while the history or results cover it.
     val homePagerState = rememberPagerState(pageCount = { homePages.size.coerceAtLeast(1) })
-    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
+    val homeKeys by viewModel.homeKeys.collectAsState()
+    // Coming back to the launcher starts on the primary home page, like pressing Home on any launcher: page 0,
+    // unless pages were added to its left (right-handed, #147), which moves it and marks it.
     LaunchedEffect(resetTick) {
-        if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
+        val landing = HomeLayout.landingPage(homeKeys).coerceIn(0, homePagerState.pageCount - 1)
+        if (homePagerState.currentPage != landing) homePagerState.scrollToPage(landing)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeWidgets by viewModel.homeWidgets.collectAsState()
