@@ -120,6 +120,23 @@ object WidgetLayout {
     }
 
     /**
+     * The rect a widget covering [rect] takes while the handle of [edge] (0 left, 1 right, 2 top, 3 bottom) has been
+     * dragged by ([dx], [dy]) px, on cells [cellW] x [cellH] px: whole cells, within [limits] and the grid (#146).
+     * Row 0 is the bottom row, so dragging the bottom edge down (positive [dy]) makes it taller.
+     */
+    fun resizeDrag(rect: CellRect, edge: Int, dx: Float, dy: Float, cellW: Float, cellH: Float, limits: SpanLimits, columns: Int, rows: Int): CellRect {
+        val dc = Math.round(dx / cellW)
+        val dr = Math.round(dy / cellH)
+        val wanted = when (edge) {
+            0 -> rect.copy(column = rect.column + dc, colSpan = rect.colSpan - dc)
+            1 -> rect.copy(colSpan = rect.colSpan + dc)
+            2 -> rect.copy(rowSpan = rect.rowSpan - dr)
+            else -> rect.copy(row = rect.row - dr, rowSpan = rect.rowSpan + dr)
+        }
+        return clampResize(rect, wanted, limits, columns, rows)
+    }
+
+    /**
      * [wanted] (a resize in progress) kept inside [limits] and the grid. The edge that is not being dragged
      * stays put: a span pulled past its limit stops there, and the rectangle never leaves the grid.
      */

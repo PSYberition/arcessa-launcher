@@ -187,6 +187,49 @@ class HomeWidgetsTest {
         assertEquals(CellRect(0, 3, 1, 2), tall)
     }
 
+    @Test
+    fun resizeDragSnapsToWholeCellsOnEachEdge() {
+        val cur = CellRect(1, 1, 2, 2)
+        val limits = SpanLimits(1, 1, 4, 5)
+        fun drag(edge: Int, dx: Float, dy: Float) = WidgetLayout.resizeDrag(cur, edge, dx, dy, 80f, 100f, limits, cols, rows)
+        // Less than half a cell: no change yet.
+        assertEquals(cur, drag(1, 30f, 0f))
+        // Right edge one cell out, left edge stays.
+        assertEquals(CellRect(1, 1, 3, 2), drag(1, 80f, 0f))
+        // Left edge one cell out: start moves left, right edge stays.
+        assertEquals(CellRect(0, 1, 3, 2), drag(0, -75f, 0f))
+        // Left edge pushed in: narrower.
+        assertEquals(CellRect(2, 1, 1, 2), drag(0, 80f, 0f))
+        // Bottom edge down (positive dy, row 0 at the bottom): taller, top stays.
+        assertEquals(CellRect(1, 0, 2, 3), drag(3, 0f, 100f))
+        // Top edge up (negative dy): taller, bottom stays.
+        assertEquals(CellRect(1, 1, 2, 3), drag(2, 0f, -100f))
+        // Top edge down: shorter.
+        assertEquals(CellRect(1, 1, 2, 1), drag(2, 0f, 100f))
+    }
+
+    @Test
+    fun resizeDragIsClampedToTheLimitsAndTheGrid() {
+        val cur = CellRect(1, 1, 2, 2)
+        val limits = SpanLimits(1, 1, 3, 3)
+        // Right edge pulled far out: stops at the max span.
+        assertEquals(CellRect(1, 1, 3, 2), WidgetLayout.resizeDrag(cur, 1, 800f, 0f, 80f, 80f, limits, cols, rows))
+        // Left edge pulled out past the grid: stops at column 0.
+        assertEquals(CellRect(0, 1, 3, 2), WidgetLayout.resizeDrag(cur, 0, -800f, 0f, 80f, 80f, limits, cols, rows))
+        // Pushed below the minimum span: stays at 1.
+        assertEquals(CellRect(1, 1, 1, 2), WidgetLayout.resizeDrag(cur, 1, -800f, 0f, 80f, 80f, limits, cols, rows))
+        assertEquals(CellRect(2, 1, 1, 2), WidgetLayout.resizeDrag(cur, 0, 800f, 0f, 80f, 80f, limits, cols, rows))
+        // Bottom edge down past the grid: stops at row 0.
+        assertEquals(CellRect(1, 0, 2, 3), WidgetLayout.resizeDrag(cur, 3, 0f, 800f, 80f, 80f, limits, cols, rows))
+        // Top edge up past the max rows: stops at 3.
+        assertEquals(CellRect(1, 1, 2, 3), WidgetLayout.resizeDrag(cur, 2, 0f, -800f, 80f, 80f, limits, cols, rows))
+        // Same result as clamping the same wanted rect directly.
+        assertEquals(
+            WidgetLayout.clampResize(cur, cur.copy(colSpan = cur.colSpan + 2), limits, cols, rows),
+            WidgetLayout.resizeDrag(cur, 1, 160f, 0f, 80f, 80f, limits, cols, rows),
+        )
+    }
+
     // ---- grid size changes ----
 
     @Test

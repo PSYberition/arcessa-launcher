@@ -18,6 +18,9 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -435,6 +438,9 @@ internal fun WidgetLayer(
         LaunchedEffect(grid) { latest.onGrid(grid) }
         var layerLeft by remember { mutableFloatStateOf(0f) }
         var drag by remember { mutableStateOf<WidgetDrag?>(null) }
+        // The size the widget being resized takes while a handle is dragged (#146): drawn live, saved on release.
+        var liveResize by remember { mutableStateOf<Pair<Int, CellRect>?>(null) }
+        LaunchedEffect(resizing) { if (resizing == null) liveResize = null }
         val edgePx = with(density) { WidgetEdgeZone.toPx() }
         val ghostShape = RoundedCornerShape(CardCornerRadius)
 
@@ -465,9 +471,11 @@ internal fun WidgetLayer(
             }
             for (widget in widgets) key(widget.id) {
                 val r = widget.rect
+                // While a handle is dragged the widget takes the size it will have (#146).
+                val shown = liveResize?.takeIf { it.first == widget.id && resizing == widget.id }?.second ?: r
                 val d = drag?.takeIf { it.id == widget.id }
-                val wPx = r.colSpan * cellW
-                val hPx = r.rowSpan * cellH
+                val wPx = shown.colSpan * cellW
+                val hPx = shown.rowSpan * cellH
                 val label = remember(host?.epoch, widget.id) { host?.label(widget.id, "Widget") ?: "Widget" }
                 val limits = remember(host?.epoch, widget.id, r, grid) { host?.limits(widget.id, r, grid) }
                 fun resizeBy(dc: Int, dr: Int): Boolean {
@@ -489,7 +497,7 @@ internal fun WidgetLayer(
                 val spoken = label + " widget, " + r.colSpan + " by " + r.rowSpan
                 Box(
                     Modifier
-                        .offset { IntOffset(left(r).roundToInt(), top(r).roundToInt()) }
+                        .offset { IntOffset(left(shown).roundToInt(), top(shown).roundToInt()) }
                         .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
                         .graphicsLayer {
                             if (d != null) {
@@ -554,7 +562,13 @@ internal fun WidgetLayer(
                     }
                 }
                 if (resizing == widget.id && limits != null) {
-                    ResizeFrame(r, limits, cols, rowCount, cellW, cellH, ::left, ::top) { next -> if (next != r) latest.onResize(widget, next) }
+                    ResizeFrame(
+                        r, limits, cols, rowCount, cellW, cellH, ::left, ::top,
+                        onPreview = { next -> liveResize = if (next == r) null else widget.id to next },
+                    ) { next ->
+                        liveResize = null
+                        if (next != r) latest.onResize(widget, next)
+                    }
                 }
             }
         }
@@ -579,7 +593,10 @@ private fun MissingWidget(onMenu: () -> Unit) {
 
 /**
  * The resize handles of a widget covering [rect]: one in the middle of each edge it can move ([limits]),
- * dragged by whole cells. The frame shows the new size while dragging; letting go asks [onCommit].
+ * dragged by whole cells. While a handle is dragged each new size is reported to [onPreview], so the widget
+ * takes it live (#146); letting go asks [onCommit], a cancelled drag goes back to [rect].
+ * The handles spring in when resizing starts, the dragged one grows and takes the accent colour, and the
+ * others step back a little; letting go springs it back.
  */
 @Composable
 private fun ResizeFrame(
@@ -591,19 +608,26 @@ private fun ResizeFrame(
     cellH: Float,
     left: (CellRect) -> Float,
     top: (CellRect) -> Float,
+    onPreview: (CellRect) -> Unit,
     onCommit: (CellRect) -> Unit,
 ) {
     val density = LocalDensity.current
     var preview by remember(rect) { mutableStateOf(rect) }
+    var activeEdge by remember(rect) { mutableStateOf<Int?>(null) }
     val commit by rememberUpdatedState(onCommit)
+    val previewed by rememberUpdatedState(onPreview)
     val shape = RoundedCornerShape(CardCornerRadius)
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.ResizePop) }
+    val accent = MaterialTheme.colorScheme.primary
     val p = preview
     Box(
         Modifier
             .offset { IntOffset(left(p).roundToInt(), top(p).roundToInt()) }
             .size(with(density) { (p.colSpan * cellW).toDp() }, with(density) { (p.rowSpan * cellH).toDp() })
             .padding(CardSpacing / 4)
-            .border(2.dp, Color.White, shape),
+            .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
+            .border(2.dp, if (activeEdge != null) accent else Color.White, shape),
     )
     val horizontal = limits.minColumns != limits.maxColumns
     val vertical = limits.minRows != limits.maxRows
@@ -621,29 +645,53 @@ private fun ResizeFrame(
             3 -> top(p) + p.rowSpan * cellH
             else -> top(p) + p.rowSpan * cellH / 2
         }
+        val active = activeEdge == edge
+        val grow by animateFloatAsState(
+            targetValue = when {
+                active -> 1.45f
+                activeEdge != null -> 0.8f
+                else -> 1f
+            },
+            animationSpec = Motion.ResizePop,
+            label = "resizeHandle",
+        )
+        val tint by animateColorAsState(if (active) accent else Color.White, label = "resizeHandleTint")
         Box(
             Modifier
                 .offset { IntOffset((cx - half).roundToInt(), (cy - half).roundToInt()) }
                 .size(HandleSize)
-                .background(Color.White, CircleShape)
+                .graphicsLayer {
+                    val s = grow * (0.4f + 0.6f * appear.value)
+                    scaleX = s
+                    scaleY = s
+                    alpha = appear.value.coerceIn(0f, 1f) * if (activeEdge != null && !active) 0.6f else 1f
+                }
+                .background(tint, CircleShape)
                 .pointerInput(edge, rect, limits) {
                     var sum = Offset.Zero
                     detectDragGestures(
-                        onDragStart = { sum = Offset.Zero },
-                        onDragEnd = { commit(preview) },
-                        onDragCancel = { preview = rect },
+                        onDragStart = { sum = Offset.Zero; activeEdge = edge },
+                        onDragEnd = {
+                            activeEdge = null
+                            val next = preview
+                            // Back to the saved size; a size that is refused stays there, an accepted one arrives with it.
+                            preview = rect
+                            previewed(rect)
+                            commit(next)
+                        },
+                        onDragCancel = {
+                            activeEdge = null
+                            preview = rect
+                            previewed(rect)
+                        },
                     ) { change, amount ->
                         change.consume()
                         sum += amount
-                        val dc = (sum.x / cellW).roundToInt()
-                        val dr = (sum.y / cellH).roundToInt()
-                        val wanted = when (edge) {
-                            0 -> rect.copy(column = rect.column + dc, colSpan = rect.colSpan - dc)
-                            1 -> rect.copy(colSpan = rect.colSpan + dc)
-                            2 -> rect.copy(rowSpan = rect.rowSpan - dr)
-                            else -> rect.copy(row = rect.row - dr, rowSpan = rect.rowSpan + dr)
+                        val next = WidgetLayout.resizeDrag(rect, edge, sum.x, sum.y, cellW, cellH, limits, columns, rows)
+                        if (next != preview) {
+                            preview = next
+                            previewed(next)
                         }
-                        preview = WidgetLayout.clampResize(rect, wanted, limits, columns, rows)
                     }
                 },
         )
