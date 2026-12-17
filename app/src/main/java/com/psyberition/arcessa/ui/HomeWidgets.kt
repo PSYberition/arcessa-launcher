@@ -468,7 +468,7 @@ internal fun WidgetLayer(
                 val d = drag?.takeIf { it.id == widget.id }
                 val wPx = r.colSpan * cellW
                 val hPx = r.rowSpan * cellH
-                val label = host?.label(widget.id, "Widget") ?: "Widget"
+                val label = remember(host?.epoch, widget.id) { host?.label(widget.id, "Widget") ?: "Widget" }
                 val limits = remember(host?.epoch, widget.id, r, grid) { host?.limits(widget.id, r, grid) }
                 fun resizeBy(dc: Int, dr: Int): Boolean {
                     val l = limits ?: return false
