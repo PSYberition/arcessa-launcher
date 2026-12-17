@@ -62,7 +62,6 @@ import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
-import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -102,6 +101,9 @@ fun HistoryScreen(
     /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
     sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
+    /** Wallpaper from the home's empty-space menu (#145): a photo from the gallery, or the system picker. */
+    onWallpaperGallery: () -> Unit = {},
+    onWallpaperSystem: () -> Unit = {},
 ) {
     val directory by viewModel.directory.collectAsState()
     val history by viewModel.history.collectAsState()
@@ -321,7 +323,6 @@ fun HistoryScreen(
         )
     }
     val gridWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.Grid) { overlay = it } }
-    val historyWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.History) { overlay = it } }
     // A mode change or leaving Home ends resizing.
     LaunchedEffect(homeMode) { viewModel.endWidgetResize() }
     val homePagesActions = remember(viewModel) {
@@ -337,7 +338,14 @@ fun HistoryScreen(
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
     dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
-    HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
+    HomeOverlays(
+        overlay = overlay,
+        setOverlay = { overlay = it },
+        vm = viewModel,
+        dir = directory,
+        onWallpaperGallery = onWallpaperGallery,
+        onWallpaperSystem = onWallpaperSystem,
+    )
 
     // #114: read the query as it is when the app is picked, not as a lambda captured it earlier.
     val liveQuery = rememberUpdatedState(query)
@@ -539,37 +547,12 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                 } else {
                     HomePageHost(
                         mode = homeMode,
+                        // History stays a pure feed: widgets live on the Grid home only. Press and hold the empty
+                        // space around the history for the Home menu (Wallpaper, #145).
                         history = {
-                            val historyWidgets = homeWidgets.filter { it.surface == com.psyberition.arcessa.data.WidgetSurface.History }
-                            if (historyWidgets.isNotEmpty()) {
-                                // Widgets reserve their cells; the history fills the rest, thumb first (#139).
-                                ProvideAreaSurface(SurfaceArea.Search) {
-                                    AutoFillHome(
-                                        items = items,
-                                        actions = actions,
-                                        iconSize = iconSize,
-                                        iconEpoch = iconEpoch,
-                                        leftHanded = leftHanded,
-                                        contentPadding = padding,
-                                        columns = listColumns,
-                                        labels = listSpec.labels,
-                                        widgets = historyWidgets,
-                                        widgetActions = historyWidgetActions,
-                                        resizingWidget = resizingWidget,
-                                        selectedKey = selectedKey,
-                                        undo = homeRemoval?.takeIf { it.widgets.isNotEmpty() }?.let { HomeUndo(it.label, it.id) },
-                                        onUndo = viewModel::undoHomeRemoval,
-                                        onDismissRemoval = viewModel::dismissHomeRemoval,
-                                        onMenu = { overlay = Overlay.HistoryHomeMenu },
-                                        modifier = frost,
-                                    )
-                                }
-                            } else {
-                                Box(Modifier.fillMaxSize()) {
-                                    AutoFillGridProbe(iconSize, padding, listColumns, listSpec.labels, historyWidgetActions.onGrid)
-                                    resultList()
-                                    if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
-                                }
+                            Box(Modifier.fillMaxSize().homeMenuOnEmptySpace { overlay = Overlay.HistoryHomeMenu }) {
+                                resultList()
+                                if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
                             }
                         },
                         freeArrange = {
@@ -598,6 +581,7 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                     keyboard?.hide()
                                 },
                                 contentPadding = padding,
+                                onMenu = { overlay = Overlay.HistoryHomeMenu },
                                 history = historyContent,
                             )
                         },

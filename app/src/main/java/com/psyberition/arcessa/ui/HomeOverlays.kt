@@ -81,8 +81,11 @@ sealed interface Overlay {
     /** The menu of placed widget [widgetId] (#139). */
     data class WidgetMenu(val widgetId: Int) : Overlay
 
-    /** The menu of the History home (press and hold an empty cell when it has widgets). */
+    /** The menu of the History home (press and hold an empty spot), #145. */
     data object HistoryHomeMenu : Overlay
+
+    /** The Wallpaper menu (gallery or system picker), opened from a home's empty-space menu (#145). */
+    data object WallpaperMenu : Overlay
 }
 
 /** Routes the [overlay] state to the right dialog. */
@@ -92,6 +95,8 @@ fun HomeOverlays(
     setOverlay: (Overlay?) -> Unit,
     vm: AppListViewModel,
     dir: Directory,
+    onWallpaperGallery: () -> Unit = {},
+    onWallpaperSystem: () -> Unit = {},
 ) {
     val dismiss = { setOverlay(null) }
     when (overlay) {
@@ -113,18 +118,25 @@ fun HomeOverlays(
             )
         }
         is Overlay.Menu -> ItemMenuDialog(overlay.item, overlay.source, dir, vm, setOverlay, overlay.folderTag)
-        is Overlay.HomePageMenu -> HomePageMenuDialog(overlay.page, vm, dismiss, onFolder = { dismiss(); vm.openFolder(it) })
+        is Overlay.HomePageMenu -> HomePageMenuDialog(
+            overlay.page, vm, dismiss,
+            onFolder = { dismiss(); vm.openFolder(it) },
+            onWallpaper = { setOverlay(Overlay.WallpaperMenu) },
+        )
         is Overlay.WidgetMenu -> {
             val widgets by vm.homeWidgets.collectAsState()
             val widget = widgets.firstOrNull { it.id == overlay.widgetId }
             if (widget == null) dismiss() else WidgetMenuDialog(widget, onResize = { vm.startWidgetResize(widget.id) }, onRemove = { vm.removeWidget(widget) }, dismiss = dismiss)
         }
+        // The History and Minimal homes offer Wallpaper only: widgets are Grid-only.
         Overlay.HistoryHomeMenu -> HistoryHomeMenuDialog(
-            onAddWidget = {
-                dismiss()
-                vm.openWidgetPicker(com.psyberition.arcessa.data.WidgetSurface.History)
-            },
+            onWallpaper = { setOverlay(Overlay.WallpaperMenu) },
             dismiss = dismiss,
+        )
+        Overlay.WallpaperMenu -> WallpaperWindow(
+            onGallery = { dismiss(); onWallpaperGallery() },
+            onSystem = { dismiss(); onWallpaperSystem() },
+            onDismiss = dismiss,
         )
         is Overlay.ManageTags -> {
             val book by vm.tagBook.collectAsState()
@@ -547,7 +559,7 @@ private fun SearchAppMenuDialog(
  * it left or right, or remove it (with Undo when it held anything). Pages run left to right in either hand.
  */
 @Composable
-private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> Unit, onFolder: (String) -> Unit) {
+private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> Unit, onFolder: (String) -> Unit, onWallpaper: () -> Unit) {
     val homeKeys by vm.homeKeys.collectAsState()
     val count = homeKeys.size.coerceAtLeast(1)
     if (page !in 0 until count) {
@@ -561,6 +573,7 @@ private fun HomePageMenuDialog(page: Int, vm: AppListViewModel, dismiss: () -> U
                 dismiss()
                 vm.openWidgetPicker(com.psyberition.arcessa.data.WidgetSurface.Grid, page)
             }
+            ActionRow(R.drawable.ic_image, "Wallpaper", onClick = onWallpaper)
             // A new folder is a new tag, placed on this page; its overlay opens to name it and add apps (#143).
             ActionRow(R.drawable.ic_apps, "New folder") {
                 val tag = vm.createFolder(page)

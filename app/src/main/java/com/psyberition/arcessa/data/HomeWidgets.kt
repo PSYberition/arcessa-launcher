@@ -4,9 +4,10 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Which home a widget sits on. [Grid] widgets live on a Grid home page, next to items the user placed;
- * [History] widgets reserve cells of the History home, whose items fill the cells left over (#139).
- * Minimal shows the History home when it is revealed, so it shows History's widgets too.
+ * Which home a widget sits on. Only the Grid home has widgets: [Grid] widgets live on a Grid home page, next to
+ * items the user placed. [History] is kept so widgets saved on the History home by 1.6.0-beta.1 still read back
+ * (see [WidgetLayout.withoutLegacy]); they are dropped when the widgets are loaded, and nothing puts a widget
+ * on History or Minimal any more.
  */
 enum class WidgetSurface(val id: String) {
     Grid("grid"),
@@ -117,6 +118,23 @@ object WidgetLayout {
         val maxC = if (horizontal) maxOf(maxSpan(maxResizeWidthDp, cellWidthDp, columns, minC), current.colSpan) else current.colSpan
         val maxR = if (vertical) maxOf(maxSpan(maxResizeHeightDp, cellHeightDp, rows, minR), current.rowSpan) else current.rowSpan
         return SpanLimits(minC, minR, maxC, maxR)
+    }
+
+    /**
+     * The rect a widget covering [rect] takes while the handle of [edge] (0 left, 1 right, 2 top, 3 bottom) has been
+     * dragged by ([dx], [dy]) px, on cells [cellW] x [cellH] px: whole cells, within [limits] and the grid (#146).
+     * Row 0 is the bottom row, so dragging the bottom edge down (positive [dy]) makes it taller.
+     */
+    fun resizeDrag(rect: CellRect, edge: Int, dx: Float, dy: Float, cellW: Float, cellH: Float, limits: SpanLimits, columns: Int, rows: Int): CellRect {
+        val dc = Math.round(dx / cellW)
+        val dr = Math.round(dy / cellH)
+        val wanted = when (edge) {
+            0 -> rect.copy(column = rect.column + dc, colSpan = rect.colSpan - dc)
+            1 -> rect.copy(colSpan = rect.colSpan + dc)
+            2 -> rect.copy(rowSpan = rect.rowSpan - dr)
+            else -> rect.copy(row = rect.row - dr, rowSpan = rect.rowSpan + dr)
+        }
+        return clampResize(rect, wanted, limits, columns, rows)
     }
 
     /**
@@ -310,6 +328,12 @@ object WidgetLayout {
     fun encode(widgets: List<HomeWidget>): String = widgets.joinToString("\n") { w ->
         listOf(w.id, w.provider, w.surface.id, w.page, w.rect.column, w.rect.row, w.rect.colSpan, w.rect.rowSpan).joinToString("|")
     }
+
+    /**
+     * [widgets] without the ones saved on a home other than Grid (History widgets of 1.6.0-beta.1), which
+     * widgets being Grid-only leaves nowhere to show.
+     */
+    fun withoutLegacy(widgets: List<HomeWidget>): List<HomeWidget> = widgets.filter { it.surface == WidgetSurface.Grid }
 
     /** The widgets stored by [encode]; a line that can't be read is skipped, and an id is kept once. */
     fun decode(text: String?): List<HomeWidget> {
