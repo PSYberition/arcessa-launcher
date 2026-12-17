@@ -44,7 +44,7 @@ class SettingsRedesignTest {
         )
         assertEquals(listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags"), titles(SettingsCategory.Drawer))
         assertEquals(listOf("Calls", "Messages", "Set default launcher"), titles(SettingsCategory.Defaults))
-        assertEquals(listOf("Reload Arcessa", "Replay tutorial", "Updates", "Send feedback", "Arcessa Launcher", "Restore factory defaults"), titles(SettingsCategory.System))
+        assertEquals(listOf("Reload Arcessa", "Updates", "Send feedback", "Arcessa Launcher", "Restore factory defaults"), titles(SettingsCategory.System))
     }
 
     @Test

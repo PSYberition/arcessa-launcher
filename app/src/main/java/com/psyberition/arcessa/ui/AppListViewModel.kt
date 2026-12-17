@@ -114,6 +114,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** Shows the tutorial [id] if it hasn't been seen yet (for the first time its screen opens). */
     fun showTutorialIfUnseen(id: String) {
+        if (!TutorialStore.TUTORIAL_ENABLED) return // #136: tutorials temporarily disabled
         if (_tutorial.value == null && !tutorials.isSeen(id)) _tutorial.value = id
     }
 
@@ -125,6 +126,7 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     /** Settings > System > Replay tutorial: shows the basics tour again. */
     fun replayBasicsTutorial() {
+        if (!TutorialStore.TUTORIAL_ENABLED) return // #136: tutorials temporarily disabled
         tutorials.reset(TutorialStore.BASICS)
         _tutorial.value = TutorialStore.BASICS
     }
