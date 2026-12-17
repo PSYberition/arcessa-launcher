@@ -14,16 +14,30 @@ import org.junit.Test
 
 class CategoryDockTest {
     @Test
-    fun perPageNeverMakesAButtonThinnerThanTall() {
-        // 360 wide, 56 tall buttons, 8 gap: (360 + 8) / 64 = 5.75 -> 5.
-        assertEquals(5, CategoryDock.perPage(360f, 56f, 8f))
-        val n = CategoryDock.perPage(360f, 56f, 8f)
-        val width = (360f - 8f * (n - 1)) / n
-        assert(width >= 56f)
-        assertEquals(1, CategoryDock.perPage(40f, 56f, 8f))
-        assertEquals(1, CategoryDock.perPage(0f, 56f, 8f))
-        // Exactly fits: 4 * 50 + 3 * 10 = 230.
-        assertEquals(4, CategoryDock.perPage(230f, 50f, 10f))
+    fun perPageMatchesOneDockRow() {
+        // Phones: 5 dock cards a row, like the dock's default.
+        assertEquals(5, CategoryDock.perPage(360f, 44f))
+        assertEquals(5, CategoryDock.perPage(412f, 44f))
+        assertEquals(Favorites.capacity(360f, 44f), CategoryDock.perPage(360f, 44f))
+        // Large icons fit fewer.
+        assertEquals(Favorites.capacity(360f, 56f), CategoryDock.perPage(360f, 56f))
+        assert(CategoryDock.perPage(360f, 56f) < 5)
+        assertEquals(Favorites.capacity(0f, 44f), CategoryDock.perPage(0f, 44f))
+    }
+
+    @Test
+    fun nineCategoriesMakeFivePlusFourOnAPhone() {
+        val pages = CategoryDock.pages(CategoryDock.perPage(412f, 44f))
+        assertEquals(listOf(5, 4), pages.map { it.size })
+        assertEquals(listOf(Search, Drawer, Defaults, System), pages[1])
+    }
+
+    @Test
+    fun lastPartialPageStartsAtTheThumbSide() {
+        val last = CategoryDock.pages(5)[1]
+        // Right-handed: Search (1) far right; left-handed: Search far left.
+        assertEquals(listOf(System, Defaults, Drawer, Search), HandOrder.arrange(last, leftHanded = false))
+        assertEquals(listOf(Search, Drawer, Defaults, System), HandOrder.arrange(last, leftHanded = true))
     }
 
     @Test
@@ -47,7 +61,8 @@ class CategoryDockTest {
     @Test
     fun laterPagesKeepPageOnesButtonWidth() {
         val pages = CategoryDock.pages(5)
-        assertEquals((360f - 4 * 8f) / 5, CategoryDock.buttonWidth(360f, 8f, pages), 0.001f)
+        // Dock card width: the width inside the 12dp margins, split with 6dp gaps.
+        assertEquals(SlotMetrics.overflowCardWidth(5, 360f, 12f, 6f), CategoryDock.buttonWidth(360f - 24f, 6f, pages), 0.001f)
         assertEquals(1, CategoryDock.pageOf(pages, System))
         assertEquals(0, CategoryDock.pageOf(pages, General))
     }

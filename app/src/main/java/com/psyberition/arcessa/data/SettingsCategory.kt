@@ -1,6 +1,5 @@
 package com.psyberition.arcessa.data
 
-import kotlin.math.floor
 
 /**
  * The Settings categories (1.6), in dock order. Each has its own colourful icon (#119; see the settings UI).
@@ -28,18 +27,16 @@ enum class SettingsCategory(val id: String, val label: String) {
 }
 
 /**
- * The category dock above the Settings search bar: how many square-or-wider buttons fit, how the
- * categories split into pages, and how wide each button is. Pure, so it is unit tested.
+ * The category dock above the Settings search bar: how many buttons fit a page, how the categories
+ * split into pages, and how wide each button is. Buttons are dock app cards (#135), so a page holds
+ * what one dock row holds ([Favorites.capacity]): 5 on a phone. Pure, so it is unit tested.
  */
 object CategoryDock {
     /**
-     * Buttons per page: n = floor((width + gap) / (height + gap)), so a button is never thinner than it
-     * is tall. At least one.
+     * Buttons per page on a screen [screenWidthDp] wide with dock icons of [iconDp]: as many as fit one
+     * dock row by default. At least one.
      */
-    fun perPage(width: Float, height: Float, gap: Float): Int {
-        if (width <= 0f || height <= 0f) return 1
-        return floor((width + gap) / (height + gap)).toInt().coerceAtLeast(1)
-    }
+    fun perPage(screenWidthDp: Float, iconDp: Float): Int = Favorites.capacity(screenWidthDp, iconDp).coerceAtLeast(1)
 
     /**
      * [categories] (dock order) split into pages of at most [perPage]. Defaults and System go on the
