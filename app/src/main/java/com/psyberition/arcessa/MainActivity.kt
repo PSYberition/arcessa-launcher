@@ -105,7 +105,7 @@ import com.psyberition.arcessa.ui.AboutWindow
 import com.psyberition.arcessa.ui.ProvideAreaSurface
 import com.psyberition.arcessa.ui.LocalSurfaceChoices
 import com.psyberition.arcessa.ui.CategoryDockBar
-import com.psyberition.arcessa.ui.CategoryDockHeight
+import com.psyberition.arcessa.ui.categoryDockHeight
 import com.psyberition.arcessa.ui.FeedbackWindow
 import com.psyberition.arcessa.ui.GridSizeWindow
 import com.psyberition.arcessa.ui.DynamicDockToggle
@@ -1491,7 +1491,7 @@ private fun SettingsScreen(
                 searchDescription = "Open top setting",
             )
         },
-        dockHeight = CategoryDockHeight,
+        dockHeight = categoryDockHeight(style),
         dock = {
             CategoryDockBar(
                 selected = if (searching) filters else setOf(browse),
