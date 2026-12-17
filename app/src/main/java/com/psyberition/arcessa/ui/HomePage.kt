@@ -577,7 +577,6 @@ fun FreeArrangeHome(
     iconEpoch: Int,
     leftHanded: Boolean,
     contentPadding: PaddingValues,
-    undo: HomeUndo?,
     selectedKey: String?,
     modifier: Modifier = Modifier,
     /** The page's grid size (Settings > Grid size); null (Auto) fits as many columns as the screen allows. */
@@ -873,17 +872,6 @@ fun FreeArrangeHome(
                     EmptyHome(Modifier.align(Alignment.BottomCenter), EMPTY_PAGE_HINT)
                 }
             }
-            if (undo != null) {
-                UndoBar(
-                    undo = undo,
-                    onUndo = homeActions.onUndo,
-                    onTimeout = { homeActions.onDismissRemoval(undo.id) },
-                    // Above the bottom row, on the thumb's side, so it never covers a Home card.
-                    modifier = Modifier
-                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
-                        .padding(bottom = cellHeight + 8.dp),
-                )
-            }
         }
     }
 }
@@ -1034,7 +1022,7 @@ private fun EmptyHome(modifier: Modifier, text: String = EMPTY_HOME_HINT) {
 
 /** "Removed X · Undo", for a few seconds after something left the home page. */
 @Composable
-private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier) {
+internal fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier) {
     val palette = LocalSurface.current
     val timeout by rememberUpdatedState(onTimeout)
     LaunchedEffect(undo.id) {
@@ -1085,3 +1073,32 @@ private val FreeHomeSlots = FreeSlots<String>(isEmpty = ::isEmptySlotKey, newEmp
 private fun widgetCellKey(index: Int): String = "\u0001widget:$index"
 
 private fun isWidgetCellKey(key: String): Boolean = key.startsWith('\u0001')
+
+/**
+ * The row height of one Grid home page in an area of [maxWidth] x [maxHeight] with [contentPadding], worked out
+ * as [FreeArrangeHome] does it, so the Undo offer drawn outside the pages sits above the bottom row (#148).
+ */
+@Composable
+internal fun gridHomeCellHeight(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    contentPadding: PaddingValues,
+    iconSize: Dp,
+    fixedColumns: Int?,
+    fixedRows: Int?,
+    labels: Boolean,
+): Dp {
+    val top = contentPadding.calculateTopPadding()
+    val bottom = contentPadding.calculateBottomPadding()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
+    val columns = fixedColumns?.coerceAtLeast(1)
+        ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+    val shownLabels = NameTags.visible(labels, columns)
+    val tileInset = HomeTileSidePadding + CardSpacing / 2
+    val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
+    val naturalCellHeight = tileIcon + if (shownLabels) 18.dp else 12.dp
+    val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
+    val rows = fixedRows?.coerceAtLeast(1) ?: fitRows.coerceAtLeast(1)
+    return HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
+}

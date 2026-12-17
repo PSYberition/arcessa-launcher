@@ -36,10 +36,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.boundsInWindow
@@ -220,9 +222,12 @@ fun HistoryScreen(
     val homePageRequest by viewModel.homePageRequest.collectAsState()
     // Kept here, so the home page on screen stays put while the history or results cover it.
     val homePagerState = rememberPagerState(pageCount = { homePages.size.coerceAtLeast(1) })
-    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
+    val homeKeys by viewModel.homeKeys.collectAsState()
+    // Coming back to the launcher starts on the primary home page, like pressing Home on any launcher: page 0,
+    // unless pages were added to its left (right-handed, #147), which moves it and marks it.
     LaunchedEffect(resetTick) {
-        if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
+        val landing = HomeLayout.landingPage(homeKeys).coerceIn(0, homePagerState.pageCount - 1)
+        if (homePagerState.currentPage != landing) homePagerState.scrollToPage(landing)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeWidgets by viewModel.homeWidgets.collectAsState()
@@ -280,7 +285,8 @@ fun HistoryScreen(
     val draggingIn = homeDrag.item != null && !homeDrag.fromHome
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
     // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
-    val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
+    // Grid (#150): the same slider as Minimal. A swipe up (or Show history) reveals the history too.
+    val historyOverHome = freeArrange && !searching && (MinimalHome.historyShown(historyRevealed, searchFocused) || draggingIn)
     // The keyboard makes room for the home page while a result is dragged onto it.
     LaunchedEffect(draggingIn) {
         if (draggingIn) {
@@ -381,9 +387,22 @@ fun HistoryScreen(
         val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
         val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
 
+        // The Grid home's page dots, in the strip between the dock and the search bar, while the Grid home shows (#149).
+        val gridHomeShown = freeArrange && ((!(searching || historyOverHome)) || draggingIn)
+        val homePageCount = homePages.size.coerceAtLeast(1)
+        val homeDotsScope = rememberCoroutineScope()
         ListPageFrame(
             searchBarHeight = searchBarHeight,
             dockHeight = homeDockHeight,
+            pageIndicator = if (gridHomeShown && homePageCount > 1) ({
+                HomePageDots(
+                    count = homePageCount,
+                    current = homePagerState.currentPage,
+                    leftHanded = leftHanded,
+                    onGo = { page -> homeDotsScope.launch { homePagerState.animateScrollToPage(page) } },
+                    onMenu = homePagesActions.onPageMenu,
+                )
+            }) else null,
             dock = {
                 if (searching) {
                     SearchAppsBar(
@@ -500,10 +519,29 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                     ) }
                 }
                 if (searching || historyOverHome) {
-                    // Search results, or (Free arrange) the history while the search bar is focused.
-                    Box(Modifier.fillMaxSize()) {
-                        resultList()
-                        if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                    // Search results, or (Free arrange) the history while the search bar is focused or it was swiped up.
+                    val overHome: @Composable () -> Unit = {
+                        Box(Modifier.fillMaxSize()) {
+                            resultList()
+                            if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                        }
+                    }
+                    if (freeArrange && !searching && !draggingIn) {
+                        // Grid (#150): pulling down past the end of the history hides it again, as in Minimal.
+                        MinimalHomePage(
+                            shown = true,
+                            onShow = {},
+                            animate = animateHistoryHide,
+                            onHide = {
+                                historyRevealed = false
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                            },
+                            contentPadding = padding,
+                            history = overHome,
+                        )
+                    } else {
+                        overHome()
                     }
                     if (freeArrange && draggingIn) freeArrangeHome()
                 } else {
@@ -517,7 +555,18 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                 if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
                             }
                         },
-                        freeArrange = freeArrangeHome,
+                        freeArrange = {
+                            MinimalHomePage(
+                                shown = false,
+                                onShow = {
+                                    animateHistoryHide = true
+                                    historyRevealed = true
+                                },
+                                onHide = {},
+                                contentPadding = padding,
+                                underlay = freeArrangeHome,
+                            ) {}
+                        },
                         minimal = { historyContent ->
                             MinimalHomePage(
                                 shown = MinimalHome.historyShown(historyRevealed, searchFocused),

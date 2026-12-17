@@ -57,6 +57,46 @@ object MinimalHome {
     /** A vertical drag of [totalDragDp] (up is negative, as on screen) reveals the history. */
     fun revealsOnSwipe(totalDragDp: Float): Boolean = totalDragDp <= -SWIPE_UP_DP
 
+    /**
+     * Whether the modes whose home is not the history itself (Minimal, and Grid, #150) keep the history
+     * out of the way until it is asked for with the swipe up, Show history or the search bar.
+     * History mode always shows it.
+     */
+    fun hasSlider(mode: HomeMode): Boolean = mode == HomeMode.Minimal || mode == HomeMode.Grid
+
+    /**
+     * One drag on a Grid home page, watched without taking it, so the pages, items, widgets and the page
+     * menu keep their own gestures. The swipe up reveals the history only if nothing else used the drag:
+     * a page swipe, an item or widget drag, or a scroll consumes its moves.
+     */
+    class SwipeUpWatch {
+        private var totalDp = 0f
+        private var takenByOther = false
+
+        fun start() {
+            totalDp = 0f
+            takenByOther = false
+        }
+
+        /** A move of [dyDp] (up is negative). [consumed] when something else already handled it. */
+        fun onMove(dyDp: Float, consumed: Boolean) {
+            if (consumed) takenByOther = true
+            totalDp += dyDp
+        }
+
+        /** Something else used the drag (a consumed move, or it was cancelled). */
+        fun takenByOther() {
+            takenByOther = true
+        }
+
+        /** The finger lifted: whether this drag reveals the history. Starts the next drag. */
+        fun end(): Boolean {
+            val reveal = !takenByOther && revealsOnSwipe(totalDp)
+            start()
+            return reveal
+        }
+    }
+
     /** A downward pull of [pulledDp] beyond the end of the open history hides it. */
     fun hidesOnPull(pulledDp: Float): Boolean = pulledDp >= PULL_DOWN_DP
 

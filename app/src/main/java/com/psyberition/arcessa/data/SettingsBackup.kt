@@ -207,7 +207,9 @@ object SettingsBackup {
                 val before = HomeLayout.decode(currentText)
                 val after = HomeLayout.decode(incoming.v).mapIndexed { i, page -> restoreSlots(before.getOrElse(i) { emptyList() }, page, hidden, concealedPackages) }
                 val extra = before.drop(after.size).map { page -> page.map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) it else HomeLayout.EMPTY } }
-                    .dropLastWhile { page -> HomeLayout.slotsOf(page).all { it == HomeLayout.EMPTY } && !HomeLayout.isKept(page) }
+                    .dropLastWhile { page ->
+                        HomeLayout.slotsOf(page).all { it == HomeLayout.EMPTY } && !HomeLayout.isKept(page) && !HomeLayout.isHome(page)
+                    }
                 Value.S(HomeLayout.encode(after + extra))
             }
             PREF_SEEN_PACKAGES -> {
@@ -224,6 +226,7 @@ object SettingsBackup {
         // A file can't place hidden apps: any it names is dropped (its slot left empty).
         // A kept page's mark is no slot: set it aside, restore the slots, and put the mark back after them.
         val kept = HomeLayout.isKept(incoming) || HomeLayout.isKept(current)
+        val home = HomeLayout.isHome(incoming) || HomeLayout.isHome(current)
         val out = HomeLayout.slotsOf(incoming).map { if (it != HomeLayout.EMPTY && isHiddenItem(it, hidden, concealedPackages)) HomeLayout.EMPTY else it }.toMutableList()
         HomeLayout.slotsOf(current).forEachIndexed { i, key ->
             if (key == HomeLayout.EMPTY || !isHiddenItem(key, hidden, concealedPackages) || key in out) return@forEachIndexed
@@ -233,7 +236,7 @@ object SettingsBackup {
                 else -> out.add(key)
             }
         }
-        return HomeLayout.withKept(out, kept)
+        return HomeLayout.withHome(HomeLayout.withKept(out, kept), home)
     }
 
     /**
