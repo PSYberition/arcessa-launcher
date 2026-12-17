@@ -304,6 +304,12 @@ fun HistoryScreen(
             onCapacity = viewModel::reportHomeCapacity,
             onUndo = viewModel::undoHomeRemoval,
             onDismissRemoval = viewModel::dismissHomeRemoval,
+            onDropIntoFolder = { item, folder -> (item as? AppItem)?.let { viewModel.addToFolder(folder.tag, it.app) } },
+            onMergeIntoFolder = { dragged, onto, page, slot ->
+                val a = dragged as? AppItem
+                val b = onto as? AppItem
+                if (a != null && b != null) viewModel.createFolderFromApps(a.app, b.app, page, slot)
+            },
         )
     }
     val homePagesActions = remember(viewModel) {
@@ -953,6 +959,7 @@ private fun rememberResultActions(
                     is DeviceSettingItem -> vm.launchDeviceSetting(item.setting)
                     is CustomLinkItem -> vm.launchCustomLink(item.link)
                     is ContactItem -> currentSetOverlay(Overlay.Card(item.contact.key))
+                    is FolderItem -> currentSetOverlay(Overlay.Folder(item.tag))
                 }
             },
             // A settings page has no menu: it can't be favorited, linked or put in history.

@@ -122,6 +122,18 @@ class ReorderState<K : Any> internal constructor(
      */
     var previewSwap = false
 
+    /**
+     * With [free] placement (#143, Home folders): whether the lifted key let go over the item [onto] goes into
+     * it instead of swapping. While it hovers over such an item, that item's slot is the target.
+     */
+    var canDropOnto: ((dragged: K, onto: K) -> Boolean)? = null
+
+    /** Takes a key dropped onto an item [canDropOnto] accepts. The key then leaves this list (its slot left empty). */
+    var onDropOnto: ((dragged: K, onto: K) -> Unit)? = null
+
+    private fun acceptsOnto(key: K, onto: K, slots: FreeSlots<K>): Boolean =
+        onto != key && !slots.isEmpty(onto) && canDropOnto?.invoke(key, onto) == true
+
     /** While dragging with [free] placement: the slot the item would land in, or null (outside, or no room). */
     var targetSlot by mutableStateOf<Int?>(null)
         private set
@@ -511,7 +523,7 @@ class ReorderState<K : Any> internal constructor(
      */
     private fun freeTarget(slots: FreeSlots<K>, key: K, over: Int): Int? {
         val list = original
-        if (key in list || slots.isEmpty(list[over])) return over
+        if (key in list || slots.isEmpty(list[over]) || acceptsOnto(key, list[over], slots)) return over
         val rects = slotList(original.size) ?: return null
         val centre = rects[over]
         return list.indices.filter { slots.isEmpty(list[it]) }.minByOrNull { i ->
@@ -594,6 +606,24 @@ class ReorderState<K : Any> internal constructor(
         val target = targetSlot
         targetSlot = null
         val slots = free
+        // Let go over an item that takes it (a Home folder, #143): it goes in, nothing swaps.
+        val onto = if (slots != null && target != null && !cancel && !outside && enabled) {
+            original.getOrNull(target)?.takeIf { acceptsOnto(key, it, slots) }
+        } else null
+        val intoOther = onDropOnto
+        if (onto != null && intoOther != null) {
+            lifted = null
+            order = null
+            outside = false
+            settleJob?.cancel()
+            settleKey = null
+            if (key in original) commit(without(key)) else {
+                pending = null
+                haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+            }
+            intoOther(key, onto)
+            return
+        }
         val final = when {
             cancel || outside || !enabled -> original
             // Never overwrites an item: one already on the grid moves, a displaced one is relocated (#90).

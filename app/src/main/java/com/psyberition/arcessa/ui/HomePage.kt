@@ -523,6 +523,13 @@ class HomePageActions(
     val onCapacity: (capacity: Int, columns: Int) -> Unit,
     val onUndo: () -> Unit,
     val onDismissRemoval: (id: Long) -> Unit,
+    /** An app was dropped onto a Home folder (#143): it goes into the folder (is tagged). */
+    val onDropIntoFolder: (dragged: HomeItem, folder: FolderItem) -> Unit = { _, _ -> },
+    /**
+     * An app was dropped onto another app (#143): make a folder of both. [page] and [slot] are where the
+     * drop landed (the target app's cell).
+     */
+    val onMergeIntoFolder: (dragged: HomeItem, onto: HomeItem, page: Int, slot: Int) -> Unit = { _, _, _, _ -> },
 )
 
 /**
@@ -636,6 +643,23 @@ fun FreeArrangeHome(
         val sidePx = with(density) { 24.dp.toPx() }
         val belowPx = with(density) { 40.dp.toPx() }
         state.allowSingle = true
+        // Home folders (#143): an app let go over a folder goes into it; over another app makes a folder of both.
+        state.canDropOnto = { dragged, onto ->
+            val a = itemFor(dragged)
+            val b = byKey[onto]
+            a is AppItem && (b is FolderItem || b is AppItem)
+        }
+        state.onDropOnto = drop@{ dragged, onto ->
+            val app = itemFor(dragged) as? AppItem ?: return@drop
+            when (val target = byKey[onto]) {
+                is FolderItem -> homeActions.onDropIntoFolder(app, target)
+                is AppItem -> {
+                    val slot = state.shownKeys.indexOf(onto).takeIf { it >= 0 } ?: return@drop
+                    homeActions.onMergeIntoFolder(app, target, page, slot)
+                }
+                else -> Unit
+            }
+        }
         // A Home item's own card is drawn by the overlay on top of everything, so the original is hidden.
         state.hideLifted = { dragSource.fromDock || dragSource.ghost != null }
         // Down past the page is the dock (Grid home): a Home item dropped there moves to the dock, never removed.
@@ -645,6 +669,11 @@ fun FreeArrangeHome(
             val item = key?.let { byKey[it] }
             when {
                 key == null || item == null || state.isExternalDrag -> false
+                // Folders stay on Home (#143): over the dock nothing previews, and letting go there puts it back.
+                item is FolderItem -> if (!release) dockTarget.contains(window) else {
+                    if (!cancel && dockTarget.contains(window)) dragSource.onToast("Folders stay on Home")
+                    false
+                }
                 !release -> { dockTarget.moved(item.key, item, window); dockTarget.contains(window) }
                 else -> dockTarget.release(item.key, item, window, cancel)
             }

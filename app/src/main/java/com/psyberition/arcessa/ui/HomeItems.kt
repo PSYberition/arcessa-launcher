@@ -10,6 +10,7 @@ import com.psyberition.arcessa.data.DeviceSettings
 import com.psyberition.arcessa.data.DockSlots
 import com.psyberition.arcessa.data.Favorites
 import com.psyberition.arcessa.data.History
+import com.psyberition.arcessa.data.HomeFolders
 import com.psyberition.arcessa.data.HomeLayout
 import com.psyberition.arcessa.data.HomePages
 import com.psyberition.arcessa.data.ItemKeys
@@ -86,6 +87,21 @@ class CustomLinkItem(val link: CustomLink) : HomeItem {
 }
 
 /**
+ * A Home folder (#143): the tag [tag] as a tile, holding the visible apps that carry it ([apps], by the name
+ * shown). Stored on Home as [HomeFolders.key]; taking the tile off Home never deletes the tag.
+ */
+@Immutable
+data class FolderItem(val tag: String, val apps: List<AppEntry>) : HomeItem {
+    override val key get() = HomeFolders.key(tag)
+    override val label get() = tag
+    override val iconKey get() = key
+    override val historyKey get() = key
+
+    /** The icons of the tile's mini grid, by [AppEntry.linkKey]. */
+    val previewKeys: List<String> get() = apps.take(HomeFolders.PREVIEW_COUNT).map { it.linkKey }
+}
+
+/**
  * Everything that can be searched or linked, with lookups by link key. Rebuilt whenever apps,
  * contacts, shortcuts or links change, never while scrolling.
  */
@@ -101,6 +117,8 @@ class Directory(
     val historyExcludedAppKeys: Set<String> = emptySet(),
     /** The system settings pages search can open (empty while Device settings search is off). */
     val deviceSettings: List<DeviceSetting> = emptyList(),
+    /** Every tag that exists (declared or carried), for Home folders (#143); null while not known. */
+    val tagNames: Set<String>? = null,
 ) {
     private val deviceSettingsByKey = deviceSettings.associateBy { it.key }
     private val appsByKey = apps.associateBy { it.linkKey }
@@ -220,7 +238,23 @@ class Directory(
         ItemKeys.isDeviceSetting(key) ->
             (deviceSetting(key) ?: DeviceSettings.catalog.firstOrNull { it.key == key })?.let(::DeviceSettingItem)
         ItemKeys.isCustom(key) -> custom(key)?.let(::CustomLinkItem)
+        HomeFolders.isFolder(key) -> HomeFolders.tagOf(key)?.let(::folder)
         else -> itemsFor(listOf(key)).firstOrNull()
+    }
+
+    /** The folder of [tag] (#143), or null when no such tag exists. Hidden apps stay out of it. */
+    fun folder(tag: String): FolderItem? {
+        if (tagNames != null && tag !in tagNames) return null
+        return FolderItem(tag, HomeFolders.contents(visibleApps(), tag, { it.tags }, { it.label }))
+    }
+
+    /** Folders of the tags matching [query] (#143), so a tag can be held and dragged onto Home as a folder. */
+    private fun matchingFolders(query: String): List<FolderItem> {
+        val names = tagNames ?: return emptyList()
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val (starts, contains) = names.filter { q in it }.sorted().partition { it.startsWith(q) }
+        return (starts + contains).mapNotNull(::folder)
     }
 
     private fun itemsFor(keys: List<String>): List<HomeItem> =
@@ -264,6 +298,7 @@ class Directory(
             { it.label },
         ).mapTo(out, ::ShortcutItem)
         DeviceSettings.search(deviceSettings, query).mapTo(out, ::DeviceSettingItem)
+        matchingFolders(query).mapTo(out) { it }
         return out
     }
 }
