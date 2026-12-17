@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/arcessa-composite.png" alt="Arcessa Launcher: the app drawer, the home page with history, a contact card and Settings" width="100%">
+  <img src="docs/images/icon.png" alt="Arcessa Launcher icon" width="96" height="96">
 </p>
 
 <h1 align="center">Arcessa Launcher</h1>
@@ -28,6 +28,10 @@
   <a href="#technical-details"><b>Technical details</b></a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG.md"><b>Changelog</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/arcessa-composite.png" alt="Arcessa Launcher: the app drawer, the home page with history, a contact card and Settings" width="100%">
 </p>
 
 ---
