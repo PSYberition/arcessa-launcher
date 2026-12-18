@@ -1,6 +1,10 @@
 package com.psyberition.arcessa.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
@@ -244,8 +248,8 @@ fun FavoritesDock(
         GridSlot(
             shape = shape,
             label = item.label,
-            fill = fill.fill,
-            border = fill.border,
+            fill = if (folderShowsMicroCards(item)) null else fill.fill,
+            border = if (folderShowsMicroCards(item)) null else fill.border,
             overlay = (if ((target == index && !reorder.isLifted(key)) || (incomingSlot == index && !incomingHere)) Modifier.border(2.dp, Color.White, shape) else Modifier)
                 .then(if (reorder.folderPreviewSlot == index) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape) else Modifier),
             reorder = SlotReorder(
@@ -262,7 +266,29 @@ fun FavoritesDock(
                 },
             ),
         ) {
-            DockCell(
+            if (item is FolderItem && folderShowsMicroCards(item)) {
+                // A folder card is its micro cards (#154), filling the dock slot; its name tag sits over them.
+                // An empty folder keeps the normal dock cell, with its name tag (#154 review).
+                val iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns.coerceAtLeast(1), leftHanded).column, leftHanded)
+                Box(Modifier.fillMaxSize()) {
+                    FolderMicroCardsView(item, actions, iconEpoch)
+                    if (labels) {
+                        Text(
+                            text = item.label,
+                            modifier = Modifier
+                                .align(if (iconOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                                .padding(horizontal = 6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            color = FolderNameOnMicroCards,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else DockCell(
                 item.label, labels, cardFill(icon),
                 iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns.coerceAtLeast(1), leftHanded).column, leftHanded),
             ) {
