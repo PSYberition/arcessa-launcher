@@ -14,8 +14,8 @@ android {
         applicationId = "com.psyberition.arcessa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 66
-        versionName = "1.5.0"
+        versionCode = 70
+        versionName = "1.6.0"
     }
 
     // Release signing for the GitHub build (and, through release.sh, the F-Droid build). The Arcessa release

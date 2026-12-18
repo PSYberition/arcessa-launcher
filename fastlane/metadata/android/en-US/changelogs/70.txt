@@ -1,0 +1,1 @@
+Home screen widgets on Grid home. Folders backed by tags on Grid home and the dock, shown as 2 to 4 micro cards. New Organization category in Settings. Grid home gets the history slider. Empty pages you add are kept, new pages go on the side away from your hand, and page dots and Undo are tidied.

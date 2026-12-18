@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.0
+
+- **Home screen widgets** on Grid home. Hold an empty spot on a Grid page and choose **Add widget** (the same menu also offers **Wallpaper**). Hold a widget to move it, resize it with handles that follow your finger live, or open its settings, and removing one offers Undo. Widgets live on Grid home only.
+- **Folders** on Grid home and in the dock, backed by tags: every folder is a tag, and existing tags can be dragged from search onto Home as folders. Hold an app over the center of another app for a moment to make a folder of both, or drop an app onto a folder to add it. A quick drop still swaps the two apps. Tapping a folder opens the app drawer filtered to that folder. **New folder** in the page menu adds an empty folder.
+- **Folder cards** show the apps inside as 2 to 4 micro cards instead of a typical folder icon.
+- **Organization** in Settings groups tags and folder options in one category.
+- Empty home pages you add stay until you remove them, instead of disappearing when you leave them.
+- New home pages are added on the side farther from your active hand.
+- Grid home gets the same app history slider as Minimal home: swipe up to reveal history, and pull down, press Back or leave the launcher to hide it.
+- The Undo offer after removing something from Home shows once instead of on every page, and the home and dock page dots sit in the gap above the search bar.
+- Cards resting on a full page stay crisp under the scroll-edge blur.
+- Fixed an app dragged into a folder showing up again in its old slot after opening and closing the app drawer.
+
 ## 1.5.0
 
 - **New app icon:** a PCB-trace thumbprint, tilted for thumb reach.
