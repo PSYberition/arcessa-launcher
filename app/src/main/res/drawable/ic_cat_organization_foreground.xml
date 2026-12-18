@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings category icon: Organization (#160). Pix Material Expressive style: one even round-capped dark line plus a lighter second tone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M28,42 V38 A4,4 0 0,1 32,34 H44 L49,40 H76 A4,4 0 0,1 80,44 V70 A4,4 0 0,1 76,74 H32 A4,4 0 0,1 28,70 Z"
+        android:strokeColor="#3F2A66"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M44,57 L49.5,51.5 H63.5 A2.5,2.5 0 0,1 66,54 V62 A2.5,2.5 0 0,1 63.5,64.5 H49.5 Z"
+        android:fillColor="#3F2A66"
+        android:fillAlpha="0.42" />
+    <path
+        android:pathData="M51.00,57.00 A1.60,1.60 0 1,0 54.20,57.00 A1.60,1.60 0 1,0 51.00,57.00 Z"
+        android:fillColor="#3F2A66" />
+</vector>

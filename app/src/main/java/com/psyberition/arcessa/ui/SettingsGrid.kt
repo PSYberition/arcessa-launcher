@@ -431,13 +431,6 @@ fun buildSettingEntries(
         ),
         nameTags(SettingsCategory.Search, GridSurface.Results),
         SettingEntry(
-            SettingId.Tags, "Tags", SettingKind.Choice, category = SettingsCategory.Search,
-            subtitle = tagsSummary,
-            description = "Create, rename and delete tags, and pick which apps have each one. Search finds an app by its tags",
-            keywords = "tags tag label group organize categories edit apps find",
-            iconRes = R.drawable.ic_label,
-        ),
-        SettingEntry(
             SettingId.SearchApps, "Search apps", SettingKind.Choice, category = SettingsCategory.Search,
             subtitle = searchAppsSummary.ifEmpty { defaultSearchLabel },
             description = "Pick which apps the search apps bar offers. The starred one is the default search, used when the magnifier finds nothing",
@@ -463,6 +456,18 @@ fun buildSettingEntries(
             description = "Find Android settings pages, like Wi-Fi or Battery, and open them from search",
             keywords = "search android system settings wifi bluetooth display battery storage security developer options pages",
             checked = deviceSettingsEnabled,
+        ),
+    ))
+
+    // #160: tags and the folders they back live together under Organization.
+    val organization = category(SettingsCategory.Organization, listOf(
+        SettingEntry(
+            SettingId.Tags, "Tags", SettingKind.Choice, category = SettingsCategory.Organization,
+            subtitle = tagsSummary,
+            description = "Create, rename and delete tags, and pick which apps have each one. Folders on Home are tags too: a folder shows every app that has its tag, so managing a tag here manages its folders. Search finds an app by its tags",
+            keywords = "tags tag label group organize organise organisation organization categories edit apps find folders folder home",
+            aliases = "tag tags folder folders organization organisation organize organise",
+            iconRes = R.drawable.ic_label,
         ),
     ))
 
@@ -546,7 +551,7 @@ fun buildSettingEntries(
         ),
     ))
 
-    return general + cards + home + history + dock + search + drawer + defaults + system
+    return general + cards + home + history + dock + search + organization + drawer + defaults + system
 }
 
 /** The rows of one category, for browsing (no search): its rows, item 1 first, then its header. */

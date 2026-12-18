@@ -11,6 +11,8 @@ enum class SettingsCategory(val id: String, val label: String) {
     History("history", "History"),
     Dock("dock", "Dock"),
     Search("search", "Search"),
+    /** Tags and the folders they back (#160). */
+    Organization("organization", "Organization"),
     Drawer("drawer", "Drawer"),
     Defaults("defaults", "Defaults"),
     System("system", "System"),
