@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,8 +83,8 @@ class HomePagesActions(
     val onRequestHandled: () -> Unit,
 )
 
-/** Height of the strip with the page dots, in the gap between the pages and the dock. */
-private val PageDotsHeight = CardSpacing * 2
+/** Height of the strip with the page dots, in the gap between the dock and the search bar (#149). */
+internal val HomePageDotsHeight = CardSpacing * 2
 
 /**
  * The free-arranged home: [pages] of items, each a [FreeArrangeHome], in a sideways pager with page
@@ -169,7 +170,7 @@ fun FreeArrangePages(
     }
 
     val carrying = dragSource.item != null
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -190,7 +191,6 @@ fun FreeArrangePages(
                 iconEpoch = iconEpoch,
                 leftHanded = leftHanded,
                 contentPadding = contentPadding,
-                undo = if (isCurrent) undo else null,
                 selectedKey = selectedKey,
                 fixedColumns = fixedColumns,
                 labels = labels,
@@ -205,16 +205,27 @@ fun FreeArrangePages(
                 resizingWidget = resizingWidget,
             )
         }
-        if (pageCount > 1) {
-            PageDots(
-                count = pageCount,
-                current = pagerState.currentPage,
-                leftHanded = leftHanded,
-                onGo = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
-                onMenu = { page -> callbacks.onPageMenu(page) },
+        // One Undo offer for all pages, outside the pager, so it stays put while pages swipe and its
+        // timeout isn't restarted by a page change (#148).
+        if (undo != null) {
+            UndoBar(
+                undo = undo,
+                onUndo = homeActions.onUndo,
+                onTimeout = { homeActions.onDismissRemoval(undo.id) },
+                // Above the bottom row, on the thumb's side, so it never covers a Home card.
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = (contentPadding.calculateBottomPadding() - PageDotsHeight).coerceAtLeast(0.dp)),
+                    .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                    .padding(
+                        bottom = contentPadding.calculateBottomPadding() + gridHomeCellHeight(
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            contentPadding = contentPadding,
+                            iconSize = iconSize,
+                            fixedColumns = fixedColumns,
+                            fixedRows = fixedRows,
+                            labels = labels,
+                        ) + 8.dp,
+                    ),
             )
         }
     }
@@ -228,13 +239,13 @@ private suspend fun showPage(pagerState: PagerState, page: Int) {
 }
 
 /**
- * The page dots, in the gap above the dock on the thumb's side: the current page is the bright one.
+ * The page dots, in the gap between the dock and the search bar on the thumb's side: the current page is the bright one.
  * Tapping a dot goes to its page and holding one opens that page's menu; screen readers hear
  * "Page 2 of 3" and get the same through their actions.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageDots(
+internal fun HomePageDots(
     count: Int,
     current: Int,
     leftHanded: Boolean,
@@ -245,9 +256,9 @@ private fun PageDots(
     Row(
         modifier
             .fillMaxWidth()
-            .height(PageDotsHeight)
+            .height(HomePageDotsHeight)
             .padding(horizontal = SearchBarSideMargin + 8.dp),
-        horizontalArrangement = if (leftHanded) Arrangement.Start else Arrangement.End,
+        horizontalArrangement = if (pageIndicatorOnLeft(leftHanded)) Arrangement.Start else Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (page in 0 until count) {
@@ -255,7 +266,7 @@ private fun PageDots(
             Box(
                 Modifier
                     .width(18.dp)
-                    .height(PageDotsHeight)
+                    .height(HomePageDotsHeight)
                     .combinedClickable(onClick = { onGo(page) }, onLongClick = { onMenu(page) })
                     .semantics {
                         contentDescription = "Page ${page + 1} of $count"

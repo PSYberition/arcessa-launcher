@@ -187,6 +187,49 @@ class HomeWidgetsTest {
         assertEquals(CellRect(0, 3, 1, 2), tall)
     }
 
+    @Test
+    fun resizeDragSnapsToWholeCellsOnEachEdge() {
+        val cur = CellRect(1, 1, 2, 2)
+        val limits = SpanLimits(1, 1, 4, 5)
+        fun drag(edge: Int, dx: Float, dy: Float) = WidgetLayout.resizeDrag(cur, edge, dx, dy, 80f, 100f, limits, cols, rows)
+        // Less than half a cell: no change yet.
+        assertEquals(cur, drag(1, 30f, 0f))
+        // Right edge one cell out, left edge stays.
+        assertEquals(CellRect(1, 1, 3, 2), drag(1, 80f, 0f))
+        // Left edge one cell out: start moves left, right edge stays.
+        assertEquals(CellRect(0, 1, 3, 2), drag(0, -75f, 0f))
+        // Left edge pushed in: narrower.
+        assertEquals(CellRect(2, 1, 1, 2), drag(0, 80f, 0f))
+        // Bottom edge down (positive dy, row 0 at the bottom): taller, top stays.
+        assertEquals(CellRect(1, 0, 2, 3), drag(3, 0f, 100f))
+        // Top edge up (negative dy): taller, bottom stays.
+        assertEquals(CellRect(1, 1, 2, 3), drag(2, 0f, -100f))
+        // Top edge down: shorter.
+        assertEquals(CellRect(1, 1, 2, 1), drag(2, 0f, 100f))
+    }
+
+    @Test
+    fun resizeDragIsClampedToTheLimitsAndTheGrid() {
+        val cur = CellRect(1, 1, 2, 2)
+        val limits = SpanLimits(1, 1, 3, 3)
+        // Right edge pulled far out: stops at the max span.
+        assertEquals(CellRect(1, 1, 3, 2), WidgetLayout.resizeDrag(cur, 1, 800f, 0f, 80f, 80f, limits, cols, rows))
+        // Left edge pulled out past the grid: stops at column 0.
+        assertEquals(CellRect(0, 1, 3, 2), WidgetLayout.resizeDrag(cur, 0, -800f, 0f, 80f, 80f, limits, cols, rows))
+        // Pushed below the minimum span: stays at 1.
+        assertEquals(CellRect(1, 1, 1, 2), WidgetLayout.resizeDrag(cur, 1, -800f, 0f, 80f, 80f, limits, cols, rows))
+        assertEquals(CellRect(2, 1, 1, 2), WidgetLayout.resizeDrag(cur, 0, 800f, 0f, 80f, 80f, limits, cols, rows))
+        // Bottom edge down past the grid: stops at row 0.
+        assertEquals(CellRect(1, 0, 2, 3), WidgetLayout.resizeDrag(cur, 3, 0f, 800f, 80f, 80f, limits, cols, rows))
+        // Top edge up past the max rows: stops at 3.
+        assertEquals(CellRect(1, 1, 2, 3), WidgetLayout.resizeDrag(cur, 2, 0f, -800f, 80f, 80f, limits, cols, rows))
+        // Same result as clamping the same wanted rect directly.
+        assertEquals(
+            WidgetLayout.clampResize(cur, cur.copy(colSpan = cur.colSpan + 2), limits, cols, rows),
+            WidgetLayout.resizeDrag(cur, 1, 160f, 0f, 80f, 80f, limits, cols, rows),
+        )
+    }
+
     // ---- grid size changes ----
 
     @Test
@@ -251,4 +294,39 @@ class HomeWidgetsTest {
         val text = WidgetLayout.encode(w) + "\nnot|a|widget\n12|x/.Y|grid|0|0|0|1|1\n14|x/.Y|nowhere|0|0|0|1|1\n15|x/.Y|grid|0|0|0|0|1"
         assertEquals(w, WidgetLayout.decode(text))
     }
+
+    // ---- widgets Grid-only ----
+
+    @Test
+    fun legacyHistoryWidgetsSavedByBeta1AreDroppedOnLoad() {
+        // As 1.6.0-beta.1 stored them: Grid widgets on pages, History widgets on the History home.
+        val stored = listOf(
+            "12|com.example/.ClockWidget|grid|3|1|2|3|2",
+            "13|com.example/com.example.Notes|history|0|0|4|4|1",
+            "14|com.example/.Weather|grid|0|0|0|2|2",
+            "15|com.example/.Calendar|history|0|2|0|2|1",
+        ).joinToString("\n")
+        val decoded = WidgetLayout.decode(stored)
+        assertEquals(listOf(12, 13, 14, 15), decoded.map { it.id })
+        val kept = WidgetLayout.withoutLegacy(decoded)
+        assertEquals(listOf(12, 14), kept.map { it.id })
+        assertTrue(kept.all { it.surface == WidgetSurface.Grid })
+        // What is written back holds only the Grid widgets, and reads back the same.
+        assertEquals(kept, WidgetLayout.decode(WidgetLayout.encode(kept)))
+    }
+
+    @Test
+    fun legacySavedWidgetsNeverFailToLoad() {
+        val odd = listOf(
+            "",
+            "13|com.example/.Notes|history|0|0|4|4|1",
+            "garbage\n16|x/.Y|minimal|0|0|0|1|1\n17|x/.Z|history|-1|0|0|1|1",
+            "18|x/.W|HISTORY|0|0|0|1|1\n19|x/.V|history",
+        )
+        for (text in odd) assertEquals(text, emptyList<HomeWidget>(), WidgetLayout.withoutLegacy(WidgetLayout.decode(text)))
+        assertEquals(emptyList<HomeWidget>(), WidgetLayout.withoutLegacy(WidgetLayout.decode(null)))
+        val grid = listOf(HomeWidget(1, "p/.A", WidgetSurface.Grid, 0, CellRect(0, 0, 1, 1)))
+        assertEquals(grid, WidgetLayout.withoutLegacy(grid))
+    }
+
 }

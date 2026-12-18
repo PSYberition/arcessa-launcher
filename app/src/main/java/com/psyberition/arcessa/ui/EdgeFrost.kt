@@ -1,8 +1,7 @@
 package com.psyberition.arcessa.ui
 
 import android.os.Build
-import androidx.compose.animation.core.EaseInOut
-import androidx.compose.animation.core.Easing
+import kotlin.math.exp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -27,10 +26,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 
-/** Smooth S-curve used for the fade of both the blur and the scrim. */
-private val FrostEasing: Easing = EaseInOut
+/** Growth rate of the exponential falloff. Larger = stays fainter for longer near the resting cards. */
+internal const val FrostExponentialK = 3f
 
-/** Number of gradient stops used to sample [FrostEasing]. */
+/** Number of gradient stops used to sample the falloff inside the active part of a strip. */
 private const val FrostGradientStops = 24
 
 /**
@@ -40,23 +39,46 @@ private const val FrostGradientStops = 24
 private const val BlurSigmaFactor = 0.5f
 
 /**
- * How strong the frost is at [fraction] of the way from the screen edge (0) to the inner end of
- * the strip (1): 1 at the edge, 0 at the inner end, shaped by [FrostEasing].
+ * Exponential falloff (#151): [s] is 0 at the inner start of the active frost (the resting edge of
+ * the cards) and 1 at the screen edge. 0 at s = 0, 1 at s = 1, flat near s = 0 so the frost starts
+ * very subtly and only gets strong close to the screen edge.
  */
-private fun edgeIntensity(fraction: Float): Float = 1f - FrostEasing.transform(fraction)
+internal fun frostFalloff(s: Float): Float {
+    val x = s.coerceIn(0f, 1f)
+    val k = FrostExponentialK
+    return ((exp(k * x) - 1f) / (exp(k) - 1f)).coerceIn(0f, 1f)
+}
+
+/**
+ * How strong the frost is at [distanceFromEdge] px from the screen edge, for a strip whose active
+ * part (from the screen edge to where the resting cards start) is [activePx] long: 0 at and beyond
+ * [activePx], 1 at the screen edge, shaped by [frostFalloff] in between.
+ */
+internal fun edgeIntensity(distanceFromEdge: Float, activePx: Float): Float {
+    if (activePx <= 0f || distanceFromEdge >= activePx) return 0f
+    if (distanceFromEdge <= 0f) return 1f
+    return frostFalloff(1f - distanceFromEdge / activePx)
+}
 
 /**
  * Vertical gradient over a strip of [heightPx], in strip-local coordinates (y = 0 is the strip's
- * top). It is [color] at the screen edge and transparent at the inner end. [edgeAtTop] says which
- * end of the strip touches the screen edge.
+ * top). It is [color] at the screen edge, eases exponentially to transparent at [activePx] from the
+ * screen edge, and stays transparent from there to the inner end of the strip. [edgeAtTop] says
+ * which end of the strip touches the screen edge.
  */
-private fun edgeGradient(color: Color, heightPx: Float, edgeAtTop: Boolean): Brush {
-    val stops = Array(FrostGradientStops + 1) { i ->
-        val t = i / FrostGradientStops.toFloat()
-        val fromEdge = if (edgeAtTop) t else 1f - t
-        t to color.copy(alpha = color.alpha * edgeIntensity(fromEdge))
+private fun edgeGradient(color: Color, heightPx: Float, activePx: Float, edgeAtTop: Boolean): Brush {
+    val h = heightPx.coerceAtLeast(1f)
+    val active = activePx.coerceIn(0f, h)
+    val samples = ArrayList<Pair<Float, Color>>(FrostGradientStops + 3)
+    for (i in 0..FrostGradientStops) {
+        val d = active * i / FrostGradientStops
+        val y = if (edgeAtTop) d else h - d
+        samples += (y / h) to color.copy(alpha = color.alpha * edgeIntensity(d, active))
     }
-    return Brush.verticalGradient(colorStops = stops, startY = 0f, endY = heightPx.coerceAtLeast(1f))
+    // The inner end of the strip, past the active part, is fully transparent.
+    samples += (if (edgeAtTop) 1f else 0f) to Color.Transparent
+    val stops = samples.distinctBy { it.first }.sortedBy { it.first }.toTypedArray()
+    return Brush.verticalGradient(colorStops = stops, startY = 0f, endY = h)
 }
 
 /**
@@ -73,17 +95,26 @@ private fun edgeGradient(color: Color, heightPx: Float, edgeAtTop: Boolean): Bru
  * (fallback-strength) scrim is drawn.
  *
  * [topHeight] and [bottomHeight] are the full strip heights including the system bars.
+ *
+ * [topRestInset] and [bottomRestInset] are the distances from the screen edges to where the cards
+ * rest on a full page (the grid's content padding). The frost only acts between the screen edge and
+ * that resting edge, so resting cards stay crisp and only cards scrolling past it blur and fade
+ * (#151). Pass the strip height to use the whole strip.
  */
 @Composable
 fun Modifier.edgeFrost(
     topHeight: Dp,
     bottomHeight: Dp,
+    topRestInset: Dp = topHeight,
+    bottomRestInset: Dp = bottomHeight,
     blurRadius: Dp = EdgeFrostBlurRadius,
     scrimEdgeAlpha: Float = EdgeFrostScrimEdgeAlpha,
 ): Modifier {
     val density = LocalDensity.current
     val topPx = with(density) { topHeight.toPx() }
     val bottomPx = with(density) { bottomHeight.toPx() }
+    val topActivePx = with(density) { topRestInset.toPx() }
+    val bottomActivePx = with(density) { bottomRestInset.toPx() }
     val sigmaPx = with(density) { blurRadius.toPx() } * BlurSigmaFactor
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -103,10 +134,10 @@ fun Modifier.edgeFrost(
     }
 
     val scrimColor = Color.Black.copy(alpha = if (canBlur) scrimEdgeAlpha else EdgeFrostFallbackTint.alpha)
-    val topMask = remember(topPx) { edgeGradient(Color.Black, topPx, edgeAtTop = true) }
-    val bottomMask = remember(bottomPx) { edgeGradient(Color.Black, bottomPx, edgeAtTop = false) }
-    val topScrim = remember(topPx, scrimColor) { edgeGradient(scrimColor, topPx, edgeAtTop = true) }
-    val bottomScrim = remember(bottomPx, scrimColor) { edgeGradient(scrimColor, bottomPx, edgeAtTop = false) }
+    val topMask = remember(topPx, topActivePx) { edgeGradient(Color.Black, topPx, topActivePx, edgeAtTop = true) }
+    val bottomMask = remember(bottomPx, bottomActivePx) { edgeGradient(Color.Black, bottomPx, bottomActivePx, edgeAtTop = false) }
+    val topScrim = remember(topPx, topActivePx, scrimColor) { edgeGradient(scrimColor, topPx, topActivePx, edgeAtTop = true) }
+    val bottomScrim = remember(bottomPx, bottomActivePx, scrimColor) { edgeGradient(scrimColor, bottomPx, bottomActivePx, edgeAtTop = false) }
 
     return this.drawWithContent {
         val w = size.width

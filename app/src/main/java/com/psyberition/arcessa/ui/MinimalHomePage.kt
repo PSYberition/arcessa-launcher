@@ -7,8 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -27,7 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -53,13 +58,58 @@ fun MinimalHomePage(
     contentPadding: PaddingValues,
     /** False when [shown] goes off out of sight (the launcher stopped): the history is gone at once, with no exit animation. */
     animate: Boolean = true,
+    /** Press and hold the bare home (#145): its menu, Wallpaper. */
+    onMenu: () -> Unit = {},
+    /**
+     * Grid home (#150): the home pages drawn under the slider while the history is hidden. Null for
+     * Minimal, whose home is empty but for the handle. With it, the swipe up is only watched, never taken,
+     * so the pages keep their swipes, drags and menus, and the screen reader keeps the pages' own elements.
+     */
+    underlay: (@Composable () -> Unit)? = null,
     history: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val currentShow by rememberUpdatedState(onShow)
     val currentHide by rememberUpdatedState(onHide)
     Box(Modifier.fillMaxSize()) {
-        if (!shown) {
+        if (!shown && underlay != null) {
+            val watch = remember { MinimalHome.SwipeUpWatch() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                            watch.start()
+                            var last = down.position
+                            while (true) {
+                                // Final pass: everything on the page has had its say, so a move it took is seen as consumed.
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    watch.takenByOther()
+                                    break
+                                }
+                                if (event.changes.count { it.pressed } > 1) watch.takenByOther()
+                                if (change.positionChanged()) {
+                                    watch.onMove((change.position.y - last.y) / density.density, consumed = change.isConsumed)
+                                }
+                                last = change.position
+                                if (!change.pressed) {
+                                    if (watch.end()) currentShow()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    .semantics {
+                        customActions = listOf(CustomAccessibilityAction(MinimalHome.SHOW_ACTION) { currentShow(); true })
+                    },
+            ) {
+                underlay()
+                HistoryHandle(contentPadding)
+            }
+        } else if (!shown) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -75,22 +125,14 @@ fun MinimalHomePage(
                             onVerticalDrag = { _, dy -> total += dy },
                         )
                     }
+                    .homeMenuOnEmptySpace(onMenu)
                     .semantics(mergeDescendants = true) {
                         contentDescription = MinimalHome.HOME_DESCRIPTION
                         onClick(label = MinimalHome.SHOW_ACTION) { currentShow(); true }
                         customActions = listOf(CustomAccessibilityAction(MinimalHome.SHOW_ACTION) { currentShow(); true })
                     },
             ) {
-                // A quiet handle just above the dock: there is something up here.
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = contentPadding.calculateBottomPadding() + 10.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.4f)),
-                )
+                HistoryHandle(contentPadding)
             }
         }
         AnimatedVisibility(
@@ -148,4 +190,18 @@ fun MinimalHomePage(
             ) { history() }
         }
     }
+}
+
+/** A quiet handle just above the dock: there is something up here. */
+@Composable
+private fun BoxScope.HistoryHandle(contentPadding: PaddingValues) {
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = contentPadding.calculateBottomPadding() + 10.dp)
+            .width(36.dp)
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.4f)),
+    )
 }

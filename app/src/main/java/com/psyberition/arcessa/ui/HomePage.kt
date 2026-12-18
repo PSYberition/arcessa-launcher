@@ -3,7 +3,6 @@ package com.psyberition.arcessa.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -582,7 +581,6 @@ fun FreeArrangeHome(
     iconEpoch: Int,
     leftHanded: Boolean,
     contentPadding: PaddingValues,
-    undo: HomeUndo?,
     selectedKey: String?,
     modifier: Modifier = Modifier,
     /** The page's grid size (Settings > Grid size); null (Auto) fits as many columns as the screen allows. */
@@ -878,17 +876,6 @@ fun FreeArrangeHome(
                     EmptyHome(Modifier.align(Alignment.BottomCenter), EMPTY_PAGE_HINT)
                 }
             }
-            if (undo != null) {
-                UndoBar(
-                    undo = undo,
-                    onUndo = homeActions.onUndo,
-                    onTimeout = { homeActions.onDismissRemoval(undo.id) },
-                    // Above the bottom row, on the thumb's side, so it never covers a Home card.
-                    modifier = Modifier
-                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
-                        .padding(bottom = cellHeight + 8.dp),
-                )
-            }
         }
     }
 }
@@ -919,6 +906,33 @@ private fun pageMoveActions(
     return ScreenMoves.pageMoves(page, pageCount, itemsOnPage).map { label ->
         val to = if (label == "Move to previous page") page - 1 else page + 1
         CustomAccessibilityAction(label) { pages.onMoveToPage(key, label, to); true }
+    }
+}
+
+/**
+ * Press and hold on an empty part of the History home's own list, or of Minimal's hidden home, where nothing is
+ * under the finger (the down reached this container unconsumed) and the finger is kept still, calls [onMenu]:
+ * the Home menu (#145). Nothing is consumed, so the list still scrolls and cards keep their own gestures.
+ */
+internal fun Modifier.homeMenuOnEmptySpace(onMenu: () -> Unit): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    val menu by rememberUpdatedState(onMenu)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            val slop = viewConfiguration.touchSlop
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed || change.isConsumed || (change.position - down.position).getDistance() > slop) break
+                }
+                true
+            }
+            if (ended == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                menu()
+            }
+        }
     }
 }
 
@@ -1041,7 +1055,7 @@ private fun EmptyHome(modifier: Modifier, text: String = EMPTY_HOME_HINT) {
 
 /** "Removed X · Undo", for a few seconds after something left the home page. */
 @Composable
-private fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier) {
+internal fun UndoBar(undo: HomeUndo, onUndo: () -> Unit, onTimeout: () -> Unit, modifier: Modifier) {
     val palette = LocalSurface.current
     val timeout by rememberUpdatedState(onTimeout)
     LaunchedEffect(undo.id) {
@@ -1093,145 +1107,31 @@ private fun widgetCellKey(index: Int): String = "\u0001widget:$index"
 
 private fun isWidgetCellKey(key: String): Boolean = key.startsWith('\u0001')
 
-
 /**
- * The History home with widgets on it (#139): a fixed grid of [columns] (the History grid size) by as many rows as
- * fit, where [widgets] reserve the cells they cover and the history [items] fill every other cell by the one
- * thumb-first order ([WidgetLayout.fill], the rule of [HandOrder]), most recent in the thumb corner. Adding,
- * moving, resizing or removing a widget reflows the fill at once. Without widgets History keeps its own list.
- * Press and hold an empty cell for the Home menu (add a widget).
+ * The row height of one Grid home page in an area of [maxWidth] x [maxHeight] with [contentPadding], worked out
+ * as [FreeArrangeHome] does it, so the Undo offer drawn outside the pages sits above the bottom row (#148).
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun AutoFillHome(
-    items: List<HomeItem>,
-    actions: ResultActions,
-    iconSize: Dp,
-    iconEpoch: Int,
-    leftHanded: Boolean,
+internal fun gridHomeCellHeight(
+    maxWidth: Dp,
+    maxHeight: Dp,
     contentPadding: PaddingValues,
-    columns: Int,
+    iconSize: Dp,
+    fixedColumns: Int?,
+    fixedRows: Int?,
     labels: Boolean,
-    widgets: List<HomeWidget>,
-    widgetActions: WidgetActions,
-    resizingWidget: Int?,
-    selectedKey: String?,
-    undo: HomeUndo?,
-    onUndo: () -> Unit,
-    onDismissRemoval: (Long) -> Unit,
-    onMenu: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val top = contentPadding.calculateTopPadding()
-        val bottom = contentPadding.calculateBottomPadding()
-        val g = autoFillGeometry(maxWidth, maxHeight, contentPadding, iconSize, columns, labels)
-        val cols = g.columns
-        val rows = g.rows
-        val shownLabels = g.labels
-        val cellHeight = g.cellHeight
-        val rowIcon = g.icon
-        val capacity = rows * cols
-        val reserved = remember(widgets, cols, rows, leftHanded) { WidgetLayout.mask(widgets.map { it.rect }, cols, rows, leftHanded) }
-        val slots = remember(items, reserved, capacity) { WidgetLayout.fill(items, reserved, capacity) }
-        val occupied = slots.map { it != null }
-        val groups = remember(occupied, cols, leftHanded) { slotGridCorners(occupied, cols, leftHanded) }
-        val menu by rememberUpdatedState(onMenu)
-        Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
-            SharedSlotGrid(
-                count = capacity,
-                columns = cols,
-                maxRows = rows,
-                leftHanded = leftHanded,
-                cellHeight = cellHeight,
-                sizing = SlotSizing.Equal(HomeSideMargin),
-                modifier = Modifier.fillMaxSize(),
-                slotKey = { i -> slots[i]?.key ?: "\u0000cell:$i" },
-            ) { index ->
-                val item = slots[index]
-                if (item == null) {
-                    if (index !in reserved) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClickLabel = null,
-                                    onLongClickLabel = "Home menu",
-                                    onClick = {},
-                                    onLongClick = { menu() },
-                                ),
-                        )
-                    }
-                } else {
-                    val tileShape = groups.getOrElse(index) { CardCorners.All }.toShape()
-                    val tileIconState by rememberRenderedIcon(item.iconKey, actions, iconEpoch)
-                    val tileFill = cardFill(tileIconState)
-                    GridSlot(
-                        shape = tileShape,
-                        label = item.label,
-                        modifier = Modifier.padding(CardSpacing / 2),
-                        fill = if (folderShowsMicroCards(item)) null else tileFill.fill,
-                        border = if (folderShowsMicroCards(item)) null else tileFill.border,
-                        overlay = Modifier.selectedAccent(item.key == selectedKey, tileShape),
-                        onClick = { actions.onClick(item) },
-                        onLongClick = { actions.onLongClick(item) },
-                    ) {
-                        HomeTile(item, actions, rowIcon, iconEpoch, leftHanded, shownLabels, NameTags.sideIconOnRight(cols, HomeGrid.cellOf(index, cols, leftHanded).column, leftHanded))
-                    }
-                }
-            }
-            WidgetLayer(
-                widgets = widgets,
-                columns = cols,
-                rows = rows,
-                sideMargin = HomeSideMargin,
-                resizing = resizingWidget,
-                actions = widgetActions,
-                trash = null,
-                pages = false,
-            )
-            if (undo != null) {
-                UndoBar(
-                    undo = undo,
-                    onUndo = onUndo,
-                    onTimeout = { onDismissRemoval(undo.id) },
-                    modifier = Modifier
-                        .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
-                        .padding(bottom = cellHeight + 8.dp),
-                )
-            }
-        }
-    }
-}
-
-/** The grid of the History home with widgets ([AutoFillHome]), worked out the same way as the Grid home's. */
-private class AutoFillGeometry(val columns: Int, val rows: Int, val cellHeight: Dp, val icon: Dp, val labels: Boolean)
-
-private fun autoFillGeometry(maxWidth: Dp, maxHeight: Dp, contentPadding: PaddingValues, iconSize: Dp, columns: Int, labels: Boolean): AutoFillGeometry {
-    val gridHeight = (maxHeight - contentPadding.calculateTopPadding() - contentPadding.calculateBottomPadding()).coerceAtLeast(0.dp)
-    val cols = columns.coerceAtLeast(1)
-    val shownLabels = NameTags.visible(labels, cols)
+): Dp {
+    val top = contentPadding.calculateTopPadding()
+    val bottom = contentPadding.calculateBottomPadding()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val gridHeight = (maxHeight - top - (bottom - imeBottom).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
+    val columns = fixedColumns?.coerceAtLeast(1)
+        ?: HomeGrid.columns(maxWidth.value, HomeGrid.minCellWidth(iconSize.value), HomeSideMargin.value)
+    val shownLabels = NameTags.visible(labels, columns)
     val tileInset = HomeTileSidePadding + CardSpacing / 2
-    val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, cols, HomeSideMargin.value, tileInset.value).dp
+    val tileIcon = HomeGrid.iconSize(iconSize.value, maxWidth.value, columns, HomeSideMargin.value, tileInset.value).dp
     val naturalCellHeight = tileIcon + if (shownLabels) 18.dp else 12.dp
-    val rows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value).coerceAtLeast(1)
-    val cellHeight = HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
-    val icon = minOf(tileIcon, (cellHeight - if (shownLabels) 18.dp else 12.dp).coerceAtLeast(24.dp))
-    return AutoFillGeometry(cols, rows, cellHeight, icon, shownLabels)
-}
-
-/**
- * Measures the grid the History home would have with a widget on it, while it has none and shows its own list,
- * so the first widget added to it (from Settings > Home mode) is sized in its cells (#139). Draws nothing.
- */
-@Composable
-fun AutoFillGridProbe(iconSize: Dp, contentPadding: PaddingValues, columns: Int, labels: Boolean, onGrid: (WidgetGrid) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val g = autoFillGeometry(maxWidth, maxHeight, contentPadding, iconSize, columns, labels)
-        val grid = WidgetGrid(g.columns, g.rows, ((maxWidth - HomeSideMargin * 2) / g.columns).value, g.cellHeight.value)
-        val report by rememberUpdatedState(onGrid)
-        LaunchedEffect(grid) { report(grid) }
-    }
+    val fitRows = HomeGrid.rows(gridHeight.value, naturalCellHeight.value)
+    val rows = fixedRows?.coerceAtLeast(1) ?: fitRows.coerceAtLeast(1)
+    return HomeGrid.stretchedCellHeight(gridHeight.value, rows).dp
 }

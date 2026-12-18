@@ -39,9 +39,10 @@ class SettingsRedesignTest {
         )
         assertEquals(listOf("Surface style", "Border", "Grid size", "Name tags", "Order"), titles(SettingsCategory.Dock))
         assertEquals(
-            listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags", "Tags", "Search apps", "App shortcuts", "Contact info", "Device settings"),
+            listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags", "Search apps", "App shortcuts", "Contact info", "Device settings"),
             titles(SettingsCategory.Search),
         )
+        assertEquals(listOf("Tags"), titles(SettingsCategory.Organization))
         assertEquals(listOf("Surface style", "Border", "Grid size", "Exclude favorites", "Name tags"), titles(SettingsCategory.Drawer))
         assertEquals(listOf("Calls", "Messages", "Set default launcher"), titles(SettingsCategory.Defaults))
         assertEquals(listOf("Reload Arcessa", "Updates", "Send feedback", "Arcessa Launcher", "Restore factory defaults"), titles(SettingsCategory.System))

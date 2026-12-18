@@ -36,10 +36,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.boundsInWindow
@@ -60,7 +62,6 @@ import androidx.compose.foundation.layout.statusBars
 import com.psyberition.arcessa.data.GridSize
 import com.psyberition.arcessa.data.GridSurface
 import com.psyberition.arcessa.data.ScreenSpecs
-import com.psyberition.arcessa.data.HandOrder
 import com.psyberition.arcessa.data.HiddenAppsLock
 import com.psyberition.arcessa.data.DockOrder
 import com.psyberition.arcessa.data.HiddenLockMode
@@ -100,6 +101,9 @@ fun HistoryScreen(
     /** Shared with the drawer, so a drag that starts there is carried onto Home (#92). */
     sharedHomeDrag: HomeDragSource? = null,
     onOpenSettings: () -> Unit,
+    /** Wallpaper from the home's empty-space menu (#145): a photo from the gallery, or the system picker. */
+    onWallpaperGallery: () -> Unit = {},
+    onWallpaperSystem: () -> Unit = {},
 ) {
     val directory by viewModel.directory.collectAsState()
     val history by viewModel.history.collectAsState()
@@ -218,9 +222,12 @@ fun HistoryScreen(
     val homePageRequest by viewModel.homePageRequest.collectAsState()
     // Kept here, so the home page on screen stays put while the history or results cover it.
     val homePagerState = rememberPagerState(pageCount = { homePages.size.coerceAtLeast(1) })
-    // Coming back to the launcher starts on the first page, like pressing Home on any launcher.
+    val homeKeys by viewModel.homeKeys.collectAsState()
+    // Coming back to the launcher starts on the primary home page, like pressing Home on any launcher: page 0,
+    // unless pages were added to its left (right-handed, #147), which moves it and marks it.
     LaunchedEffect(resetTick) {
-        if (homePagerState.currentPage != HomeLayout.FIRST_PAGE) homePagerState.scrollToPage(HomeLayout.FIRST_PAGE)
+        val landing = HomeLayout.landingPage(homeKeys).coerceIn(0, homePagerState.pageCount - 1)
+        if (homePagerState.currentPage != landing) homePagerState.scrollToPage(landing)
     }
     val homeRemoval by viewModel.homeRemoval.collectAsState()
     val homeWidgets by viewModel.homeWidgets.collectAsState()
@@ -278,7 +285,8 @@ fun HistoryScreen(
     val draggingIn = homeDrag.item != null && !homeDrag.fromHome
     // Free arrange: focusing the search bar brings the history up over the home page (typing shows results).
     // Same focus state as Minimal home mode above; Back and coming back to the launcher end it for both.
-    val historyOverHome = freeArrange && !searching && (searchFocused || draggingIn)
+    // Grid (#150): the same slider as Minimal. A swipe up (or Show history) reveals the history too.
+    val historyOverHome = freeArrange && !searching && (MinimalHome.historyShown(historyRevealed, searchFocused) || draggingIn)
     // The keyboard makes room for the home page while a result is dragged onto it.
     LaunchedEffect(draggingIn) {
         if (draggingIn) {
@@ -315,7 +323,6 @@ fun HistoryScreen(
         )
     }
     val gridWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.Grid) { overlay = it } }
-    val historyWidgetActions = remember(viewModel) { widgetActionsFor(viewModel, com.psyberition.arcessa.data.WidgetSurface.History) { overlay = it } }
     // A mode change or leaving Home ends resizing.
     LaunchedEffect(homeMode) { viewModel.endWidgetResize() }
     val homePagesActions = remember(viewModel) {
@@ -331,7 +338,14 @@ fun HistoryScreen(
     val hasDefaultSearchApp = rememberDefaultSearchApp(viewModel) != null
     val dockActions = rememberResultActions(viewModel, setOverlay = { overlay = it }, source = MenuSource.Dock)
     dockActions.onMenuInterrupted = { if (overlay is Overlay.Menu) overlay = null }
-    HomeOverlays(overlay = overlay, setOverlay = { overlay = it }, vm = viewModel, dir = directory)
+    HomeOverlays(
+        overlay = overlay,
+        setOverlay = { overlay = it },
+        vm = viewModel,
+        dir = directory,
+        onWallpaperGallery = onWallpaperGallery,
+        onWallpaperSystem = onWallpaperSystem,
+    )
 
     // #114: read the query as it is when the app is picked, not as a lambda captured it earlier.
     val liveQuery = rememberUpdatedState(query)
@@ -373,9 +387,22 @@ fun HistoryScreen(
         val homeDockHeight = DockGrid.heldWhileDragging(dockHeight, heldDock[0], dragOn)
         val homeDockFullHeight = DockGrid.heldWhileDragging(dockFullHeight, heldDock[1], dragOn)
 
+        // The Grid home's page dots, in the strip between the dock and the search bar, while the Grid home shows (#149).
+        val gridHomeShown = freeArrange && ((!(searching || historyOverHome)) || draggingIn)
+        val homePageCount = homePages.size.coerceAtLeast(1)
+        val homeDotsScope = rememberCoroutineScope()
         ListPageFrame(
             searchBarHeight = searchBarHeight,
             dockHeight = homeDockHeight,
+            pageIndicator = if (gridHomeShown && homePageCount > 1) ({
+                HomePageDots(
+                    count = homePageCount,
+                    current = homePagerState.currentPage,
+                    leftHanded = leftHanded,
+                    onGo = { page -> homeDotsScope.launch { homePagerState.animateScrollToPage(page) } },
+                    onMenu = homePagesActions.onPageMenu,
+                )
+            }) else null,
             dock = {
                 if (searching) {
                     SearchAppsBar(
@@ -492,49 +519,54 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                     ) }
                 }
                 if (searching || historyOverHome) {
-                    // Search results, or (Free arrange) the history while the search bar is focused.
-                    Box(Modifier.fillMaxSize()) {
-                        resultList()
-                        if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                    // Search results, or (Free arrange) the history while the search bar is focused or it was swiped up.
+                    val overHome: @Composable () -> Unit = {
+                        Box(Modifier.fillMaxSize()) {
+                            resultList()
+                            if (!searching && items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
+                        }
+                    }
+                    if (freeArrange && !searching && !draggingIn) {
+                        // Grid (#150): pulling down past the end of the history hides it again, as in Minimal.
+                        MinimalHomePage(
+                            shown = true,
+                            onShow = {},
+                            animate = animateHistoryHide,
+                            onHide = {
+                                historyRevealed = false
+                                focusManager.clearFocus(force = true)
+                                keyboard?.hide()
+                            },
+                            contentPadding = padding,
+                            history = overHome,
+                        )
+                    } else {
+                        overHome()
                     }
                     if (freeArrange && draggingIn) freeArrangeHome()
                 } else {
                     HomePageHost(
                         mode = homeMode,
+                        // History stays a pure feed: widgets live on the Grid home only. Press and hold the empty
+                        // space around the history for the Home menu (Wallpaper, #145).
                         history = {
-                            val historyWidgets = homeWidgets.filter { it.surface == com.psyberition.arcessa.data.WidgetSurface.History }
-                            if (historyWidgets.isNotEmpty()) {
-                                // Widgets reserve their cells; the history fills the rest, thumb first (#139).
-                                ProvideAreaSurface(SurfaceArea.Search) {
-                                    AutoFillHome(
-                                        items = items,
-                                        actions = actions,
-                                        iconSize = iconSize,
-                                        iconEpoch = iconEpoch,
-                                        leftHanded = leftHanded,
-                                        contentPadding = padding,
-                                        columns = listColumns,
-                                        labels = listSpec.labels,
-                                        widgets = historyWidgets,
-                                        widgetActions = historyWidgetActions,
-                                        resizingWidget = resizingWidget,
-                                        selectedKey = selectedKey,
-                                        undo = homeRemoval?.takeIf { it.widgets.isNotEmpty() }?.let { HomeUndo(it.label, it.id) },
-                                        onUndo = viewModel::undoHomeRemoval,
-                                        onDismissRemoval = viewModel::dismissHomeRemoval,
-                                        onMenu = { overlay = Overlay.HistoryHomeMenu },
-                                        modifier = frost,
-                                    )
-                                }
-                            } else {
-                                Box(Modifier.fillMaxSize()) {
-                                    AutoFillGridProbe(iconSize, padding, listColumns, listSpec.labels, historyWidgetActions.onGrid)
-                                    resultList()
-                                    if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
-                                }
+                            Box(Modifier.fillMaxSize().homeMenuOnEmptySpace { overlay = Overlay.HistoryHomeMenu }) {
+                                resultList()
+                                if (items.isEmpty() && history.ready) EmptyHistory(Modifier.align(Alignment.BottomCenter), padding)
                             }
                         },
-                        freeArrange = freeArrangeHome,
+                        freeArrange = {
+                            MinimalHomePage(
+                                shown = false,
+                                onShow = {
+                                    animateHistoryHide = true
+                                    historyRevealed = true
+                                },
+                                onHide = {},
+                                contentPadding = padding,
+                                underlay = freeArrangeHome,
+                            ) {}
+                        },
                         minimal = { historyContent ->
                             MinimalHomePage(
                                 shown = MinimalHome.historyShown(historyRevealed, searchFocused),
@@ -549,6 +581,7 @@ ProvideAreaSurface(SurfaceArea.Search) {                     ResultList(
                                     keyboard?.hide()
                                 },
                                 contentPadding = padding,
+                                onMenu = { overlay = Overlay.HistoryHomeMenu },
                                 history = historyContent,
                             )
                         },

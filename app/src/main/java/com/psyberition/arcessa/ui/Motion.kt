@@ -74,6 +74,9 @@ object Motion {
     val Sheet: FiniteAnimationSpec<IntOffset> =
         spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, IntOffset.VisibilityThreshold)
 
+    /** Widget resize handles springing in, and growing or stepping back while one is dragged (#146). */
+    val ResizePop: FiniteAnimationSpec<Float> = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)
+
     /** Cards arriving when a page opens. */
     val Enter: FiniteAnimationSpec<Float> = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
 

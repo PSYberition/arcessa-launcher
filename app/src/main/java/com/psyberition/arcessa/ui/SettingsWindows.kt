@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +26,9 @@ import androidx.compose.material3.Text
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,17 +73,29 @@ private fun categoryIconSize(iconStyle: IconStyle): Dp = if (iconStyle.large) Ca
 
 /** Gap between category buttons: the gap between dock cards. */
 private val CategoryGap = CardSpacing
+/** The strip the category dock's page dots used to take under its buttons. */
 private val DotsHeight = 10.dp
 
-/** The category dock's full height: the buttons (a dock row's height) and the page dots under them. */
+/**
+ * The category dock's height: the buttons (a dock row's height) and a little room over them. Its page dots sit
+ * in the gap under it, between the dock and the search bar (#149).
+ */
 @Composable
-fun categoryDockHeight(iconStyle: IconStyle): Dp = dockRowHeight(categoryIconSize(iconStyle), false) + DotsHeight + 4.dp
+fun categoryDockHeight(iconStyle: IconStyle): Dp = dockRowHeight(categoryIconSize(iconStyle), false) + 4.dp
+
+/**
+ * The gap under the category dock: the usual [DockGap] plus the strip its page dots left, so the buttons stay
+ * where they were and the dots sit centred between the buttons and the search bar (#149).
+ */
+internal val CategoryDockGap = DockGap + DotsHeight
 
 /**
  * The category dock above the Settings search bar: buttons sized like the dock's app cards, as many per
  * page as fit one dock row (5 on a phone, so 5 + 4),
  * the rest on further pages (Defaults and System always on the last), each page aligned to the thumb
- * corner with item 1 nearest the thumb ([HandOrder]). Page dots show the page. [selected] are drawn
+ * corner with item 1 nearest the thumb ([HandOrder]). [pager] is kept by the Settings screen, which draws the
+ * page dots in the gap under the dock ([CategoryDockDots]). [dots] gets the page count and the current page
+ * whenever they change. [selected] are drawn
  * highlighted: the category being browsed, or the filters of an active search.
  */
 @Composable
@@ -88,6 +103,8 @@ fun CategoryDockBar(
     selected: Set<SettingsCategory>,
     onTap: (SettingsCategory) -> Unit,
     focus: SettingsCategory?,
+    pager: PagerState,
+    dots: CategoryDockDotsState,
     iconStyle: IconStyle = IconStyle(),
     modifier: Modifier = Modifier,
 ) {
@@ -101,12 +118,15 @@ fun CategoryDockBar(
         val pages = remember(screenWidthDp, iconDp) { CategoryDock.pages(CategoryDock.perPage(screenWidthDp, iconDp)) }
         val buttonHeight = dockRowHeight(categoryIconSize(iconStyle), false)
         val buttonWidth = with(density) { CategoryDock.buttonWidth(width, gap, pages).toDp() }
-        val pager = rememberPagerState { pages.size }
+        val currentPage = pager.currentPage
+        SideEffect {
+            dots.count = pages.size
+            dots.current = currentPage
+        }
         LaunchedEffect(focus, pages) {
             if (focus != null) pager.animateScrollToPage(CategoryDock.pageOf(pages, focus))
         }
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(buttonHeight), reverseLayout = !leftHanded) { index ->
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(buttonHeight), reverseLayout = !leftHanded) { index ->
                 val page = pages[index]
                 Row(
                     Modifier.fillMaxWidth(),
@@ -117,18 +137,35 @@ fun CategoryDockBar(
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().height(DotsHeight).padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (pages.size > 1) {
-                    val surface = LocalSurface.current
-                    // Dots run from the thumb side, like the pages.
-                    for (i in HandOrder.arrange(pages.indices.toList(), leftHanded)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(surface.content.copy(alpha = if (i == pager.currentPage) 0.9f else 0.3f)))
-                    }
-                }
+    }
+}
+
+/** The category dock's pages and current page, shared with its dots under the dock (#149). */
+class CategoryDockDotsState {
+    var count by mutableIntStateOf(1)
+    var current by mutableIntStateOf(0)
+}
+
+@Composable
+fun rememberCategoryDockPager(dots: CategoryDockDotsState): PagerState = rememberPagerState { dots.count.coerceAtLeast(1) }
+
+/**
+ * The category dock's page dots, in the gap between the dock and the Settings search bar on the thumb's side
+ * (#149). Nothing is drawn with a single page; the gap stays either way.
+ */
+@Composable
+fun CategoryDockDots(dots: CategoryDockDotsState, modifier: Modifier = Modifier) {
+    val leftHanded = LocalHandedness.current == Handedness.Left
+    if (dots.count > 1) {
+        val surface = LocalSurface.current
+        Row(
+            modifier.fillMaxWidth().padding(horizontal = SearchBarSideMargin),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, if (pageIndicatorOnLeft(leftHanded)) Alignment.Start else Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Dots run from the thumb side, like the pages.
+            for (i in HandOrder.arrange((0 until dots.count).toList(), leftHanded)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(surface.content.copy(alpha = if (i == dots.current) 0.9f else 0.3f)))
             }
         }
     }
@@ -174,6 +211,7 @@ internal fun categoryIconRes(category: SettingsCategory): Int = when (category) 
     SettingsCategory.History -> R.drawable.ic_cat_history
     SettingsCategory.Dock -> R.drawable.ic_cat_dock
     SettingsCategory.Search -> R.drawable.ic_cat_search
+    SettingsCategory.Organization -> R.drawable.ic_cat_organization
     SettingsCategory.Drawer -> R.drawable.ic_cat_drawer
     SettingsCategory.Defaults -> R.drawable.ic_cat_defaults
     SettingsCategory.System -> R.drawable.ic_cat_system

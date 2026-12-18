@@ -824,9 +824,6 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeWidgetPicker() { _widgetPick.value = null }
 
-    /** Where the widgets of [mode] live: Grid's pages, or History's grid (which Minimal shows when revealed). */
-    fun widgetSurfaceFor(mode: HomeMode): WidgetSurface = if (mode == HomeMode.Grid) WidgetSurface.Grid else WidgetSurface.History
-
     /** The size of [surface]'s grid as last drawn, or null before it was. */
     fun widgetGrid(surface: WidgetSurface): WidgetGrid? = widgetGrids[surface]
 
@@ -905,6 +902,8 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
      * the Grid home): the first free spot from the top, or one whose items can move aside. False when there is none.
      */
     fun placeNewWidget(id: Int, provider: String, span: (WidgetGrid) -> Pair<Int, Int>, surface: WidgetSurface, page: Int): Boolean {
+        // Widgets are Grid-only; nothing offers to add one elsewhere, and a stale request is refused (its id is deleted).
+        if (surface != WidgetSurface.Grid) return false
         val grid = widgetGrids[surface] ?: run {
             toast("Open Home once, then add the widget")
             return false
@@ -1205,8 +1204,16 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         return tag
     }
 
-    /** Puts [app] in folder [tag] (tags it). Said in a toast; already there says so. */
+    /**
+     * Puts [app] in folder [tag] (tags it), dragged there from Home or the dock. The app lives in the folder
+     * now, so its own slot on Home or in the dock is left empty and saved that way (#158). Said in a toast;
+     * already there says so.
+     */
     fun addToFolder(tag: String, app: AppEntry) {
+        val links = directory.value.links
+        val (pages, dock) = HomeFolders.movedIntoFolder(homeStore.entries.value, favoriteStore.entries.value, app.linkKey, links)
+        if (pages != homeStore.entries.value) homeStore.change { pages }
+        if (dock != favoriteStore.entries.value) favoriteStore.change { dock }
         if (tag in app.tags) {
             toast("${app.label} is already in $tag")
             return

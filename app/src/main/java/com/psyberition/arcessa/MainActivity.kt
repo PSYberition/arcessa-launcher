@@ -105,6 +105,10 @@ import com.psyberition.arcessa.ui.AboutWindow
 import com.psyberition.arcessa.ui.ProvideAreaSurface
 import com.psyberition.arcessa.ui.LocalSurfaceChoices
 import com.psyberition.arcessa.ui.CategoryDockBar
+import com.psyberition.arcessa.ui.CategoryDockDots
+import com.psyberition.arcessa.ui.CategoryDockDotsState
+import com.psyberition.arcessa.ui.CategoryDockGap
+import com.psyberition.arcessa.ui.rememberCategoryDockPager
 import com.psyberition.arcessa.ui.categoryDockHeight
 import com.psyberition.arcessa.ui.FeedbackWindow
 import com.psyberition.arcessa.ui.GridSizeWindow
@@ -177,6 +181,9 @@ import com.psyberition.arcessa.ui.filterSettings
 import com.psyberition.arcessa.ui.rememberIconPacks
 import com.psyberition.arcessa.data.DeviceProfile
 import com.psyberition.arcessa.data.SettingAvailability
+
+/** What the home menu's Wallpaper asked for (#145). */
+private enum class HomeWallpaper { Gallery, System }
 
 private enum class Page { Home, Drawer, Settings, Hidden, Shortcuts }
 
@@ -463,6 +470,43 @@ class MainActivity : FragmentActivity() {
         setContent {
             ArcessaTheme {
               ProvideMotion {
+                // Wallpaper from the home's empty-space menu (#145): the gallery picker and its target choice live
+                // here, next to Home, since Settings has its own.
+                val homeContext = LocalContext.current
+                val homeScope = rememberCoroutineScope()
+                var homeWallpaperRequest by remember { mutableStateOf<HomeWallpaper?>(null) }
+                var homePickedWallpaper by rememberSaveable { mutableStateOf<Uri?>(null) }
+                val homePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) homePickedWallpaper = uri
+                }
+                LaunchedEffect(homeWallpaperRequest) {
+                    when (homeWallpaperRequest) {
+                        HomeWallpaper.Gallery -> try {
+                            homePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(homeContext, "No photo picker found", Toast.LENGTH_SHORT).show()
+                        }
+                        HomeWallpaper.System -> try {
+                            homeContext.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Change wallpaper"))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(homeContext, "No wallpaper picker found", Toast.LENGTH_SHORT).show()
+                        }
+                        null -> Unit
+                    }
+                    homeWallpaperRequest = null
+                }
+                homePickedWallpaper?.let { uri ->
+                    WallpaperTargetDialog(
+                        onSelect = { target ->
+                            homePickedWallpaper = null
+                            homeScope.launch {
+                                val result = Wallpapers.set(homeContext, uri, target)
+                                Toast.makeText(homeContext, if (result.isSuccess) "Wallpaper set" else "Couldn't set the wallpaper", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onDismiss = { homePickedWallpaper = null },
+                    )
+                }
                 val surfaceStyle by viewModel.surfaceStyle.collectAsState()
                 val surfaceBorder by viewModel.surfaceBorder.collectAsState()
                 val cardIconStyle by viewModel.iconStyle.collectAsState()
@@ -477,7 +521,7 @@ class MainActivity : FragmentActivity() {
                     LocalCardBackground provides CardBackgroundChoice(cardIconStyle.cardBackground, customCardColor, topAreas[SurfaceArea.Cards]?.border),
                     com.psyberition.arcessa.ui.LocalWidgetHost provides widgetHost,
                 ) {
-                // The widget picker (#139), asked for by the Home page menu, the History home menu or Settings > Home mode.
+                // The widget picker (#139), asked for by the home's empty-space long-press menu (#145).
                 val widgetPick by viewModel.widgetPick.collectAsState()
                 widgetPick?.let { pick ->
                     com.psyberition.arcessa.ui.WidgetPickerDialog(
@@ -706,6 +750,15 @@ class MainActivity : FragmentActivity() {
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
                             page = Page.Settings
+                        },
+                        // Wallpaper from the home menu (#145): gallery or system picker, as in Settings > Wallpaper.
+                        onWallpaperGallery = {
+                            skipNextHomeReset = true
+                            homeWallpaperRequest = HomeWallpaper.Gallery
+                        },
+                        onWallpaperSystem = {
+                            skipNextHomeReset = true
+                            homeWallpaperRequest = HomeWallpaper.System
                         },
                     ) }
                     Page.Drawer -> ProvideAreaSurface(SurfaceArea.Drawer) { AppDrawerScreen(
@@ -1140,10 +1193,6 @@ private fun SettingsScreen(
                 dialog = null
             },
             onDismiss = { dialog = null },
-            onAddWidget = {
-                dialog = null
-                viewModel.openWidgetPicker(viewModel.widgetSurfaceFor(homeMode))
-            },
         )
         SettingsDialog.ResetHistory -> ResetHistoryDialog(
             onConfirm = {
@@ -1524,6 +1573,10 @@ private fun SettingsScreen(
         else -> windowId = null
     }
 
+    // The category dock's pager, shared with its page dots in the gap under the dock (#149).
+    val categoryDots = remember { CategoryDockDotsState() }
+    val categoryPager = rememberCategoryDockPager(categoryDots)
+
     ListPageFrame(
         searchBarHeight = barHeight,
         bottomBar = {
@@ -1548,11 +1601,16 @@ private fun SettingsScreen(
             )
         },
         dockHeight = categoryDockHeight(style),
+        dockGap = CategoryDockGap,
+        // The category dock's page dots, centred in the gap under it and on the thumb's side (#149).
+        pageIndicator = { CategoryDockDots(categoryDots) },
         dock = {
             CategoryDockBar(
                 selected = if (searching) filters else setOf(browse),
                 focus = if (searching) null else browse,
                 iconStyle = style,
+                pager = categoryPager,
+                dots = categoryDots,
                 onTap = { tapped ->
                     if (searching) {
                         filterIds = CategoryDock.toggle(filters, tapped).map { it.id }
