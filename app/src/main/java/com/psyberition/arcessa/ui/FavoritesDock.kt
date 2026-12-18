@@ -266,12 +266,13 @@ fun FavoritesDock(
                 },
             ),
         ) {
-            if (item is FolderItem) {
+            if (item is FolderItem && folderShowsMicroCards(item)) {
                 // A folder card is its micro cards (#154), filling the dock slot; its name tag sits over them.
+                // An empty folder keeps the normal dock cell, with its name tag (#154 review).
                 val iconOnRight = NameTags.sideIconOnRight(columns, HomeGrid.cellOf(index, columns.coerceAtLeast(1), leftHanded).column, leftHanded)
                 Box(Modifier.fillMaxSize()) {
-                    FolderMicroCardsView(item, actions, iconEpoch, if (folderShowsMicroCards(item)) Modifier else Modifier.padding(6.dp))
-                    if (labels && folderShowsMicroCards(item)) {
+                    FolderMicroCardsView(item, actions, iconEpoch)
+                    if (labels) {
                         Text(
                             text = item.label,
                             modifier = Modifier

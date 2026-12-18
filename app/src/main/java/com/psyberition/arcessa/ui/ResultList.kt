@@ -215,11 +215,11 @@ private fun ResultCard(
         // Without a drawn name, the screen reader still reads it.
         .then(if (labels) Modifier else Modifier.semantics { contentDescription = item.label })
     val innerPadding = Modifier.padding(horizontal = if (tile) TileHorizontalPadding else CardInnerHorizontalPadding, vertical = CardInnerVerticalPadding)
-    if (item is FolderItem) {
-        // The micro cards fill the whole card; an empty folder keeps a little room around its glyph.
+    if (item is FolderItem && microFolder) {
+        // The micro cards fill the whole card. An empty folder falls through to the normal card, with its name (#154 review).
         Box(cardModifier) {
-            FolderMicroCardsView(item, actions, iconEpoch, if (microFolder) Modifier else innerPadding)
-            if (labels && microFolder) {
+            FolderMicroCardsView(item, actions, iconEpoch)
+            if (labels) {
                 Text(
                     text = item.label,
                     modifier = Modifier
